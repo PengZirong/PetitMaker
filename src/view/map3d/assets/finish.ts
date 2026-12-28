@@ -42,9 +42,10 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'catalog-finish-v1';
+  mat.customProgramCacheKey = () => 'catalog-finish-v2';
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
+    s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
     s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal'].indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
@@ -73,13 +74,18 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       vec3 c = diffuseColor.rgb;
       bool glaze = uFinish == .0 && c.g > c.r * 1.28 && c.b > c.r;
       bool wood = uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
-      float grain = glaze ? detail.b * .36 : wood ? detail.r * .29 : uFinish == 3. ? .0 : detail.g * .18;
+      bool glassPane = glaze && c.b > c.g * 1.18;
+      float grain = glaze ? detail.b * .11 : wood ? detail.r * .38 : uFinish == 3. ? .0 : detail.g * .18;
       float ground = smoothstep(-.025,.29,vLocalPart.y);
+      if (glassPane) {
+        float glint = smoothstep(.90,.985,cos(8. * (craftUV.x + .54 * craftUV.y)));
+        diffuseColor.rgb = mix(c * (.75 + .28 * sin(4. * craftUV.y)), vec3(.65,.89,.94), .4 * glint);
+      }
       diffuseColor.rgb *= (1. + grain) * mix(vec3(.70,.65,.64),vec3(1.),ground) * (.955 + .09*vPatina);
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
       outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
-      if (uFinish == 3. && c.r > .58 && c.g > .37) outgoingLight += c * .24;
+      if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
       #include <opaque_fragment>
     `);
   };

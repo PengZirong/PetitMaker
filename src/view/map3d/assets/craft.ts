@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cottageRoof, cottageTrim, lampTrim, plankBridge } from './joinery';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { getCatalogItem } from '../../../state/catalog/catalog';
@@ -40,7 +41,10 @@ function house(parts: ModelPart[]): void {
       { shape: 'box', pos: [sign * 1.58, 2.048, 0.5], size: [0.124, 0.057, 3.96], color: '#78b9a1' });
   }
   for (const p of parts) {
-    if (p.color === '#525458') p.color = '#76b5bd';
+    if (p.color === '#525458') p.color = '#488ca7';
+    if (p.color === '#457768') p.color = '#315d54';
+    if (p.color === '#c7b0a2') p.color = '#f6d5aa';
+    if (p.color === '#d3c0ac') p.color = '#f5debc';
     if (p.color === '#c4ad9c') p.color = '#a86842';
   }
 }
@@ -51,12 +55,18 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   const [, id, tier] = key.split(':');
   const spec = getSpec(id!);
   if (!spec) return null;
-  const parts = spec.parts.map(part => {
-    if (part.shape === 'cylinder') return { ...part, seg: Math.max(12, part.seg ?? 8) };
+  const source = id === 'building-myhouse' ? cottageRoof(spec.parts) : spec.parts;
+  const parts = source.map(part => {
+    if (part.shape === 'cylinder' && id !== 'decoration-laneway-streetlamp') return { ...part, seg: Math.max(12, part.seg ?? 8) };
     return { ...bevel(part) };
   });
-  if (id === 'building-myhouse') house(parts);
+  if (id === 'building-myhouse') {
+    house(parts);
+    cottageTrim(parts);
+  }
+  if (id === 'decoration-laneway-streetlamp') lampTrim(parts);
   if (id === 'bridge-plank') {
+    plankBridge(parts);
     for (let i = -6; i <= 6; i++) for (const z of [-0.305, 0.305]) {
       parts.push({ shape: 'cylinder', pos: [i / 13, -0.005, z], size: [0.011, 0.012, 0.021], color: '#544237', seg: 6 });
     }

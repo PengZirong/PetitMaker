@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
-import { loadModels } from '../../../view/map3d/models/registry';
+import { loadModels, getSpec } from '../../../view/map3d/models/registry';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
+import { detailedModel } from '../../../view/map3d/assets/craft';
 import { fitReplacement } from '../../../view/map3d/assets/gltf';
 import { finishOf } from '../../../view/map3d/assets/finish';
 
@@ -69,4 +70,25 @@ it('reads an embedded GLB triangle, retaining its UVs, normals and authored cont
   expect(asset.geometry.hasAttribute('uv')).toBe(true);
   asset.dispose();
   expect(() => fitReplacement(new THREE.Group(), bounds, createProximityFade())).toThrow('single static');
+});
+
+it('keeps the scalloped shingles, lamp rings and bridge ropes inside their calibrated envelopes', async () => {
+  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp'];
+  await loadModels(ids);
+  for (const id of ids) {
+    const key = 'm:' + id;
+    const spec = JSON.stringify(getSpec(id));
+    const original = groupModelGeometry(key, 'full')!;
+    const detail = detailedModel(key)!;
+    const points = detail.getAttribute('position');
+    expect(points.count / 3).toBeLessThan(12000);
+    expect(points.array.every(Number.isFinite)).toBe(true);
+    detail.computeBoundingBox();
+    const envelope = original.boundingBox!.clone().expandByScalar(.005);
+    expect(envelope.containsBox(detail.boundingBox!), JSON.stringify([id,original.boundingBox,detail.boundingBox])).toBe(true);
+    expect(JSON.stringify(getSpec(id))).toBe(spec);
+    detail.dispose();
+  }
+  expect(detailedModel('m:tree-fir')).toBeNull();
+  expect(detailedModel('m:bridge-plank|corner')).toBeNull();
 });
