@@ -1,3 +1,4 @@
+import { bindWater, fall, water } from '../water/material';
 import { bindGround, ground } from './ground-material';
 import type * as THREE from 'three';
 
@@ -17,29 +18,6 @@ float meadowNoise(vec2 p) {
   return mix(mix(meadowHash(i), meadowHash(i+vec2(1,0)), f.x),
              mix(meadowHash(i+vec2(0,1)), meadowHash(i+vec2(1)), f.x), f.y);
 }
-`;
-
-const water = /* glsl */ `
-vec2 p = vGridW.xz;
-float t = uStreamTime;
-float fine = 1.0 - smoothstep(.035, .22, length(fwidth(p)));
-float swell = meadowNoise(p * .64 + vec2(.08, .13) * t);
-float ripple = sin(p.y * 12.0 + 4.0 * swell + t * 1.45 + sin(p.x * 3.8 + t));
-float sparkle = smoothstep(.88, .99, ripple) * smoothstep(.57, .79, meadowNoise(p*2.7 - t*.26));
-vec3 eye = normalize(cameraPosition - vGridW);
-float fresnel = pow(1.0 - clamp(abs(eye.y), 0.0, 1.0), 3.0);
-vec3 pool = mix(vec3(.022,.30,.38), vec3(.065,.65,.66), swell);
-pool += fine * (.018 * ripple + sparkle * vec3(.57,.65,.64));
-diffuseColor.rgb = mix(pool, vec3(.59,.87,.95), .12 + .6 * fresnel);
-`;
-
-const fall = /* glsl */ `
-float crossStream = vGridW.x + vGridW.z;
-float phase = vGridW.y + uStreamTime * 1.55;
-float threads = meadowNoise(vec2(crossStream * 14.0, phase * 1.7));
-float white = smoothstep(.53, .87, threads) * (1.0 - smoothstep(.05,.24,fwidth(crossStream)));
-diffuseColor.rgb = mix(vec3(.13,.63,.74), vec3(.88,1.,1.), .24 + .70 * white);
-diffuseColor.a = max(diffuseColor.a, .77 + .18 * white);
 `;
 
 // Apply before tone mapping, fog and editor overlays. The global Lambert chunks stay untouched.
@@ -71,6 +49,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       const body = surface === 'ground' ? ground : surface === 'fall' ? fall : water;
       shader.uniforms.uStreamTime = time;
       if (surface === 'ground') bindGround(mat, shader);
+      else bindWater(mat, shader, surface === 'fall');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise)
         .replace('#include <color_fragment>', '#include <color_fragment>\n{\n' + body + '\n}');

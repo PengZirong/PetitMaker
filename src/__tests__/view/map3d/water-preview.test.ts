@@ -1,0 +1,92 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { makeState, setTerrain } from '../../_support/map-state';
+import { terrainOf } from '../../_support/terrain-walls';
+import { TerrainType } from '../../../core/model/types';
+import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
+import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
+import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
+import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
+import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
+import { fallField, waterField } from '../../../view/map3d/water/fields';
+import { splashGeometry } from '../../../view/map3d/water/splash';
+
+const valley = () => terrainOf(['M2 M2 M2 M2 M2', 'M2 M2 W2 M2 M2', 'M2 M2 W2 M2 M2', '. . W0 . .', '. . W0 . .']);
+
+describe('water preview', () => {
+  it('keeps opposing banks and flow aligned across the bucket boundary', () => {
+    const state = makeState(32,16);
+    for (let x = 13; x < 19; x++) setTerrain(state,x,6,TerrainType.Water,0);
+    const sample = (cx: number) => {
+      const geo = toGeometry(buildChunkTerrain(state,cx,0).water, 'water');
+      waterField(geo,state);
+      const p = geo.getAttribute('position'), field = geo.getAttribute('aWaterField');
+      const points = new Map<number, number>();
+      for (let i = 0; i < p.count; i++) {
+        if (p.getX(i) === -.5) points.set(p.getZ(i),field.getY(i));
+      }
+      geo.dispose();
+      return [...points].sort();
+    };
+    const first = sample(0);
+    expect(first).toHaveLength(2);
+    expect(first.map(p => p[1]).sort()).toEqual([-1,1]);
+    expect(sample(1)).toEqual(first);
+  });
+
+  it('uses the real drop height and flow and retains the classic water footprint', () => {
+    const state = valley(), sheets: FallSheet[] = [];
+    const classic = buildChunkTerrain(state,0,0);
+    const enhanced = buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+    expect(sheets).toHaveLength(1);
+    expect(enhanced.water).toEqual(classic.water);
+    expect(enhanced.fall.index.length).toBeGreaterThan(classic.fall.index.length);
+    const geometry = toGeometry(enhanced.fall,'fall');
+    fallField(geometry,sheets);
+    const f = geometry.getAttribute('aWaterField');
+    expect(f.count).toBe(geometry.getAttribute('position').count);
+    for (let i = 0; i < f.count; i++) {
+      expect(f.getX(i)+f.getY(i)).toBeCloseTo(sheets[0]!.top-sheets[0]!.landing);
+      expect(f.getW(i)).toBe(1);
+    }
+    const water = toGeometry(enhanced.water,'water');
+    waterField(water,state);
+    const flow = water.getAttribute('aFlow');
+    expect(Array.from({ length: flow.count }, (_, i) => flow.getY(i))).toContain(1);
+    const foam = splashGeometry(sheets);
+    expect(foam.getAttribute('position').count).toBeGreaterThan(4);
+    expect(foam.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+    expect(foam.getAttribute('position').getY(0)).toBeCloseTo(sheets[0]!.landing+.017);
+    geometry.dispose();
+    water.dispose();
+    foam.dispose();
+  });
+
+  it('idles when water is culled, turns off spray independently and releases per-bucket buffers', () => {
+    const state = valley(), scene = new THREE.Scene();
+    const layer = new TerrainLayer3D({
+      scene, meshState: () => state, hiddenLayers: () => new Set(), numbersShown: () => false,
+      gridUniforms: createGridUniforms(),
+    });
+    layer.drape();
+    layer.buildAll(state);
+    layer.setPreview(true,{ value: 0 });
+    layer.flush();
+    const sprite = scene.children.find(o => (o as THREE.Mesh).material instanceof THREE.ShaderMaterial) as THREE.Mesh;
+    const release = vi.spyOn(sprite.geometry,'dispose');
+    expect(layer.waterAnimated).toBe(false);
+    const wet = scene.children.find(o => (o as THREE.Mesh).material === layer.wetMat) as THREE.Mesh;
+    wet.onBeforeRender({} as THREE.WebGLRenderer,scene,new THREE.Camera(),wet.geometry,layer.wetMat,new THREE.Group());
+    expect(layer.waterAnimated).toBe(true);
+    layer.setWaterOptions({ dynamic: false });
+    expect(layer.waterAnimated).toBe(false);
+    layer.setWaterOptions({ waterfall: false });
+    expect(layer.flush()).toBe(true);
+    expect(release).toHaveBeenCalledOnce();
+    expect(scene.children.some(o => (o as THREE.Mesh).material instanceof THREE.ShaderMaterial)).toBe(false);
+    layer.setPreview(false,{ value: 0 });
+    layer.flush();
+    expect(layer.waterAnimated).toBe(false);
+    layer.dispose();
+  });
+});

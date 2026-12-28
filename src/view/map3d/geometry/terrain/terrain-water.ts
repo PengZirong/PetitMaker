@@ -23,21 +23,43 @@ import { fallRecess, fallSides, massTop } from './ground-top';
 const FALL_PROUD = 0.04;    // a cascade stands this far out from the wall under its lip, never in its plane
 const LANDING_REACH = 0.25; // how far past its lip a fall is asked what it lands on
 
+/** Optional preview metadata. The visible sheet, end caps and lip all share this drop. */
+export interface FallSheet {
+  start: number;
+  end: number;
+  a: Pt;
+  b: Pt;
+  out: readonly [number, number];
+  landing: number;
+  top: number;
+}
+
 /** A waterfall's sheet under its lip, the line `edge` at `drop.top`, down to `drop.landing`: one
  *  flat, upright face of water FALL_PROUD out along `out`, in front of the cliff under the lip, which
  *  shows through it, joined to the lip by a strip of that width and closed at the ends `drop.ends` names. */
 function cascade(
-  m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number], drop: { landing: number; top: number; ends: readonly [boolean, boolean] },
+  m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number], drop: { landing: number; top: number; ends: readonly [boolean, boolean] }, curved = false,
 ): void {
   const [b1, b2] = edge;
   const { landing, top } = drop;
   if (top <= landing) return;
   const col = waterColor();
   const at = (b: Pt, o: number, y: number): [number, number, number] => [b[0] + out[0] * o, y, b[1] + out[1] * o];
-  quad(m, [at(b1, FALL_PROUD, landing), at(b2, FALL_PROUD, landing), at(b2, FALL_PROUD, top), at(b1, FALL_PROUD, top)], col);
+  // Bow the falling sheet out from the cliff. Adjacent runs share the exact same profile.
+  const segments = curved ? 6 : 1;
+  const arc = (s: number) => FALL_PROUD + Math.min(.14, (top - landing) * .096) * 4 * s * (1 - s);
+  for (let i = 0; i < segments; i++) {
+    const t0 = i / segments, t1 = (i + 1) / segments;
+    const lo = landing + (top - landing) * t0, hi = i + 1 === segments ? top : landing + (top - landing) * t1;
+    const d0 = arc(t0), d1 = arc(t1);
+    quad(m, [at(b1, d0, lo), at(b2, d0, lo), at(b2, d1, hi), at(b1, d1, hi)], col);
+    if (curved) [b1, b2].forEach((b, k) => {
+      if (drop.ends[k]) quad(m, [at(b, 0, lo), at(b, d0, lo), at(b, d1, hi), at(b, 0, hi)], col);
+    });
+  }
   quad(m, [at(b1, 0, top), at(b1, FALL_PROUD, top), at(b2, FALL_PROUD, top), at(b2, 0, top)], col);
   // Its ends, where the waterfall itself ends, so no view along the cliff looks in behind it.
-  [b1, b2].forEach((b, i) => {
+  if (!curved) [b1, b2].forEach((b, i) => {
     if (drop.ends[i]) quad(m, [at(b, 0, landing), at(b, FALL_PROUD, landing), at(b, FALL_PROUD, top), at(b, 0, top)], col);
   });
   const alpha = (m.alpha ??= []);
@@ -84,7 +106,12 @@ function emitWaterSide(
   const [a, b] = edge, [ox, oz] = side.out;
   const reach = side.back + LANDING_REACH;
   const landing = surfaceHeightAt(r.state, (a[0] + b[0]) / 2 + ox * reach, (a[1] + b[1]) / 2 + oz * reach);
-  cascade(r.fall, edge, side.out, { landing, top: yTop, ends: side.ends });
+  const start = r.fall.positions.length / 3;
+  cascade(r.fall, edge, side.out, { landing, top: yTop, ends: side.ends }, !!r.onFall);
+  if (r.onFall && yTop > landing) {
+    const foot = (p: Pt): Pt => [p[0] + ox * FALL_PROUD, p[1] + oz * FALL_PROUD];
+    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing });
+  }
   if (r.beds) fallBacking(r, edge, { landing, tier });
 }
 
