@@ -4,7 +4,7 @@
  * frame. No three.js.
  */
 import type { GridState } from '../../../../core/model/types';
-import { GRASS_ZONE, type CellZone } from '../../../../core/game/zones';
+import { GRASS_ZONE, isSandZone, type CellZone } from '../../../../core/game/zones';
 import { rimGrassQuarters } from '../../../../core/model/planet/shore';
 import { getCell } from '../../../../core/model/grid-model';
 import { mapFrame } from '../../../../core/grid/map-chunks';
@@ -13,13 +13,13 @@ import { DEEP_WATER, zoneColor, waterColor } from '../../draw/palette';
 import type { TerrainMeshes } from '../types';
 import { emptyMesh, pushPolyTop, quad } from '../mesh-emit';
 import { PLACEMENT_GRID } from '../../../../core/game/profile';
-import { beachSlope } from './beach';
+import { beachCrest, beachSlope } from './beach';
 import { shoreProfile } from './shore-profile';
 import type { CellAt, Region } from './terrain-geometry';
 
 const SLAB = GROUND_SLAB_Y; // land-slab top height (shared: object placement stands on it)
 const GROUND_BOTTOM = -0.4; // shoreline skirt depth — gives the coast underground body
-const SEA_FLOOR = -0.28;    // opaque deep-sea floor → the sea reads as having volume/thickness
+export const SEA_FLOOR = -0.28;    // opaque deep-sea floor → the sea reads as having volume/thickness
 
 /** Four sea strips complete the reference grid without adding cells to the saved map. */
 export function buildSeaFrame(state: GridState, matchGrid = false): Pick<TerrainMeshes, 'ground' | 'water'> {
@@ -76,7 +76,9 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
       quad(ground, [[qx0, SLAB, qz0], [qx0, SLAB, qz1], [qx1, SLAB, qz1], [qx1, SLAB, qz0]], grassQuarters & (1 << q) ? gc : zc);
     }
   } else if (!pieces) {
-    quad(ground, [[gx0, SLAB, gz0], [gx0, SLAB, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
+    if (!(r.rounded && r.solid.uv && isSandZone(zone) && beachCrest(r,at))) {
+      quad(ground, [[gx0, SLAB, gz0], [gx0, SLAB, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
+    }
   } else for (const piece of pieces) {
     const wet = piece.y < SLAB;
     const floor = wet ? SEA_FLOOR : SLAB;
@@ -97,10 +99,10 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
   // Underground skirt where land meets the sea (or the map edge): a solid wall down to
   // GROUND_BOTTOM so the shoreline has body and the transition to void hides the edge at grazing
   // camera angles. Only the exposed (void-facing) sides.
-  if (voidAt(state, x - 1, y)) shoreProfile(r, [gx0, gz0], [gx0, gz1], GROUND_BOTTOM, zc, true);
-  if (voidAt(state, x + 1, y)) shoreProfile(r, [gx1, gz1], [gx1, gz0], GROUND_BOTTOM, zc, true);
-  if (voidAt(state, x, y - 1)) shoreProfile(r, [gx1, gz0], [gx0, gz0], GROUND_BOTTOM, zc, true);
-  if (voidAt(state, x, y + 1)) shoreProfile(r, [gx0, gz1], [gx1, gz1], GROUND_BOTTOM, zc, true);
+  if (voidAt(state, x - 1, y)) shoreProfile(r, [gx0, gz0], [gx0, gz1], GROUND_BOTTOM, zc, true, !!pieces);
+  if (voidAt(state, x + 1, y)) shoreProfile(r, [gx1, gz1], [gx1, gz0], GROUND_BOTTOM, zc, true, !!pieces);
+  if (voidAt(state, x, y - 1)) shoreProfile(r, [gx1, gz0], [gx0, gz0], GROUND_BOTTOM, zc, true, !!pieces);
+  if (voidAt(state, x, y + 1)) shoreProfile(r, [gx0, gz1], [gx1, gz1], GROUND_BOTTOM, zc, true, !!pieces);
 }
 
 /** Whether (nx, ny) lies outside the map frame. */

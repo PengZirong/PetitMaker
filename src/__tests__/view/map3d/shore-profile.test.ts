@@ -172,3 +172,26 @@ it('backs the beach slope with a single vertical wall instead of an intersecting
   expect(slope).toBeGreaterThan(10);
   expect(preview.water).toEqual(buildChunkTerrain(state,0,0).water);
 });
+
+it('matches all six beach segments at both sides of a chunk join, keeping classic shores straight', () => {
+  const state = makeState(32,16);
+  for (let y=5;y<=9;y++) for (let x=14;x<=17;x++) setZone(state,x,y,OFF_MAP_ZONE);
+  setZone(state,15,7,SAND_ZONE);
+  const before = [surfaceAt(state,-.01,-.5),surfaceAt(state,.01,-.5)];
+  const seam = (cx: number,rounded: boolean) => {
+    const {positions:p,index} = buildChunkTerrain(state,cx,0,rounded).ground;
+    const segments = new Set<string>();
+    for (let i=0;i<index.length;i+=3) {
+      const ends = index.slice(i,i+3).filter(k => p[3*k]===0 && p[3*k+1]===GROUND_SLAB_Y)
+        .map(k => p[3*k+2]!+1).filter(t => t>=0 && t<=1).sort();
+      if (ends.length === 2) segments.add(ends.join('/'));
+    }
+    return [...segments].sort();
+  };
+  const edge = seam(0,true);
+  expect(edge).toHaveLength(6);
+  expect(seam(1,true)).toEqual(edge);
+  expect(seam(0,false)).toEqual(['0/1']);
+  expect(seam(1,false)).toEqual([]);
+  expect([surfaceAt(state,-.01,-.5),surfaceAt(state,.01,-.5)]).toEqual(before);
+});

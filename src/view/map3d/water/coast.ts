@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
 import { bucketSpan } from '../../../core/grid/buckets';
 import { isGrassZone, isRimZone } from '../../../core/game/zones';
+import { DEEP_WATER } from '../draw/palette';
+import { SEA_FLOOR } from '../geometry/terrain/terrain-ground';
 import { GROUND_SLAB_Y, SEA_Y, zoneSurface } from '../geometry/coords';
 
 const REACH = 12;
@@ -193,17 +195,29 @@ export class CoastField {
           // river / sea branches. Do not infer derivatives there.
           return (textureLod(uCoast, p / uCoastSize + .5, 0.).r * 2. - 1.) * ${REACH.toFixed(1)};
         }`);
-      if (!wet) shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', wetSand);
+      if (!wet) shader.fragmentShader = shader.fragmentShader
+        .replace('#include <alphamap_fragment>', wetSand)
+        .replace('#include <normal_fragment_begin>', `
+          #include <normal_fragment_begin>
+          if (beachBlend > 0.) {
+            vec3 shoreNormal = normalize(mat3(viewMatrix)*vec3(beachGradient.x,1.,beachGradient.y));
+            normal = normalize(mix(normal,shoreNormal,beachBlend));
+          }
+        `);
     };
   }
 
   dispose(): void { this.texture.dispose(); }
 }
 
+const floorTint = new THREE.Color().setRGB(...DEEP_WATER,THREE.SRGBColorSpace).toArray();
+
 const wetSand = /* glsl */ `
 #include <alphamap_fragment>
 // Only the original ground slab carries grass/sand transitions. Road
 // coatings, cliff tops, submerged riverbeds and the editing grid stay intact.
+float beachBlend = 0.;
+vec2 beachGradient = vec2(0.);
 float coastPixel = length(fwidth(vGridW.xz));
 if (vGridW.y < .09 && uLand.y > 0.) {
   vec2 edge = textureLod(uCoast, vGridW.xz / uCoastSize + .5, 0.).rg * 2. - 1.;
@@ -238,13 +252,23 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float flank = 1.-smoothstep(rise-.044,rise+.039,vGridW.y - ${SEA_Y.toFixed(3)});
     diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.93,1.,.96),.89*flank*collar);
   }
-  if (sandShare > 0. && beach > -4.6 && vGridW.y > ${(SEA_Y-.108).toFixed(3)}) {
+  if (sandShare > 0. && beach > -4.6 && vGridW.y > ${(SEA_FLOOR-.01).toFixed(3)}) {
     // A broader footprint for the last high-water mark softens single-cell
     // stair steps. Keep the original signed sample for the submerged edge.
     vec2 s = vGridW.xz;
     vec2 arc = vec2(.93,.51);
-    float tide = .34*beach + .165*(coastDistance(s+arc)+coastDistance(s-arc)
-      +coastDistance(s+vec2(arc.y,-arc.x))+coastDistance(s-vec2(arc.y,-arc.x)));
+    vec2 across = vec2(arc.y,-arc.x);
+    vec2 front = vec2(coastDistance(s+arc),coastDistance(s+across));
+    vec2 rear = vec2(coastDistance(s-arc),coastDistance(s-across));
+    float tide = .34*beach + .165*dot(front+rear,vec2(1.));
+    // Reuse the run-up samples for a smooth seaward normal. Approach
+    // horizontal at the slab and again where the toe meets the seabed.
+    float bedCover = smoothstep(${SEA_FLOOR.toFixed(3)},${(SEA_Y-.012).toFixed(3)},vGridW.y);
+    if (vGridW.y < ${GROUND_SLAB_Y.toFixed(3)} && beach > -.6) {
+      float bend = smoothstep(.0,.112,${GROUND_SLAB_Y.toFixed(3)} - vGridW.y);
+      beachGradient = mat2(arc,across)*(front-rear)*(.32*bend*bedCover);
+      beachBlend = (.91+.09*(1.-bedCover))*sandShare*smoothstep(-.6,-.2,beach);
+    }
     float eddy = meadowNoise(s*.46) - .5;
     float sandGrain = meadowNoise(s*5.7) - .5;
     float drift = tide + 1.16*eddy + .46*sin(dot(s,vec2(.454,-.372))+eddy) + .14*sandGrain;
@@ -288,6 +312,7 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     foamEdge *= 1.-.48*exposure*(1.-spume);
     float turn = exposure;
     if (film > .0) {
+      float dryEdge = foamEdge;
       float backwash = coastFroth(s,washTime,coastPixel);
       float cells = backwash*(.64+.36*spume)*smoothstep(.0,.42,film);
       float curl = 1.-smoothstep(.017,.167+coastPixel,
@@ -303,6 +328,7 @@ if (vGridW.y < .09 && uLand.y > 0.) {
         float collar = cobbleWash(s,washTime,coastPixel);
         foamEdge = max(foamEdge,collar*(.91+.24*spume));
       }
+      foamEdge = mix(dryEdge,foamEdge,smoothstep(0.,.12,film));
     }
     // Keep a warm patch on the dry crest, even in profile.
     vec3 swashTint = mix(vec3(.164,.384,.252),vec3(.096,.491,.379),slope);
@@ -315,6 +341,10 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float toe = smoothstep(.67,.98,slope)*film;
     diffuseColor.rgb *= 1.+vec3(.34,.51,.55)*film*edgeWrap;
     diffuseColor.rgb += vec3(.33,.47,.43)*toe*(.58+.42*spume);
+
+    // Submerged triangles meet the opaque sea floor underneath the
+    // translucent shelf. Fade their foam and albedo before they intersect.
+    diffuseColor.rgb = mix(vec3(${floorTint.join(',')}),diffuseColor.rgb,bedCover);
 
     // Jittered pairs of shell chips cast a tiny warm shadow in the drift
     // line. Fade the print before its narrow axis falls below a pixel.

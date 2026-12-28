@@ -223,7 +223,10 @@ if (uWaterFlags.x > .5) {
     float windowLight = sea * smoothstep(.48,1.7,shoal) * (1.-smoothstep(4.,8.,shoal));
     vec3 aquamarine = mix(vec3(.015,.263,.202),vec3(.046,.525,.455),
       smoothstep(.15,.89,swell+.23*grad.y));
-    pool = mix(pool,aquamarine,.63*windowLight);
+    // Darker glass between the moving caustics gives each shallow
+    // sand bar a visible submerged edge before the next breaker.
+    pool = mix(pool,aquamarine,.72*windowLight);
+    pool *= 1.-vec3(.26,.17,.12)*windowLight*(1.-smoothstep(.21,.69,swell+.26*grad.y));
     pool += vec3(.301,.517,.248)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast));
     // Outside the furthest crest and its wake all terms below vanish.
     // Keep the low-frequency swell and sky reflections in open water.
@@ -260,7 +263,8 @@ if (uWaterFlags.x > .5) {
         float rim = 1.-smoothstep(.46,1.18,nearBeach);
         float recoil = coastFroth(p,t,footprint);
         float collar = cobbleWash(p,t,footprint);
-        surf += rim*recoil*(.46+.53*lace);
+        surf += rim*recoil*(.53+.52*lace);
+        surf += .19*rim*lapping*(.48+.52*lace);
         surf = max(surf,collar*(.88+.27*lace));
         // A low tongue of foam hugs the toe even between incoming waves.
         surf += .31*lapping*(.37+.63*lace)*(1.-wash);

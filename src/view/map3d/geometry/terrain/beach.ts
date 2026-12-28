@@ -1,12 +1,47 @@
 import { hashInts01 } from '../../../../core/base/hash';
 import { SAND_ZONE, isSandZone } from '../../../../core/game/zones';
 import { zoneColor } from '../../draw/palette';
-import { GROUND_SLAB_Y, SEA_Y } from '../coords';
+import { GROUND_SLAB_Y, SEA_Y, zoneSurface } from '../coords';
 import type { CellAt, Region } from './terrain-geometry';
 
 // Extra support immediately under the crest keeps a grazing camera from
 // seeing a hard silhouette at the first break of slope.
 const stations = [0,.125,.25,.5,.75,.875,1] as const;
+
+/** Match the first row of the slope exactly, even across a chunk
+ * boundary. A single long edge meeting six smaller ones leaves specks
+ * of the dark backing wall visible after subpixel rasterization. */
+export function beachCrest(r: Region, at: CellAt): boolean {
+  const { x, y, gx0, gz0 } = at;
+  const sea = (dx: number, dy: number) => {
+    const neighbor = r.state.cells[y+dy]?.[x+dx];
+    return !!neighbor && zoneSurface(neighbor.zone) === 'sea';
+  };
+  const west = sea(-1,0), south = sea(0,1), east = sea(1,0), north = sea(0,-1);
+  if (!(west || south || east || north)) return false;
+  const mesh = r.ground, color = zoneColor(SAND_ZONE);
+  const centre = mesh.positions.length / 3;
+  mesh.positions.push(gx0+.5,GROUND_SLAB_Y,gz0+.5);
+  mesh.colors.push(...color);
+  // Walk once around the perimeter, sharing the corner with the next
+  // edge. Inland edges keep the exact length of an ordinary slab.
+  const edge = (u: number,v: number,du: number,dv: number,rolled: boolean) => {
+    const n = rolled ? stations.length-1 : 1;
+    for (let i=0;i<n;i++) {
+      const t = stations[i]!;
+      const k = mesh.positions.length / 3;
+      mesh.positions.push(gx0+u+du*t,GROUND_SLAB_Y,gz0+v+dv*t);
+      mesh.colors.push(...color);
+      if (k > centre+1) mesh.index.push(centre,k-1,k);
+    }
+  };
+  edge(0,0,0,1,west);
+  edge(0,1,1,0,south);
+  edge(1,1,0,-1,east);
+  edge(1,0,-1,0,north);
+  mesh.index.push(centre,mesh.positions.length/3-1,centre+1);
+  return true;
+}
 
 /** Roll the beach into an adjacent sea cell. Evaluate the distance to the
  * actual sand rectangles, including diagonal neighbours at the end of a spit.

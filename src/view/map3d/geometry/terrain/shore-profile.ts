@@ -140,11 +140,16 @@ function coveredByBeach(r: Region, a: Pt, b: Pt): boolean {
 /** The directed segment has water on its left. Preserve both the exact top
  * contour and original bottom. The preview pulls only the intervening bank
  * out into the water by at most .14 cells. Picking still uses surfaceAt. */
-export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb, sea: boolean): void {
+export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb, sea: boolean, cut = false): void {
   const mesh = r.ground;
-  if (!r.rounded || !r.solid.uv || (sea && coveredByBeach(r,a,b))) {
+  const backed = r.rounded && r.solid.uv && sea && coveredByBeach(r,a,b);
+  if (!r.rounded || !r.solid.uv || backed) {
+    // The slab and rolled beach already meet at the crest. Recess
+    // their internal support so a grazing depth test cannot pick the
+    // vertical face over a lit slope. Exposed edges keep the full wall.
+    const top = backed && !cut ? GROUND_SLAB_Y-.041 : GROUND_SLAB_Y;
     quad(mesh, [[a[0], bottom, a[1]], [b[0], bottom, b[1]],
-      [b[0], GROUND_SLAB_Y, b[1]], [a[0], GROUND_SLAB_Y, a[1]]], color);
+      [b[0], top, b[1]], [a[0], top, a[1]]], color);
     return;
   }
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);

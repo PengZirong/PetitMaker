@@ -65,26 +65,29 @@ const wake = /* glsl */ `
         float swell = sin(phase + p.y*8.);
         float chop = sin(p.x*36. + p.y*28. - phase*1.31);
         float edge;
+        float band;
         if (vFacing.z < -1.5) {
-          // Short curved backwash around the nearest bearing, with a
-          // clear gap between piles even at the peak of the wave.
+          // Two wakes meet in a shallow scallop below each span. Keep
+          // a narrow return thread between posts as the foam subsides.
           float x = abs(p.x);
           float dx = min(abs(x-3.82),min(abs(x-5.86),abs(x-1.69)));
-          float arc = .135 + .38*dx*dx;
-          float reach = .62 + .115*swell + .055*chop;
-          if (dx > reach) discard;
-          edge = abs(p.y - 5.994 + arc - .064*swell - .016*chop) * 1.47
-            + .059*smoothstep(reach-.19,reach,dx);
+          float span = smoothstep(.18,1.045,dx);
+          float arc = 5.917 - .208*span + .038*swell + .017*chop;
+          edge = abs(p.y-arc);
+          band = mix(.072,.024,span) * (1.+.33*swell+.24*chop);
         } else {
-          vec2 delta = abs(vFacing.xy) - .196;
-          edge = length(max(delta,0.)) + min(max(delta.x,delta.y),0.) - .072;
+          // A rounded collar follows the wet timber face. Allow a
+          // little more width on the inside pair of smaller carriers.
+          vec2 delta = abs(vFacing.xy) - .204;
+          edge = length(max(delta,0.)) + min(max(delta.x,delta.y),0.) - .068;
+          band = .078 + .016*swell + .012*chop;
         }
-        float band = .071 + .034*swell + .023*chop;
-        float crest = 1.-smoothstep(band-.018, band+.014, edge);
-        float trail = 1.-smoothstep(.005,.024,abs(edge-band-.038));
-        float foam = max(crest, trail * smoothstep(-.16,.68,chop+swell));
-        if (foam < .14 || (vFacing.z < -1.5 && chop*.56+swell < -.34)) discard;
-        diffuseColor.rgb = mix(vec3(.065,.27,.28),vec3(.68,.96,.93),foam);
+        float crest = 1.-smoothstep(band-.017,band+.017,edge);
+        float trail = 1.-smoothstep(.007,.026,abs(edge-band-.041-.013*swell));
+        float foam = max(crest,trail*smoothstep(-.55,.59,chop+swell));
+        if (foam < .14) discard;
+        vec3 froth = mix(vec3(.39,.81,.80),vec3(.87,1.,.96),.53+.24*chop+.21*swell);
+        diffuseColor.rgb = mix(vec3(.07,.29,.29),froth,foam);
       }
 `;
 
