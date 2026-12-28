@@ -157,13 +157,16 @@ if (uWaterFlags.z > .5) {
   float shear = .27*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
   float thread = meadowNoise(vec2((along+shear)*16. + 1.4*curtain + offset*4.,stream*1.35));
-  float foot = 1.-smoothstep(.03,.105+.215*ribbon,vWaterField.x-.14*thread);
+  float foot = 1.-smoothstep(.03,.082+.196*ribbon,vWaterField.x-.124*thread);
+  float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
+  foot *= .48+.52*smoothstep(.05,.8,pocket+thread*.18);
   float crest = 1.-smoothstep(.0,.025+.16*ribbon,h-.041*curtain);
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.67+curtain*.33+.17*(sheetSeed-.5));
   float white = smoothstep(.51,.84,thread) * fine * (.046+.24*jet);
   vec3 sheet = mix(vec3(.009,.094,.056),vec3(.042,.268,.189),jet);
   float froth = min(1.,white+.95*foot+.10*crest+.10*jet*curtain);
+  sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .73 + .21*jet + .055*max(foot,white);
 }

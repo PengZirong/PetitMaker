@@ -86,13 +86,20 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           opacity = sprite * sin(vDrop.z*3.14159);
         } else {
           float u = vDrop.y;
-          float along = vCross + dot(vLanding,vec2(.51,.79));
-          float crest = .55+.126*sin(along*4.2+t*1.8)+.07*cos(along*14.-t*3.1);
+          float impact = dot(vLanding,vec2(.51,.79));
+          float along = vCross + impact;
+          // Form pockets under the strongest jets. Both waves use world
+          // coordinates so adjoining sheets keep a single moving boundary.
+          float power = .5+.5*sin(3.6*vCross + 2.9*impact + sin(vCross*1.8+t));
+          float crest = .37+.26*power+.087*sin(along*6.2+t*1.8)+.05*cos(along*14.-t*3.1);
           float detail = 1.-smoothstep(.045,.22,fwidth(vCross));
-          float churn = .5+.5*sin(u*21.+vCross*4.+sin(vCross*12.)-t*5.);
+          float churn = .5+.5*sin(u*21.+along*4.+sin(vCross*12.)-t*5.);
+          float eddy = sin(along*8.1 + .86*sin(t*1.7+impact)) * cos(14.*u-t*3.3);
+          float bubbles = smoothstep(.59,.85,eddy)*detail;
           float band = smoothstep(.035,.11,abs(u-crest-.18));
           opacity = (.72+.24*churn)*(1.-smoothstep(crest-.18,crest+.06,u)) + .59*(1.-band)*churn*detail;
-          opacity *= 1.-smoothstep(.83,1.,u);
+          opacity = max(opacity * (.65+.35*power), bubbles * .59);
+          opacity *= 1.-smoothstep(.82,1.,u);
         }
         vec3 whitewater = vec3(.78,.98,.97);
         #ifdef USE_FOG
