@@ -1,0 +1,131 @@
+import * as THREE from 'three';
+import { hashInts01 } from '../../../core/base/hash';
+import { isGrassZone } from '../../../core/game/zones';
+import { TerrainType, type GridState } from '../../../core/model/types';
+import { objectOccupancyMask } from '../../../state/objects/object-geometry';
+import { surfaceY } from '../geometry/coords';
+import { ensureFadeRadius } from '../draw/proximity-fade';
+import { PlantShape, radial } from './shapes';
+
+const kinds = ['grass', 'flowers', 'shrub', 'litter'] as const;
+type Kind = typeof kinds[number];
+const seed = 229;
+const radius = 24;
+const tile = 8;
+
+function groundShape(kind: Kind): THREE.BufferGeometry {
+  const g = new PlantShape();
+  const deep = new THREE.Color('#478637'), light = new THREE.Color('#c6dd61');
+  if (kind === 'shrub') {
+    for (let i = 0; i < 3; i++) g.tuft(radial(i * 2.1, 0.096, 0.094 + i * 0.025), new THREE.Vector3(0.14, 0.17, 0.14),
+      [new THREE.Color('#286445'), light], [6, 4], [0.025]);
+  } else if (kind === 'litter') {
+    g.tuft(new THREE.Vector3(0, 0.014, 0), new THREE.Vector3(0.17, 0.028, 0.115),
+      [deep, new THREE.Color('#86b735')], [6, 3], [0]);
+    g.tuft(new THREE.Vector3(0.08, 0.037, 0.05), new THREE.Vector3(0.085, 0.056, 0.06),
+      [new THREE.Color('#817356'), new THREE.Color('#cec9a1')], [5, 3], [0]);
+    g.leaf(new THREE.Vector3(-0.12, 0.023, -0.08), radial(-0.4, 0.14, 0), 0.058,
+      [new THREE.Color('#b38639'), new THREE.Color('#f6bf52')], [0]);
+  } else {
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4;
+      g.leaf(radial(a, i * 0.013, 0), radial(a, 0.057 + 0.012 * i, 0.205 - 0.017 * i), 0.033, [deep, light], [0.047]);
+    }
+    if (kind === 'flowers') for (let i = 0; i < 3; i++) {
+      const head = radial(i * 2.09, 0.092, 0.18 + i * 0.036);
+      g.leaf(new THREE.Vector3(), head, 0.02, [deep, deep], [0.036]);
+      for (let j = 0; j < 5; j++) g.leaf(head, radial(1.257 * j, 0.078, 0.046), 0.037,
+      [new THREE.Color('#ffbb2e'), new THREE.Color(i === 0 ? '#ffe032' : '#fffce6')], [0.04, 0.036]);
+    }
+  }
+  const geometry = g.geometry();
+  ensureFadeRadius(geometry);
+  return geometry;
+}
+
+/** A patch lies inside the central 0.68 cells of a terrain tile. Skip cuts and half-grid
+ * footprints, and require grass in every macro cell straddled by this terrain tile. */
+export function grassHeight(state: GridState, blocked: Uint8Array, x: number, z: number): number | null {
+  if (blocked[z * state.template.width + x]) return null;
+  for (let y = z - 1; y <= z; y++) for (let i = x - 1; i <= x; i++) {
+    const cell = state.cells[y]?.[i];
+    if (!cell || !isGrassZone(cell.zone)) return null;
+  }
+  const t = state.cells[z]![x]!.terrain;
+  return t && (t.type !== TerrainType.Mountain || t.patchOnly || t.corners) ? null : surfaceY(t?.elevation ?? 0);
+}
+
+/** A bounded window snapped to coarse tiles. Only moving to a new tile or editing the map
+ * updates instance data. All four batches share a material and keep their GPU storage. */
+export class Meadow {
+  private batches = new Map<Kind, THREE.InstancedMesh>();
+  private state?: GridState;
+  private blocked: Uint8Array = new Uint8Array(0);
+  private objects = -1;
+  private cells = -1;
+  private window = '';
+
+  constructor(private scene: THREE.Scene, private mat: THREE.Material) {}
+
+  private batch(kind: Kind): THREE.InstancedMesh {
+    let mesh = this.batches.get(kind);
+    if (!mesh) {
+      mesh = new THREE.InstancedMesh(groundShape(kind), this.mat, (radius * 2) ** 2);
+      mesh.name = 'meadow:' + kind;
+      mesh.count = 0;
+      mesh.receiveShadow = true;
+      mesh.raycast = () => {};
+      this.batches.set(kind, mesh);
+      this.scene.add(mesh);
+    }
+    return mesh;
+  }
+
+  update(state: GridState, focus: THREE.Vector3, near: boolean): void {
+    const { width, height } = state.template;
+    const cx = Math.round((focus.x + width / 2) / tile) * tile;
+    const cz = Math.round((focus.z + height / 2) / tile) * tile;
+    const key = cx + '/' + cz + '/' + near;
+    const changed = state !== this.state || state.objectsVersion !== this.objects;
+    if (!changed && this.cells === state.cellsVersion && key === this.window) return;
+    if (changed) this.blocked = objectOccupancyMask(state);
+    this.state = state;
+    this.objects = state.objectsVersion;
+    this.cells = state.cellsVersion;
+    this.window = key;
+    for (const mesh of this.batches.values()) mesh.count = 0;
+    const m = new THREE.Matrix4();
+    for (let z = Math.max(1, cz - radius); z < Math.min(height, cz + radius); z++) {
+      for (let x = Math.max(1, cx - radius); x < Math.min(width, cx + radius); x++) {
+        const patch = hashInts01(seed, x >> 2, z >> 2);
+        if (hashInts01(seed + 1, x, z) > (near ? 0.3 : 0.12) + 0.41 * patch) continue;
+        const y = grassHeight(state, this.blocked, x, z);
+        if (y === null) continue;
+        const p = hashInts01(seed + 2, x, z);
+        const kind = p < 0.025 ? 'shrub' : p < 0.11 ? 'flowers' : p < 0.18 ? 'litter' : 'grass';
+        const mesh = this.batch(kind);
+        const scale = 0.66 + 0.34 * hashInts01(seed + 3, x, z);
+        m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);
+        m.elements[15] = 1;
+        const jitter = kind === 'shrub' ? 0.06 : 0.105;
+        m.setPosition(x - width / 2 + jitter * (hashInts01(seed + 5, x, z) * 2 - 1), y,
+          z - height / 2 + jitter * (hashInts01(seed + 6, x, z) * 2 - 1));
+        mesh.setMatrixAt(mesh.count++, m);
+      }
+    }
+    for (const mesh of this.batches.values()) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingSphere = null;
+    }
+  }
+
+  dispose(): void {
+    for (const mesh of this.batches.values()) {
+      this.scene.remove(mesh);
+      mesh.dispose();
+      mesh.geometry.dispose();
+    }
+    this.batches.clear();
+    this.state = undefined;
+  }
+}

@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest';
+import * as THREE from 'three';
+import { makeState, setTerrain } from '../../_support/map-state';
+import { TerrainType } from '../../../core/model/types';
+import { objectOccupancyMask } from '../../../state/objects/object-geometry';
+import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
+import { grassHeight } from '../../../view/map3d/vegetation/meadow';
+import { crown, treeDetail } from '../../../view/map3d/vegetation/trees';
+
+it('respects half-grid footprints, water, steps, cuts and the boundary', () => {
+  const state = makeState();
+  state.objects.set('a', { id: 'a', catalogId: 'path-garden-stone', position: { x: 6, y: 7 }, rotation: 0, elevation: 0 });
+  const blocked = objectOccupancyMask(state);
+  for (const x of [6, 7]) for (const y of [7, 8]) expect(grassHeight(state, blocked, x, y)).toBeNull();
+  expect(grassHeight(state, blocked, 0, 0)).toBeNull();
+  setTerrain(state, 4, 4, TerrainType.Water, 2);
+  expect(grassHeight(state, blocked, 4, 4)).toBeNull();
+  setTerrain(state, 4, 4, TerrainType.Mountain, 2);
+  expect(grassHeight(state, blocked, 4, 4)).toBe(2);
+  state.cells[4]![4]!.terrain!.corners = ['fan', 'square', 'square', 'square'];
+  expect(grassHeight(state, blocked, 4, 4)).toBeNull();
+});
+
+it('keeps the same authored height and valid indices at every LOD', () => {
+  const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 4, 1));
+  for (const id of ['tree-fir', 'tree-peach', 'tree-apple']) {
+    let last = Infinity;
+    for (const dist of [9, 20, 43, 160]) {
+      const g = crown(id, box, treeDetail(dist))!;
+      expect(g.boundingBox!.max.y).toBeCloseTo(4);
+      expect(g.index!.count).toBeLessThan(last);
+      last = g.index!.count;
+      expect(Math.max(...g.index!.array)).toBeLessThan(g.getAttribute('position').count);
+      expect(g.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+      g.dispose();
+    }
+  }
+  expect(crown('tree-bamboo', box, 2)).toBeNull();
+});
+
+it('restores the existing tree group, preserves hit ids and never picks ground details', () => {
+  const scene = new THREE.Scene();
+  const layer = new VegetationLayer(scene, createProximityFade(), { value: 0 });
+  const state = makeState();
+  const geo = new THREE.BoxGeometry(2, 4, 2).translate(0, 2, 0);
+  const material = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, material, 1);
+  mesh.name = 'm:tree-apple';
+  const group = { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false };
+  const groups = new Map([[mesh.name, group]]);
+  const focus = new THREE.Vector3();
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, -1, 0));
+  layer.update(state, groups, focus, 9, { grass: true, trees: true, wind: true });
+  expect(layer.animated).toBe(true);
+  expect(mesh.geometry).not.toBe(geo);
+  expect(ray.intersectObject(mesh)[0]?.instanceId).toBe(0);
+  expect(scene.children.length).toBeGreaterThan(0);
+  expect(ray.intersectObjects(scene.children)).toHaveLength(0);
+  layer.update(state, groups, focus, 9, { grass: false, trees: false, wind: false });
+  expect(layer.animated).toBe(false);
+  expect(mesh.geometry).toBe(geo);
+  expect(mesh.material).toBe(material);
+  expect(scene.children).toHaveLength(0);
+  layer.dispose();
+  mesh.dispose();
+  material.dispose();
+  geo.dispose();
+});

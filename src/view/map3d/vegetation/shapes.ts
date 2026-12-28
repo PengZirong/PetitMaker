@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { ensureFadeRadius } from '../draw/proximity-fade';
+
+const UP = new THREE.Vector3(0, 1, 0);
+export const radial = (angle: number, radius: number, height: number) =>
+  new THREE.Vector3(Math.sin(angle) * radius, height, Math.cos(angle) * radius);
+
+/** Small indexed parts share one vertex layout. Flex is measured in cells at full gust. */
+export class PlantShape {
+  private positions: number[] = [];
+  private normals: number[] = [];
+  private colors: number[] = [];
+  private flex: number[] = [];
+  private indices: number[] = [];
+
+  vertex(point: THREE.Vector3, normal: THREE.Vector3, color: THREE.Color, bend: number): number {
+    this.positions.push(point.x, point.y, point.z);
+    this.normals.push(normal.x, normal.y, normal.z);
+    this.colors.push(color.r, color.g, color.b);
+    return this.flex.push(bend) - 1;
+  }
+
+  /** Ellipsoid with a fluted rim and upward-biased normals. A negative taper widens its skirt. */
+  tuft(center: THREE.Vector3, size: THREE.Vector3, [base, tip]: [THREE.Color, THREE.Color],
+    [sides, bands]: [number, number], [bend, taper = 0]: [number, number?]): void {
+    const start = this.flex.length;
+    for (let j = 0; j <= bands; j++) {
+      const t = j / bands;
+      const h = -Math.cos(t * Math.PI);
+      for (let i = 0; i < sides; i++) {
+        const a = i * 2 * Math.PI / sides + Math.sin(j * 2 + center.y) * 0.16;
+        const ripple = Math.sin(5 * a + center.z * 8 + t * 3);
+        const r = Math.sin(t * Math.PI) * (1 + taper * h + 0.105 * ripple);
+        const p = radial(a, r, h + 0.095 * r * ripple).multiply(size).add(center);
+        const norm = radial(a, Math.sin(t * Math.PI), h + 0.36).normalize();
+        const c = base.clone().lerp(tip, t * t).multiplyScalar(1 + ripple * 0.085);
+        this.vertex(p, norm, c, bend * (0.7 + 0.3 * t));
+        const b = start + j * sides + i, next = start + j * sides + (i + 1) % sides;
+        if (j > 0 && j < bands) this.indices.push(b, next, b + sides);
+        if (j < bands - 1) this.indices.push(next, next + sides, b + sides);
+      }
+    }
+  }
+
+  branch(start: THREE.Vector3, end: THREE.Vector3, [r0, r1]: [number, number], bark: THREE.Color, sides = 6): void {
+    const axis = end.clone().sub(start).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(UP, axis);
+    const first = this.flex.length;
+    for (let i = 0; i < sides; i++) {
+      const normal = radial(2 * Math.PI * i / sides, 1, 0).applyQuaternion(q);
+      this.vertex(start.clone().addScaledVector(normal, r0), normal, bark.clone().multiplyScalar(0.68), 0);
+      this.vertex(end.clone().addScaledVector(normal, r1), normal, bark, 0);
+      const k = first + i * 2, n = first + (i + 1) % sides * 2;
+      this.indices.push(k, n, k + 1, n, n + 1, k + 1);
+    }
+  }
+
+  /** Kites with a central fold, also used for petals and blades. */
+  leaf(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
+    [bend, fixed = 0]: [number, number?]): void {
+    const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize().multiplyScalar(width);
+    const n = new THREE.Vector3(axis.x, axis.length(), axis.z).normalize();
+    const center = root.clone().addScaledVector(axis, 0.44);
+    center.y += width * 0.4;
+    const k = this.vertex(root, n, base, fixed);
+    const mid = tip.clone().lerp(base, 0.44);
+    this.vertex(center.clone().add(side), n, mid, bend * 0.6 + fixed * 0.4);
+    this.vertex(root.clone().add(axis), n, tip, bend);
+    this.vertex(center.sub(side), n, mid, bend * 0.6 + fixed * 0.4);
+    this.indices.push(k, k + 3, k + 1, k + 1, k + 3, k + 2);
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setIndex(this.indices);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    g.setAttribute('aFlex', new THREE.Float32BufferAttribute(this.flex, 1));
+    return g;
+  }
+}
+
+/** Match the authored height and canopy spread, keeping placement, fades and walking bounds. */
+export function fitTree(shape: PlantShape, box: THREE.Box3): THREE.BufferGeometry {
+  const g = shape.geometry();
+  g.computeBoundingBox();
+  const b = g.boundingBox!;
+  const radius = (lo: number, hi: number) => Math.max(Math.abs(lo), Math.abs(hi));
+  g.scale(radius(box.min.x, box.max.x) / radius(b.min.x, b.max.x), box.max.y / b.max.y,
+    radius(box.min.z, box.max.z) / radius(b.min.z, b.max.z));
+  ensureFadeRadius(g);
+  return g;
+}
