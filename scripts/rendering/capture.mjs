@@ -26,6 +26,7 @@ await page.evaluate(async()=>{
  window.store=(await import('/src/state/store.ts')).useEditorStore
  const s=store.getState()
  s.setGridMode('off')
+ s.setShowChunkBounds(false)
  s.setShowLayerNumbers(false)
  s.setQuality3d('full')
  s.setViewMode('3d')
