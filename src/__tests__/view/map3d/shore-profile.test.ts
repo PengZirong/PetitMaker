@@ -121,3 +121,33 @@ it('wraps all four corners of a single sand cell at a chunk crossing without cov
     expect(heights.get(x+','+z)).toBeLessThan(SEA_Y);
   }
 });
+
+it('closes the river skirt around four exposed corners with no loose edges along the waterline', () => {
+  const state = makeState(12,12);
+  for (let x=5;x<=7;x++) for (let y=5;y<=7;y++) {
+    if (x!==6 || y!==6) setTerrain(state,x,y,TerrainType.Water,0);
+  }
+  const classic = buildChunkTerrain(state,0,0);
+  const { ground, water } = buildChunkTerrain(state,0,0,true);
+  expect(water).toEqual(classic.water);
+  const perimeter = new Map<string,number>();
+  const corners = new Set<string>();
+  const roots = new Set<number>();
+  const toe = (i: number) => {
+    const [x,y,z] = ground.positions.slice(i*3,i*3+3) as [number,number,number];
+    if (y!==SEA_Y-.033 || Math.max(Math.abs(x),Math.abs(z)) > .65) return;
+    if (Math.abs(x)>.501 && Math.abs(z)>.501) corners.add(Math.sign(x)+','+Math.sign(z));
+    roots.add(ground.uv![2*i]!);
+    return [x.toFixed(5),z.toFixed(5)].join(',');
+  };
+  for (let i=0;i<ground.index.length;i+=3) {
+    const ends = ground.index.slice(i,i+3).map(toe).filter(Boolean);
+    if (ends.length!==2) continue;
+    const k = ends.sort().join('/');
+    perimeter.set(k,1+(perimeter.get(k) ?? 0));
+  }
+  expect(corners.size).toBe(4);
+  expect(roots.size).toBeGreaterThan(8);
+  expect(perimeter.size).toBeGreaterThanOrEqual(32);
+  expect([...perimeter.values()].every(n=>n===2)).toBe(true);
+});

@@ -36,7 +36,15 @@ export function bankField(r: Region): void {
       wet = bankAtVertex(r, x, z);
       cache.set(key, wet);
     }
-    uv.push(GROUND_SLAB_Y, wet);
+    const y = positions[i+1]!;
+    const green = r.ground.colors[i+1]! > Math.max(r.ground.colors[i]!,r.ground.colors[i+2]!);
+    if (r.rounded && green && wet && y < 0 && r.riverbed.submergedAt(x,z)) {
+      // Grass hangs down to different depths along the bank. Shift the
+      // visible root line only on submerged green toes, never on the dry
+      // slab, sand or rock caps. Use world coordinates across bucket joins.
+      const reach = .078+.033*Math.sin(3.1*x+4.21*z)+.024*Math.cos(7.73*x-5.97*z);
+      uv.push(GROUND_SLAB_Y-reach, .83-2.6*reach);
+    } else uv.push(GROUND_SLAB_Y,wet);
   }
   r.ground.uv = uv;
 }

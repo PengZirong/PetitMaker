@@ -80,10 +80,13 @@ describe('water preview', () => {
     expect(boundary(forward[0]!)).toEqual(boundary(forward[1]!));
     const middle = forward[1]!;
     const contact = new Set<number>();
+    const crown = new Set<number>();
     for (let i=middle.start; i<middle.end; i++) {
+      if (fall.positions[i*3+1] === middle.top) crown.add(fall.positions[i*3+2]!);
       if (fall.positions[i*3+1] === middle.landing) contact.add(fall.positions[i*3+2]!);
     }
     expect(contact.size).toBeGreaterThan(2);
+    expect(crown.size).toBeGreaterThan(2);
     const geo = splashGeometry(sheets);
     const drops = geo.getAttribute('aDrop');
     expect(Array.from({length:drops.count},(_,i)=>drops.getW(i))).toContain(2);

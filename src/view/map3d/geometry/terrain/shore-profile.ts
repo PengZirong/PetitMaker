@@ -16,19 +16,23 @@ function sample(x: number, z: number): number {
   return n - Math.floor(n);
 }
 
-// The fringe sits on the preserved slab edge. A single triangle per notch
-// projects away from the bank so snow shading catches the same outline.
+// Tuck the tips down over the bank. Upward spikes cast isolated dark
+// triangles on the flat slab and leave the bare rim exposed in side views.
 function fringe(mesh: MeshData, at: Along, length: number, seed: number, color: Rgb, insetA: boolean, insetB: boolean): void {
-  const count = Math.max(1, Math.round(length * (8 + seed * 7)));
+  const count = Math.max(1, Math.round(length * (7 + seed * 5)));
   for (let i = 0; i < count; i++) {
     const v = sample(seed, i + .13), span = length / count;
-    if (v < .17 || (insetA && i*span < .21) || (insetB && (count-1-i)*span < .21)) continue;
+    if (v < .09 || (insetA && i*span < .21) || (insetB && (count-1-i)*span < .21)) continue;
     const start = mesh.positions.length / 3;
+    const s = (i+.32+.36*v)*span;
+    const drop = .021+.073*v;
     mesh.positions.push(...at(i*span, 0, GROUND_SLAB_Y),
-      ...at((i+.3+.4*v)*span, .037+.062*v, GROUND_SLAB_Y+.006+.024*v),
+      ...at(s-.23*span, .087+.02*v, GROUND_SLAB_Y-.018),
+      ...at(s, .095+.033*v, GROUND_SLAB_Y-drop),
+      ...at(s+.23*span, .087+.025*v, GROUND_SLAB_Y-.017),
       ...at((i+1)*span, 0, GROUND_SLAB_Y));
-    mesh.colors.push(...color, ...color, ...color);
-    mesh.index.push(start, start+1, start+2);
+    mesh.colors.push(...color, ...color, ...color, ...color, ...color);
+    mesh.index.push(start,start+1,start+3,start+1,start+2,start+3,start,start+3,start+4);
   }
 }
 
@@ -131,13 +135,38 @@ export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb
     const [x, z] = p;
     const u = x + sign * dx * .012, v = z + sign * dz * .012;
     const straight = sign === 0 || (wet(u - dz * .001, v + dx * .001) && !wet(u + dz * .001, v - dx * .001));
-    const depth = straight ? .061 + .076 * sample(x, z) : 0;
+    // At an outside turn the banks have different normals. Sweep the
+    // shoulder from one normal to the other, leaving the original top and
+    // floor vertices fixed. Require three wet quadrants at both scales;
+    // narrow cuts and diagonals retain their authored boundary.
+    const exposed = !sea && !straight && (dx === 0 || dz === 0) && [.02,.14].every(d => {
+      const forward = sign*d;
+      const point = (s: number, side: number) => wet(x+dx*s-dz*side,z+dz*s+dx*side);
+      return point(forward,d) && point(forward,-d) && point(-forward,d) && !point(-forward,-d);
+    });
+    const depth = exposed ? .14 : straight ? .061 + .076 * sample(x, z) : 0;
     const toe: Point = [x - dz * depth, SEA_Y - .033, z + dx * depth];
     const ledge: Point = [x - dz * depth * .56, .021 + .039 * sample(z - 4, x), z + dx * depth * .56];
-    return [[x, bottom, z], toe, ledge, [x, GROUND_SLAB_Y, z]];
+    const top: Point = [x,GROUND_SLAB_Y,z], base: Point = [x,bottom,z];
+    if (exposed && sign < 0) {
+      let low = toe, high = ledge;
+      for (let k = 1; k <= 4; k++) {
+        const angle = k*Math.PI/8;
+        const radial = (radius: number, y: number) => at(-radius*Math.sin(angle),radius*Math.cos(angle),y);
+        const foot = radial(depth,toe[1]), rim = radial(depth*.56,ledge[1]);
+        const n = mesh.positions.length/3;
+        mesh.positions.push(...top,...high,...rim,...base,...foot,...low);
+        mesh.colors.push(...color,...color,...color,...color,...color,...color);
+        mesh.index.push(n,n+1,n+2,n+3,n+4,n+5);
+        quad(mesh,[high,low,foot,rim],color);
+        low = foot;
+        high = rim;
+      }
+    }
+    return [base, toe, ledge, top];
   };
   const seed = sample((a[0] + b[0]) * .5, (a[1] + b[1]) * .5);
-  const segments = length > .72 ? 2 : 1;
+  const segments = length > .72 || (!sea && length > .36) ? 2 : 1;
   let prev = profile(a, -1);
   for (let i = 1; i <= segments; i++) {
     const next = i === segments ? profile(b, 1) : profile([(a[0]+b[0])*.5,(a[1]+b[1])*.5], 0);

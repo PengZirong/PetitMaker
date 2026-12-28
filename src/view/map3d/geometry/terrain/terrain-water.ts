@@ -62,7 +62,8 @@ function cascade(
         const t = j / steps;
         const y = j === steps ? landing : top - (top - landing) * t * t;
         const reach = Math.min(.49, .46 * Math.sqrt(top - landing));
-        const d = FALL_PROUD + reach * (.17 + .83 * jet) * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
+        const crown = (.036+.062*jet*jet)*(1-t)*(1-t);
+        const d = FALL_PROUD + crown + reach * (.17 + .83 * jet) * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
         q[0] += (b2[0] - b1[0]) * tuck;
@@ -70,8 +71,18 @@ function cascade(
         return q;
       });
     });
+    // Keep the pool side of the lip a single unsplit edge. With four
+    // columns and max reach < twice min reach each half fans out from its
+    // own corner without overlap, even between the fastest and slowest jet.
+    const start = m.positions.length/3;
+    for (const q of [at(b1,0,top),at(b2,0,top),...rows.map(row=>row[0]!)]) {
+      m.positions.push(...q);
+      m.colors.push(...col);
+    }
+    m.index.push(start,start+2+columns/2,start+1);
     for (let i = 0; i < columns; i++) {
       const left = rows[i]!, right = rows[i+1]!;
+      m.index.push(i<columns/2 ? start : start+1,start+2+i,start+3+i);
       for (let j = 0; j < steps; j++) {
         quad(m, [left[j+1]!, right[j+1]!, right[j]!, left[j]!], col);
       }
@@ -87,7 +98,7 @@ function cascade(
   } else {
     quad(m, [at(b1, FALL_PROUD, landing), at(b2, FALL_PROUD, landing), at(b2, FALL_PROUD, top), at(b1, FALL_PROUD, top)], col);
   }
-  quad(m, [at(b1, 0, top), at(b1, FALL_PROUD, top), at(b2, FALL_PROUD, top), at(b2, 0, top)], col);
+  if (!curved) quad(m, [at(b1, 0, top), at(b1, FALL_PROUD, top), at(b2, FALL_PROUD, top), at(b2, 0, top)], col);
   if (!curved) [b1, b2].forEach((b, i) => {
     if (drop.ends[i]) quad(m, [at(b, 0, landing), at(b, FALL_PROUD, landing), at(b, FALL_PROUD, top), at(b, 0, top)], col);
   });
