@@ -39,7 +39,8 @@ export function finishOf(key: string): Finish {
 }
 
 // These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-export type Surface = Finish | 'logs' | 'palisade' | 'canvas';
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge'] as const;
+export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
   if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
@@ -57,7 +58,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
-    s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas'].indexOf(finish) };
+    s.uniforms.uFinish = { value: surfaces.indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -109,7 +110,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
         ground = smoothstep(.01,.22,vLocalPart.y);
       }
-      if (uFinish == 6.) {
+      if (uFinish == 7.) {
         // Keep the original joined fence geometry and available picking
         // area. Its rectangular root block reads as a low layer of leaves.
         if (c.r > c.g) diffuseColor.rgb = vec3(.061,.132,.021);
