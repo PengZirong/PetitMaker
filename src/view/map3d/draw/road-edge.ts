@@ -41,20 +41,21 @@ const garden = /* glsl */ `
   course.x += .37*mod(floor(course.y),2.);
   vec2 seam = fract(vRoadGrid);
   vec2 warp = 4. * seam * (1.-seam);
-  vec2 row = vec2(roadNoise(vec2(course.y-.5,4.)),roadNoise(vec2(course.x-.5,7.)));
-  vec2 shift = (row-.5)*.6 + .048 * sin(course.yx*5.);
+  float shift = (roadNoise(vec2(course.y-.5,4.))-.5)*.53 + .042 * sin(course.y*5.);
   // Keep edge stones intact, but offset interior joints across cell lines.
   // Otherwise long avenues expose an unbroken checkerboard at every junction.
   // Do not let a post-stagger Y shift split rows across a single stone.
-  course.x += mix(warp.x, .86, .5*smoothstep(.06,1.,a)) * shift.x;
+  course.x += mix(warp.x, .86, .5*smoothstep(.06,1.,a)) * shift;
   vec2 stone = floor(course);
   float hue = roadSeed(stone);
   float wear = roadSeed(stone + 3.15);
   vec2 q = fract(course) - .5;
-  float radius = .078 + .111 * wear;
-  vec2 e = abs(q) - (.47-radius);
+  // Keep the bed flat and let wear collect at independent corners.
+  float radius = .058 + .099 * wear;
+  float gap = .018 + .019 * hue;
+  vec2 e = abs(q) - (.5-gap-radius);
   float d = length(max(e,0.)) + min(max(e.x,e.y),0.) - radius;
-  d += (grit-.5) * .054;
+  d += (grit-.5) * .041 * nearby + .032 * smoothstep(.36,.48,min(abs(q.x),abs(q.y))) * wear;
   float aa = clamp(.54*span, .009, .23);
   float face = 1.-smoothstep(-aa,aa,d);
   float rim = smoothstep(-.087-aa*.45,-.016,d);
@@ -64,18 +65,21 @@ const garden = /* glsl */ `
   rock = mix(rock,vec3(.374,.332,.314),.55 * smoothstep(.49,.95,wear));
   rock *= mix(vec3(.85,.73,.67),vec3(1.09,1.05,1.01),cloud);
   float light = clamp(-q.x - q.y, -.61, .61);
-  rock *= 1.+.07*light + rim*(.51*light-.072) + .11*(grit-.5)*nearby;
+  rock *= 1.+.04*light + rim*(.38*light-.096) + .134*(grit-.5)*nearby;
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
   sand *= .58 + .24 * cloud;
   vec3 laid = mix(sand,rock,face);
   // Pale cap stones run around the joined boundary only. Alpha is
   // already one at a bridge or doorstep, so no crosswise stop appears.
-  float edging = smoothstep(.11,.31,a) * (1.-smoothstep(.86,.986,a));
-  float joint = 1.-smoothstep(.017,.045+pixel,abs(fract((p.x+p.y)*1.91)-.5));
-  vec3 cap = mix(vec3(.842,.661,.464),vec3(.359,.233,.174),joint);
-  laid = mix(laid,cap*(1.07+.12*grit),edging*.94);
-  // Grass tucks under individual cobbles, most visibly at a loose corner.
-  a *= 1. - margin * (1.-face) * .53 * nearby;
+  // The verge and the joint between pavers have separate masks. Let
+  // grass break up the outside without cutting a notch at every brick.
+  float edging = smoothstep(.13,.48,a) * (1.-smoothstep(.90,.999,a));
+  float along = (p.x+p.y)*1.91 + .071*(cloud-.5);
+  float joint = 1.-smoothstep(.012,.043+.79*pixel,abs(fract(along)-.5));
+  float capTone = .83 + .20 * roadSeed(vec2(floor(along),3.)) + .06*grit;
+  vec3 cap = mix(vec3(.684,.503,.329),vec3(.352,.247,.168),joint);
+  laid = mix(laid,cap*capTone,edging*.84);
+  a = a + margin * (.049 - .125 * (1.-face) * nearby);
   vec3 average = mix(vec3(.411,.269,.174),vec3(.573,.416,.315),cloud);
   diffuseColor.rgb = mix(average,laid,courses) * (.96 + .08*diffuseColor.g);
 `;
@@ -87,7 +91,7 @@ const earth = /* glsl */ `
   // silt long after a single gravel chip drops below one pixel.
   float groundPixel = max(length(dFdx(p)),length(dFdy(p)));
   float silt = roadNoise(p*3.63 + .38*cloud)-.5;
-  float siltWeight = 1.-smoothstep(.112,.28,groundPixel);
+  float siltWeight = 1.-smoothstep(.127,.29,groundPixel);
   float gritWeight = 1.-smoothstep(.045,.124,groundPixel);
   vec2 sites = vRoadGrid * 4.6;
   vec2 cell = floor(sites);
@@ -101,7 +105,10 @@ const earth = /* glsl */ `
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
   clay *= .963 + .104 * diffuseColor.g;
-  clay *= 1. + .21*(grit-.5)*gritWeight + .18*silt*siltWeight;
+  // Keep the larger silt pockets and ruts readable at low resolution
+  // without amplifying subpixel stones in the distance.
+  float track = smoothstep(.29,.76,cloud + .29*silt);
+  clay *= 1. + .195*(grit-.5)*gritWeight + (.25*silt + .096*(track-.5))*siltWeight;
   clay += vec3(.102,.068,.037)*smoothstep(.268,.469,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.12,.075,.038)*smoothstep(.72,.96,grit)*nearby;
@@ -113,6 +120,8 @@ const catalogEdge = /* glsl */ `
   // Keep the original coverage at the perimeter and centre. Let small tufts overlap
   // the intervening mortar, using the underlying terrain itself for the foliage colour.
   float tuft = (roadNoise(p*17.)-.5)*nearby;
+  // Reduce wobble on laid stone, preserve the softer earth shoulder.
+  tuft *= vergeNoise;
   float recess = 1.-smoothstep(.25,.88,a);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24,.155,.062),recess*.77);
   diffuseColor.a = smoothstep(.075, .99, a + margin * (.91*tuft + .46*(cloud-.5) - .165));
@@ -142,6 +151,7 @@ export function softenRoadEdge(material: Material, preview = false, finish?: Fin
       float nearby = 1.-smoothstep(.02,.09,pixel);
       float margin = 4.*a*(1.-a);
       ${finish ? 'float grit = roadNoise(p*8.); float cloud = roadNoise(p*1.24);' : ''}
+      ${finish ? (finish === 'garden' ? 'float vergeNoise = .57;' : 'float vergeNoise = 1.;') : ''}
       ${finish ? (finish === 'garden' ? garden : earth) + catalogEdge : edge}
     }
     `;

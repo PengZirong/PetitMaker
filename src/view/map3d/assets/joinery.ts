@@ -87,6 +87,14 @@ export function cottageTrim(parts: ModelPart[]): void {
     box([.48, .826, -1.002], [.058, .373, .038], '#f1bb59'),
     box([.392, 1.065, -1.027], [.27, .053, .074], '#ffc96b'));
   for (const side of [-1, 1]) {
+    // The side bays have the same projecting drip edge as the front.
+    // A dark return separates the cream sash from the wood under the sill.
+    parts.push(box([side * 2.52, .908, .5], [.132, .046, 1.153], '#765134'),
+      box([side * 2.526, 1.083, .5], [.143, .033, 1.221], '#ffe7ba'));
+    for (const offset of [-.383,.383]) {
+      parts.push(box([side * 2.493, 1.127, .5 + offset], [.048,.647,.044], '#fff1cc'),
+        box([side * 2.493,.799,.5+offset],[.136,.134,.118],'#996642'));
+    }
     const x = side * 1.985;
     parts.push(box([x, 1.375, -1.26], [.775, .035, .153], '#ffe0aa'),
       box([x, 1.292, -1.226], [.684, .027, .133], '#633e2c'));

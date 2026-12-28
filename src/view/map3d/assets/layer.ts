@@ -117,7 +117,9 @@ export class AssetLayer {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
       }
-      if (geometry !== group.geo && (flower || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station' || key === 'm:furniture-sunflower-lounger')) {
+      if (geometry !== group.geo && (flower || key === 'm:building-myhouse'
+        || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station'
+        || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);

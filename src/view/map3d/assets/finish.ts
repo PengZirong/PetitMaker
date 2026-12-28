@@ -54,11 +54,36 @@ export function surfaceOf(key: string): Surface {
   return finishOf(key);
 }
 
+// Only the pier program needs a cutout. Preserve early depth rejection
+// for all other objects sharing the catalog shader.
+const wake = /* glsl */ `
+      if (vFacing.z < -.5) {
+        vec2 p = vLocalPart.xz;
+        float phase = uAssetWind.x * 1.68 + 2.27 * p.x;
+        float swell = sin(phase + p.y*8.);
+        float chop = sin(p.x*36. + p.y*28. - phase*1.31);
+        float edge;
+        if (vFacing.z < -1.5) {
+          // A broken return wave stretches along the shore-facing beam.
+          edge = abs(p.y - 5.87 + swell*.047 + chop*.013) * 1.6;
+        } else {
+          vec2 delta = abs(vFacing.xy) - .196;
+          edge = length(max(delta,0.)) + min(max(delta.x,delta.y),0.) - .072;
+        }
+        float band = .042 + .021*swell + .013*chop;
+        float crest = 1.-smoothstep(band-.018, band+.014, edge);
+        float trail = 1.-smoothstep(.003,.015,abs(edge-band-.026));
+        float foam = max(crest, trail * smoothstep(-.16,.68,chop+swell));
+        if (foam < .14 || (vFacing.z < -1.5 && chop*.29+swell < -.58)) discard;
+        diffuseColor.rgb = mix(vec3(.065,.27,.28),vec3(.56,.89,.91),foam);
+      }
+`;
+
 export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Surface, breeze = { value: new THREE.Vector2() }) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'catalog-finish-v3';
+  mat.customProgramCacheKey = () => finish === 'pier' ? 'catalog-finish-pier' : 'catalog-finish-v4';
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
@@ -77,11 +102,32 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
       vPatina = fract(dot(instanceMatrix[3].xz,vec2(.692,.318)));
+      if (uFinish == 4. && abs(position.z) > .45 && abs(normal.z) > .98 && color.r > .98) {
+        // End-grain coordinates in unstretched bridge space. The station at
+        // each bank rises above the catenary by the same amount as the logs.
+        float pitch = .9 / 16.;
+        float logIndex = floor(position.x / pitch);
+        float stepIn = 7.5 - abs(logIndex + .5);
+        float rise = stepIn < .5 ? .121 : stepIn < 1.5 ? .084 : stepIn < 2.5 ? .044 : stepIn < 3.5 ? .014 : .0;
+        vFacing.xy = vec2((position.x / pitch - logIndex - .5) / .4505,
+          (position.y * (.353/.669) + .061 - rise) / .0795);
+      }
       if (uFinish == 9. && position.z < 8.3 && position.y < .04 && (position.y > .012 || color.r < .25)) {
         // The station is anchored on sand. Drop only the feet and the
         // separate wash strips, never the toe of the boarding ramp.
         float sea = ${(SEA_Y - GROUND_SLAB_Y).toFixed(4)};
         transformed.y = sea + (position.y > .012 ? .021 : -.084);
+        if (position.y > .032) {
+          vFacing.z = -2.;
+          transformed.y -= .004;
+        } else if (position.y > .012) {
+          // Reuse the normal varying of the horizontal, unlit wash carriers.
+          float x = abs(position.x);
+          float cx = x > 5. ? 5.86 : x > 2.7 ? 3.82 : 1.69;
+          float z = position.z;
+          float cz = x > 5. ? (z > 4. ? 5.62 : floor((z+.63)/3.+.5)*3.-.63) : x > 2.7 ? 5.68 : 5.67;
+          vFacing = vec3((vec2(x,z)-vec2(cx,cz)) * (x > 5. ? 1. : 1.19), -1.);
+        }
         vLocalPart.y = transformed.y;
       }
       if (uFinish == 10.) {
@@ -107,9 +153,11 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       varying vec3 vFacing;
       varying float vPatina;
       uniform sampler2D uAtlas;
+      uniform vec2 uAssetWind;
       uniform float uFinish;
     `).replace('#include <color_fragment>', /* glsl */ `
       #include <color_fragment>
+      ${finish === 'pier' ? wake : ''}
       vec2 craftUV = vFacing.y > max(vFacing.x,vFacing.z) ? vLocalPart.xz :
         vec2(vFacing.x > vFacing.z ? vLocalPart.z : vLocalPart.x, vLocalPart.y);
       bool logDeck = uFinish == 4.;
@@ -131,7 +179,13 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         ground = smoothstep(-.32,-.075,vLocalPart.y);
         // Cross-cut wood has no longitudinal striations. Shape the round barrel
         // toward a warm top highlight without flattening the lit cut ends.
-        grain *= vFacing.z > .98 ? .0 : .25;
+        grain *= vFacing.z > .98 ? .0 : .41;
+        if (vFacing.z > .98 && c.r > .98 && abs(vLocalPart.z) > .45) {
+          float ring = length(vFacing.xy - vec2(.055,-.06));
+          float rings = 1. - smoothstep(.052,.112,abs(fract(ring*2.36)-.5));
+          float fade = 1.-smoothstep(.085,.34,fwidth(ring));
+          diffuseColor.rgb *= 1. - .235*rings*fade - .16*smoothstep(.77,1.,ring);
+        }
         if (vFacing.z < .6 && vLocalPart.y < .29)
           diffuseColor.rgb *= mix(.72,1.06,smoothstep(.15,.96,vFacing.y));
       }
@@ -180,7 +234,9 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         else diffuseColor.rgb *= mix(vec3(.88,.91,1.05),vec3(1.08,1.04,.93),vPatina);
       }
       if (glassPane) {
-        float glint = smoothstep(.90,.985,cos(8. * (craftUV.x + .54 * craftUV.y)));
+        // Reflect sky in the upper pane, with a warm lower bounce and
+        // a soft reveal under the header rather than a uniform blue pane.
+        float glint = smoothstep(.93,.997,cos(8. * (craftUV.x + .54 * craftUV.y)));
         diffuseColor.rgb = mix(c * (.75 + .28 * sin(4. * craftUV.y)), vec3(.65,.89,.94), .4 * glint);
       }
       diffuseColor.rgb *= (1. + grain) * mix(vec3(.70,.65,.64),vec3(1.),ground) * (.955 + .09*vPatina);
@@ -192,10 +248,12 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         // moves across the opening as the viewer passes the window.
         vec3 viewRay = normalize(vViewPosition);
         float strip = dot(craftUV,vec2(.74,.41)) + dot(viewRay,vec3(.21,.08,-.17));
-        float lightBand = 1.-smoothstep(.014,.074,abs(fract(strip)-.5));
+        float bandWidth = clamp(fwidth(strip),.004,.072);
+        float lightBand = 1.-smoothstep(.016,.058+bandWidth,abs(fract(strip)-.5));
         float upper = smoothstep(.79,2.27,vLocalPart.y);
-        outgoingLight += mix(vec3(.07,.036,.012),vec3(.044,.158,.194),upper)
-          + vec3(.17,.24,.24)*lightBand;
+        outgoingLight *= mix(.86,1.04,upper);
+        outgoingLight += mix(vec3(.096,.054,.019),vec3(.045,.18,.248),upper)
+          + vec3(.16,.23,.26)*lightBand;
       }
       #ifdef USE_FOG
         float nightLight = 1.-smoothstep(.06,.22,fogColor.g);
@@ -207,7 +265,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         }
       #endif
       if (uFinish == 9.) {
-        if (vLocalPart.y < -.18 && c.g > .7) outgoingLight += vec3(.34,.55,.53);
+        if (vFacing.z < -.5) outgoingLight = c * vec3(.96,1.08,1.09);
         // Sky reflection on the rolled steel edges, cool water bounce on
         // the shadowed faces under the deck. Leave the painted wood matte.
         if (c.b > c.r*1.3) outgoingLight += vec3(.024,.058,.117)*(.72+.8*sheen);

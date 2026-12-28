@@ -128,7 +128,7 @@ it('connects the sixteen deck logs to both landings without extending beyond the
   }
 });
 
-it('routes canvas and hedge instances to distinct non-negative shader branches', () => {
+it('isolates the animated pier cutout from the other catalog materials', () => {
   const atlas = new THREE.Texture();
   for (const [key, expected] of [
     ['m:decoration-green-street-patio-umbrella', 6],
@@ -143,6 +143,8 @@ it('routes canvas and hedge instances to distinct non-negative shader branches',
     } as Parameters<typeof mat.onBeforeCompile>[0];
     mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
     expect(shader.uniforms.uFinish!.value).toBe(expected);
+    expect(shader.fragmentShader.includes('float crest =')).toBe(expected === 9);
+    expect(mat.customProgramCacheKey().includes('pier')).toBe(expected === 9);
     expect(shader.fragmentShader).toContain('uFinish == ' + expected + '.');
     mat.dispose();
   }

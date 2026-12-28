@@ -33,24 +33,14 @@ const cap: ModelPart['mesh'] = {
     [2, 6, 3], [3, 6, 7], [3, 7, 0], [0, 7, 4]],
 };
 
-/** Broken foam lips around the exposed faces of one pile. They share its
- * footprint and local transform. The HQ shader seats this flat strip at the
- * sea plane; the original calibrated bounds and ray geometry stay intact. */
-function wash(x: number, z: number, half: number): ModelPart {
-  const sign = Math.sign(x);
-  const side = .063 + .024 * Math.sin(x * 12.1 + z * 7.3);
-  const vertices: Point[] = [
-    [-.87 * half, 0, half], [.19 * half, 0, half + side], [.61 * half, 0, half],
-    [.47 * half, 0, half], [half, 0, half], [half + side, 0, half + .042],
-    [half, 0, -.56 * half], [half + side, 0, .32 * half],
-    [-.72 * half, 0, half + .075], [-.26 * half, 0, half + .107], [-.18 * half, 0, half + .065],
-  ];
-  const triangles: Point[] = [[0, 1, 2], [3, 5, 4], [4, 5, 7], [4, 7, 6], [8, 9, 10]];
-  if (sign < 0) {
-    for (const point of vertices) point[0] *= -1;
-    for (const face of triangles) face.reverse();
-  }
-  return { shape: 'mesh', pos: [x, -.42, z], size: [1, 1, 1], mesh: { vertices, triangles }, color: '#bcf4f0' };
+/** A single carrier quad per footing. Its location within the station
+ * identifies the pile. The fragment shader cuts out the rippling waterline,
+ * leaving the sea visible inside broken arcs rather than drawing solid shards. */
+function wash(x: number, z: number, half: number, beam = false): ModelPart {
+  const radius = half + .109;
+  return { shape: 'mesh', pos: [x, beam ? -.406 : -.42, z], size: [beam ? 4.21 : 2 * radius, 1, beam ? .235 : 2 * radius],
+    mesh: { vertices: [[-.5, 0, -.5], [.5, 0, -.5], [.5, 0, .5], [-.5, 0, .5]], triangles: [[0, 2, 1], [0, 3, 2]] },
+    color: '#a8e5e7' };
 }
 
 /** The original gangway points along local +Z toward the beach. Work in the station's
@@ -170,7 +160,7 @@ export function pier(parts: ModelPart[]): void {
   }
   // Two intermediate bearing posts under the long shore beam.
   for (const sign of [-1, 1]) {
-    deck.push(wash(sign * 3.82, 5.68, .221), block([sign * 3.82, -.45, 5.68], [.441, .88, .432], '#6a5650'),
+    deck.push(wash(sign * 4.055, 5.87, 0, true), wash(sign * 3.82, 5.68, .221), block([sign * 3.82, -.45, 5.68], [.441, .88, .432], '#6a5650'),
       block([sign * 3.82, .126, 5.68], [.524, .118, .501], '#47515c'));
   }
   rail([-5.97, -9.68], [2.388, 0], 5, 'both');
