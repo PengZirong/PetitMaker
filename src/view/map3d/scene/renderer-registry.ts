@@ -65,6 +65,11 @@ export function set3DCamera(angle: CameraAngle): void {
   if (state) parkCamera(state, 'view3d', angle);
 }
 
+/** Only presets can pull back. Keep user-entered calibrations exact. */
+export function fitDetail3D(lens: PreviewCamera): PreviewCamera {
+  return liveMatchingScene()?.fitDetail(lens) ?? lens;
+}
+
 /** Only the live map's free orbit can accept a measured pose. */
 export function calibrate3D(lens: PreviewCamera | null): boolean {
   return liveMatchingScene()?.calibrate(lens) ?? false;

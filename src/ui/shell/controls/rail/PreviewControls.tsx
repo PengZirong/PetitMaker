@@ -2,8 +2,8 @@ import { PreviewLab } from './PreviewLab';
 import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
-import { sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
-import { calibrate3D } from '../../../../view/map3d/scene/renderer-registry';
+import { detailLenses, sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
+import { calibrate3D, fitDetail3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
 
@@ -19,6 +19,10 @@ const selected = { ...button, background: '#ffda80' };
 const views = [
   ['river', '河谷', 'River'], ['courtyard', '庭院', 'Courtyard'],
   ['forest', '密林', 'Forest'], ['coast', '海岸', 'Coast'],
+] as const;
+const closeups = [
+  ['house', '住宅', 'House'], ['shore', '沿岸', 'Beach'],
+  ['pier', '码头', 'Pier'], ['surf', '浅滩', 'Surf'],
 ] as const;
 const fields = [
   ['side', '正方形边长（格）', 'Square side (cells)', 4],
@@ -92,6 +96,19 @@ export function PreviewControls({ free }: { free: boolean }) {
         </label>
         <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
         <div role="status" style={{ fontSize: 12, marginBlock: 5 }}>{status}</div>
+        <details>
+          <summary style={{ cursor: 'pointer' }}>{zh ? '近景镜头' : 'Close-ups'}</summary>
+          <p style={{ margin: '6px 0', fontWeight: 500, lineHeight: 1.45 }}>{zh
+            ? '先将目标移到画面中央。窄屏会自动拉远。'
+            : 'Centre your subject first. Narrow screens pull back automatically.'}</p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginBottom: 8 }}>
+            {closeups.map(([key, cn, en]) => <button key={key} type="button" style={{ ...button, background: '#f5eacb' }}
+              onClick={() => {
+                const { azimuth, ...pose } = detailLenses[key];
+                apply(fitDetail3D(heading ? { ...pose, azimuth } : pose));
+              }}>{zh ? cn : en}</button>)}
+          </div>
+        </details>
         <details><summary style={{ cursor: 'pointer' }}>{zh ? '手动标定' : 'Manual calibration'}</summary>
         <p style={{ fontWeight: 500, margin: '2px 0 10px', lineHeight: 1.45 }}>{zh
           ? '在未裁剪的参考图中，选中心对准镜头、近远边水平的平地正方形。下方为示例值。'

@@ -62,6 +62,7 @@ import { previewMaterial } from '../draw/preview-material';
 import { defaultProfile, type RenderProfile } from '../../../state/display/render-profile';
 import { aimSky, particles } from '../atmosphere/weather';
 import { sceneStyle } from '../draw/preview-material';
+import { closestOrbitDistance } from '../camera/camera-pose';
 import { hazeRange } from '../render-profiles/daylight';
 import { HORIZON, previewDaylight, addLights, setupShadows, skyBackground } from './environment';
 import { Presenter } from './presenter';
@@ -578,6 +579,12 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Takes `other`'s camera exactly: a scene of the same template drawn in its place keeps the view. */
   adoptCamera(other: MapRenderer3D): void {
     this.cam.adopt(other.cam);
+  }
+
+  /** Narrow viewports need more room to keep seven cells across the short side. */
+  fitDetail(lens: PreviewCamera): PreviewCamera {
+    const limit = closestOrbitDistance(lens.fov, this.camera.aspect);
+    return { ...lens, distance: Math.max(lens.distance, limit + .001) };
   }
 
   /** Shows or hides this scene's canvas, for a paused scene kept under another drawn in its place. */

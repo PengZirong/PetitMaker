@@ -31,3 +31,8 @@ export const riverLens: PreviewCamera = { fov: 29, pitch: 42, distance: 25 };
 export const sceneLenses = {
   river: lenses.A, courtyard: lenses.B, forest: lenses.C, coast: lenses.D,
 } as const;
+
+// Pivots stay on the user's map. The field tests supply their own target.
+export const detailLenses = {
+  house: lenses.house, shore: lenses.shore, pier: lenses.pier, surf: lenses.surf,
+} as const;
