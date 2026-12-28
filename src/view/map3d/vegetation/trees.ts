@@ -6,13 +6,13 @@ import { fitTree, PlantShape, radial } from './shapes';
 // 禾夏花树 and 塔法花树 are flowering trees. Their catalog IDs do not describe fruit.
 type Species = [shade: string, sun: string, bark: string, fruit?: string];
 const palettes: Record<string, Species> = {
-  'tree-apple': ['#236249', '#a8cf48', '#755039', '#da573e'],
+  'tree-apple': ['#205c43', '#a6d552', '#755039', '#da573e'],
   'tree-fir': ['#24513f', '#70a64b', '#805437'],
   'tree-peach': ['#39593a', '#9dbf52', '#886039'],
-  'tree-plum': ['#2d5937', '#86ac54', '#755039', '#806180'],
+  'tree-plum': ['#245041', '#6eae69', '#755039', '#806180'],
   'tree-ginkgo': ['#b45d25', '#ffe565', '#a7916a'],
   'tree-mango': ['#184538', '#78aa46', '#795134', '#ffb33e'],
-  'tree-avocado': ['#2d5937', '#82a94a', '#886039', '#85718c'],
+  'tree-avocado': ['#335930', '#96b348', '#886039', '#85718c'],
   'tree-flame': ['#a86630', '#edb746', '#886039'],
 };
 
@@ -51,13 +51,16 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, width: number, height:
       // tucks into its neighbour. Keep each branch coherent across LOD.
       const outer = .5 + .5 * Math.cos(a - phase);
       const wave = Math.sin(a * 3 + phase) * .14 + .14 * (outer - .5);
+      if (fine && j === 1 && outer < .24 && k % 2 === 0) continue;
       const root = radial(a, width * start, height * (lift + wave * 0.38)).add(center);
       // Offset the crest into the sheltered side of the branch.
       if (j === 2) root.add(radial(phase + .52, -width * .13, 0));
       const reach = width * (end - start + .19 * (outer - .5) + 0.16 * (seedHash01(seed, m + 17) - 0.5));
       const slope = height * (drop - lift + wave + 0.18 * (seedHash01(seed, m + 33) - 0.5));
       const axis = radial(a + 0.32 * (seedHash01(seed, m + 50) - 0.5), reach, slope);
-      const half = width * end * step * (0.49 + 0.13 * seedHash01(seed, m + 67));
+      // A few narrow blades leave staggered openings between the skirts.
+      const gap = fine && seedHash01(seed, m + 408) < .25;
+      const half = width * end * step * (.49 + .13 * seedHash01(seed, m + 67)) * (gap ? .69 : 1);
       const exposure = .64 + .36 * outer + .19 * Math.sin(2 * a + phase);
       const tip = low.clone().lerp(high, .08 + .33 * j + .22 * seedHash01(seed, m + 111))
         .multiplyScalar(exposure);
@@ -87,12 +90,12 @@ function mangoRoots(g: PlantShape, seed: number, wood: THREE.Color): void {
   const deep = new THREE.Color('#334a25'), gold = new THREE.Color('#c7c64b');
   for (let i = 0; i < 5; i++) {
     const a = i * 1.257 + .3;
-    const root = radial(a, .64, .047);
+    const root = radial(a, .64, .017);
     g.branch(radial(a, .24, .51), root, [.2, .047], wood, 5);
-    const clump = radial(a + .42, .56, 0);
+    const clump = radial(a + .42, .605, 0);
     const top = deep.clone().lerp(gold, .32 + .57 * seedHash01(seed, i + 107));
     for (let j = -1; j <= 1; j++) {
-      const h = .11 + .14 * seedHash01(seed + i, j + 26);
+      const h = .155 + .158 * seedHash01(seed + i, j + 26);
       g.oval(clump, radial(a + .53 + .85 * j, .15, h), .066, [deep, top], .009);
     }
   }
@@ -115,20 +118,17 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
   // A flared foot flows into a bowed trunk. Keep the fork position stable
   // even on the simplest proxy so the lower limbs meet the same leader.
   const waist = new THREE.Vector3(fan ? -.079 : -.043, .41, .034);
+  const girth = broad || pine ? 1.26 : fan ? 1.23 : 1.10;
+  const rootRadius = mango ? .57 : .32 * girth;
+  g.trunk([[new THREE.Vector3(), rootRadius], [waist, mango ? .39 : .216 * girth],
+    [fork, mango ? .42 : .185 * girth], [new THREE.Vector3(-.12, 2.65, 0), mango ? .11 : .058]], wood);
   if (mango) {
-    g.branch(new THREE.Vector3(), waist, [.57, .39], wood, 9);
-    g.branch(waist, fork, [.39, .42], wood, 9);
-    g.branch(fork, new THREE.Vector3(-.12, 2.65, 0), [.42, .11], wood, 9);
     if (detail >= 2) mangoRoots(g, seed, wood);
   } else {
-    const girth = broad || pine ? 1.24 : fan ? 1.20 : 1.05;
-    g.branch(new THREE.Vector3(), waist, [0.32 * girth, 0.209 * girth], wood, 9);
-    g.branch(waist, fork, [0.209 * girth, 0.16 * girth], wood, 9);
-    g.branch(fork, new THREE.Vector3(-0.12, 2.65, 0), [.16 * girth, .058], wood, 9);
     if (detail >= 2) {
       for (let i = 0; i < 5; i++) {
-        const root = radial(i * 1.257 + 0.3, 0.395, 0.016);
-        g.branch(new THREE.Vector3(0, 0.4, 0), root, [.144, .033], wood, 4);
+        const root = radial(i * 1.257 + 0.3, rootRadius + .071, .024);
+        g.branch(new THREE.Vector3(0, .48, 0), root, [.165, .039], wood, 4);
       }
     }
   }
@@ -144,7 +144,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     // Ginkgo has fan-shaped clusters on lateral forks. Its lowest branches should
     // leave small windows onto the trunk when seen from a low courtyard camera.
     const spread = pine ? 1.38 - layer * 0.8 : fan ? (top ? 0.77 : (0.57 + 0.13 * size) * habit.girth)
-      : peach ? (0.52 + 0.25 * size) * habit.girth : top ? (mango ? .82 : .96) : .58 + .46 * size;
+      : peach ? (.476 + .236 * size) * habit.girth : top ? (mango ? .82 : .96) : .58 + .46 * size;
     // Mango fruit hangs from high, outward-growing forks. Lift the low
     // branches most and leave the crown leader at the authored height.
     const rise = broad ? (mango ? .61 : .18) * (1 - layer)
@@ -153,7 +153,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       + (fan || peach ? 0.095 * Math.sin(phase * 2.72) : 0);
     const offset = pine ? 0.065 : top ? (broad ? .41 : .2) : broad
       ? .88 + .41 * seedHash01(seed, i + 12) - layer * .36
-      : (fan ? 1.18 : 1.06) - layer * 0.39 + 0.13 * Math.sin(phase * 1.63);
+      : (fan ? 1.18 : 1.145) - layer * 0.39 + 0.13 * Math.sin(phase * 1.63);
     const center = radial(phase, offset, h);
     const low = shade.clone().lerp(sun, 0.1 * layer);
     const high = shade.clone().lerp(sun, 0.62 + 0.38 * layer);
@@ -192,8 +192,10 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       // Open, offset skirts. Each successive row sits a little higher and folds
       // over the roots of the one below, exposing the notches around the outline.
       const rows = detail === 1 ? 1 : detail;
+      const pitch = .17 * Math.sin(phase * 2.3) + habit.pitch;
+      const bank = .18 * (size * 2 - 1);
       for (let row = 0; row < rows; row++) {
-        const count = (detail === 1 ? 5 : detail === 2 ? 11 : 14) - row * 5 + habit.extra;
+        const count = (detail === 1 ? 5 : detail === 2 ? 11 : 14) - row * 4 + habit.extra;
         const tier = row / rows;
         const lift = height * (0.24 + 0.80 * tier);
         const radius = spread * (0.73 - 0.86 * tier);
@@ -202,17 +204,21 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
           const n = 43 * i + 17 * row + k;
           const a = phase + row * 1.33 + 2 * Math.PI * k / count + 0.23 * seedHash01(seed, n);
           const flank = Math.cos(a - phase);
-          const length = (.28 + .226 * seedHash01(seed, n + 8)) * (1 + .23 * flank);
-          const anchor = radial(a, radius, lift + length * 0.08).add(center);
-          const slope = -0.15 + 0.07 * tier + habit.pitch + 0.064 * Math.sin(2 * a + phase)
+          // Tilt each spray along the fork. Vary the length and angle
+          // together so short, rounded leaves sit between older fans.
+          const grade = pitch * flank + bank * Math.sin(a - phase);
+          const length = (.263 + .183 * seedHash01(seed, n + 8))
+            * (1 + .17 * flank) * (1 - .16 * tier);
+          const anchor = radial(a, radius, lift + radius * grade + length * .052).add(center);
+          const slope = -.127 + length * grade + .06 * tier + habit.pitch + 0.064 * Math.sin(2 * a + phase)
             + 0.13 * (seedHash01(seed, n + 9) - 0.5);
           const warm = low.clone().lerp(sun, 0.47 + 0.38 * seedHash01(seed, n + 2) + tier * 0.2);
           // Ripe upper leaves warm towards amber. The underside remains ochre.
           warm.g *= .84 + .26 * layer + .12 * Math.cos(phase);
-          warm.multiplyScalar(.83 + .16 * tier + .12 * flank + .13 * size);
+          warm.multiplyScalar(.90 + .07 * tier + .16 * flank + .09 * size);
           const curl = habit.twist + 0.25 * Math.sin(phase - a);
           const roll = 0.51 * (seedHash01(seed, n + 19) - 0.5);
-          const width = length * (.34 + .22 * seedHash01(seed, n + 72));
+          const width = length * (.38 + .18 * seedHash01(seed, n + 72));
           const kind = Math.floor(seedHash01(seed, n + 100) * 3);
           g.fan(anchor, radial(a + curl, length, slope), width, [low, warm], 0.026 * h, kind, roll);
         }
@@ -278,21 +284,23 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       // a smooth ellipsoid estimate. Its end is embedded in the fruit itself.
       // Mangoes sit on the outward edge just below the supporting leaves.
       const fruit = mango
-        ? radial(phase + .16 * habit.twist, spread * 1.135, -height * .29).add(center)
+        ? radial(phase + .16 * habit.twist, spread * 1.154, -height * .55).add(center)
         : radial(phase, spread * .81, -height * .546).add(center);
       const stalk = radial(phase, spread * 0.62, height * (mango ? .26 : -.09)).add(center);
-      g.branch(stalk, fruit.clone().add(new THREE.Vector3(0, mango ? .194 : .076, 0)), [0.034, 0.018], wood, 4, 0.042);
+      const radius = .205 + .036 * size;
+      const pedicel = fruit.clone().add(new THREE.Vector3(0, mango ? radius * 1.41 : .076, 0));
+      if (mango) {
+        const knuckle = radial(phase, -.068, .14).add(pedicel);
+        g.branch(stalk, knuckle, [.041, .031], wood, 4, .042);
+        g.branch(knuckle, pedicel, [.034, .024], wood, 4, .042);
+      } else g.branch(stalk, pedicel, [.034, .018], wood, 4, .042);
       if (detail > 1) {
-        const calyx = fruit.clone().add(new THREE.Vector3(0, mango ? .267 : .122, 0));
+        const calyx = fruit.clone().add(new THREE.Vector3(0, mango ? radius * 1.59 : .122, 0));
         g.oval(calyx, radial(phase + 1.35, 0.174, 0.063), 0.063, [low, high], 0.042);
       }
       const ripe = new THREE.Color(palette[3]);
       if (mango) {
-        const radius = .21 + .043 * size;
-        // Ripe fruit has a narrow lime tip and smooth amber shoulders.
-        g.tuft(fruit, new THREE.Vector3(radius, radius * 1.34, radius),
-          [new THREE.Color('#e9ef59'), ripe], [detail > 1 ? 9 : 6, detail > 1 ? 6 : 4],
-          [.042, .18, 0, .12]);
+        g.mango(fruit, radius, phase, detail > 1 ? 8 : 5);
       } else g.tuft(fruit, new THREE.Vector3(0.145, 0.155, 0.145),
         [ripe.clone().multiplyScalar(0.55), ripe.clone().lerp(new THREE.Color('#ffdda2'), 0.25)],
         [detail > 1 ? 7 : 5, detail > 1 ? 4 : 3], [0.042]);

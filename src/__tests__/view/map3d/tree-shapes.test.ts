@@ -198,3 +198,33 @@ it('keeps a full-height sun silhouette without sending the inner foliage through
     }
   }
 });
+
+it('uses rounded young fans and continuous tapered rings on the trunk', () => {
+  const plant = new PlantShape(), wood = new THREE.Color('#87573e');
+  plant.trunk([[new THREE.Vector3(), .3], [new THREE.Vector3(.04, .5, 0), .19],
+    [new THREE.Vector3(-.05, 1, 0), .16]], wood);
+  const trunk = plant.geometry();
+  expect(trunk.getAttribute('position').count).toBe(24);
+  expect(trunk.index!.count / 3).toBe(32);
+  trunk.dispose();
+  const leaf = new PlantShape();
+  leaf.fan(new THREE.Vector3(), new THREE.Vector3(0, -.09, .27), .147,
+    [new THREE.Color('#ac6132'), new THREE.Color('#ffe478')], .04, 0, .15);
+  const geo = leaf.geometry();
+  expect(geo.index!.count / 3).toBe(6);
+  geo.dispose();
+});
+
+it('keeps ripe mangoes taller than wide with amber shoulders and a green bent tip', () => {
+  const plant = new PlantShape();
+  plant.mango(new THREE.Vector3(), .22, .6, 8);
+  const geo = plant.geometry();
+  geo.computeBoundingBox();
+  const size = geo.boundingBox!.getSize(new THREE.Vector3());
+  expect(size.y).toBeGreaterThan(1.5 * Math.max(size.x, size.z));
+  const color = geo.getAttribute('color');
+  expect(color.getY(0)).toBeGreaterThan(color.getX(0));
+  expect(color.getX(32)).toBeGreaterThan(color.getY(32));
+  expect(geo.index!.count / 3).toBe(64);
+  geo.dispose();
+});

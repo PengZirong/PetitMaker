@@ -12,6 +12,9 @@ const FAN_EDGES = [
     [.32, .85], [.61, .91], [.96, .74], [.94, .49]],
 ] as const;
 
+const SMALL_FAN = [[-.85, .36], [-1, .66], [-.69, .92], [.03, 1],
+  [.71, .90], [1, .67], [.82, .36]] as const;
+const BUD_EDGE = [[-.83, .54], [-.76, .89], [0, 1], [.8, .92], [.9, .55]] as const;
 const PETAL_EDGE = [[-.87, .41], [-1, .68], [-.73, .92], [0, 1],
   [.71, .91], [1, .7], [.88, .42]] as const;
 
@@ -90,19 +93,62 @@ export class PlantShape {
     this.indices = current;
   }
 
+  /** Bent lime tip, asymmetric belly and broad amber shoulders. The
+   * longitudinal colour bands remain visible from an elevated camera. */
+  mango(center: THREE.Vector3, radius: number, phase: number, sides: number): void {
+    const rings = [
+      [-1.08, 0, .61, '#86b831'], [-.77, .51, .38, '#aad636'],
+      [-.21, .81, .14, '#f8dc47'], [.31, 1, 0, '#ffb335'],
+      [.77, .75, 0, '#ed862b'], [.96, 0, 0, '#ba5621'],
+    ] as const;
+    const first = this.flex.length;
+    for (const [j, [h, width, drift, hex]] of rings.entries()) {
+      const origin = radial(phase + 1.07, radius * drift, h * radius * 1.68).add(center);
+      const color = new THREE.Color(hex);
+      for (let i = 0; i < sides; i++) {
+        const a = i * 2 * Math.PI / sides;
+        const p = radial(a, width * radius * .90, 0).add(origin);
+        const normal = radial(a, width, h + .03).normalize();
+        const k = this.vertex(p, normal, color, .042);
+        const next = first + j * sides + (i + 1) % sides;
+        if (j > 0 && j < rings.length-1) this.indices.push(k, next, k + sides);
+        if (j < rings.length-2) this.indices.push(next, next + sides, k + sides);
+      }
+    }
+  }
+
+  /** Shared horizontal rings keep the bark continuous across the bends.
+   * Taper the root ridges up the trunk and shade the fork under the crown. */
+  trunk(rings: readonly [THREE.Vector3, number][], bark: THREE.Color): void {
+    const sides = 8;
+    for (const [j, [center, radius]] of rings.entries()) {
+      const first = this.flex.length;
+      const ambient = j === 0 ? .56 : j === 1 ? 1.08 : j === 2 ? .88 : .64;
+      for (let i = 0; i < sides; i++) {
+        const a = i * Math.PI * .25 + j * .084;
+        const grain = Math.sin(a * 3 + .61) * .72 + .28 * Math.cos(a * 4);
+        const point = radial(a, radius * (1 + grain * (j ? .056 : .14)), 0).add(center);
+        const normal = radial(a + grain * .15, 1, j === 0 ? .33 : .07).normalize();
+        const color = bark.clone().multiplyScalar(ambient * (1 + .25 * grain));
+        color.r *= 1 + .08 * Math.cos(a + j);
+        this.vertex(point, normal, color, 0);
+        if (j > 0) {
+          const k = first + i, n = first + (i + 1) % sides;
+          this.indices.push(k - sides, n - sides, k, n - sides, n, k);
+        }
+      }
+    }
+  }
+
   branch(start: THREE.Vector3, end: THREE.Vector3, [r0, r1]: [number, number], bark: THREE.Color, sides = 6, bend = 0): void {
-    // Horizontal trunk rings meet exactly at every bend.
-    const axis = sides === 9 ? UP : end.clone().sub(start).normalize();
+    const axis = end.clone().sub(start).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(UP, axis);
     const first = this.flex.length;
+    const shade = bark.clone().multiplyScalar(.84);
     for (let i = 0; i < sides; i++) {
       const normal = radial(2 * Math.PI * i / sides, 1, 0).applyQuaternion(q);
-      // Long streaks follow the grain across both segments of the trunk.
-      const grain = sides === 9 ? Math.sin(8 * Math.PI * i / sides) : 0;
-      const hue = bark.clone().multiplyScalar(1 + .21 * grain);
-      this.vertex(start.clone().addScaledVector(normal, r0 * (1 + .06 * grain)), normal,
-        hue.clone().multiplyScalar(start.y < .01 ? .54 : .84), bend);
-      this.vertex(end.clone().addScaledVector(normal, r1 * (1 + .06 * grain)), normal, hue, bend);
+      this.vertex(start.clone().addScaledVector(normal, r0), normal, shade, bend);
+      this.vertex(end.clone().addScaledVector(normal, r1), normal, bark, bend);
       const k = first + i * 2, n = first + (i + 1) % sides * 2;
       this.indices.push(k, n, k + 1, n, n + 1, k + 1);
     }
@@ -166,6 +212,8 @@ export class PlantShape {
   blossom(center: THREE.Vector3, facing: THREE.Vector3, angle: number, radius: number, bend: number, close: boolean): void {
     const right = new THREE.Vector3(facing.z, 0, -facing.x).normalize();
     const vertical = new THREE.Vector3().crossVectors(right, facing);
+    // Closed buds keep their five petals but omit subpixel filaments.
+    const edge = radius < .25 ? BUD_EDGE : PETAL_EDGE;
     const heart = new THREE.Color('#dc426f');
     const pink = new THREE.Color('#ffa5ad').lerp(new THREE.Color('#ffded0'), 0.41 + 0.39 * Math.sin(angle * 3));
     const opening = THREE.MathUtils.smoothstep(radius, 0.136, 0.36);
@@ -179,8 +227,8 @@ export class PlantShape {
       const curl = cup + 0.11 * Math.sin(a * 2);
       const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
       const side = new THREE.Vector3().crossVectors(facing, axis);
-      for (let j = 0; j < PETAL_EDGE.length; j++) {
-        const [x, t] = PETAL_EDGE[j]!;
+      for (let j = 0; j < edge.length; j++) {
+        const [x, t] = edge[j]!;
         const p = center.clone().addScaledVector(axis, t * length).addScaledVector(side, x * width)
           .addScaledVector(facing, t * t * radius * curl);
         const n = facing.clone().addScaledVector(axis, -curl * t).addScaledVector(side, x * 0.22).normalize();
@@ -198,7 +246,7 @@ export class PlantShape {
       this.vertex(p, facing, gold, bend, 0, 0, -1);
       this.indices.push(c, c + 1 + i, c + 1 + (i + 1) % 10);
     }
-    if (close) {
+    if (close && radius >= .25) {
       // Slender filaments end in a wider pollen tip. Omit them at map scale.
       for (let j = 0; j < 8; j++) {
         const a = angle + j * Math.PI * 0.25;
@@ -216,7 +264,8 @@ export class PlantShape {
   /** A ginkgo blade bends over the edge of the bough, leaving a broad lit lip. */
   fan(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
     bend: number, kind: number, tilt: number): void {
-    const edge = FAN_EDGES[kind]!;
+    // Short, sheltered fans need fewer edge samples than exposed blades.
+    const edge = axis.lengthSq() < .14 ? SMALL_FAN : FAN_EDGES[kind]!;
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 1.8, axis.z).normalize()
       .addScaledVector(side, -tilt).normalize();
@@ -228,8 +277,8 @@ export class PlantShape {
       p.y += width * (0.57 * t * (1 - t) - 0.19 * x * x + tilt * x);
       const normal = n.clone().addScaledVector(side, x * 0.35).normalize();
       const light = base.clone().lerp(tip, .12 + .88 * t).multiplyScalar(1 - .18 * Math.abs(x));
-      this.vertex(p, normal, light, bend * (.8 + .2 * t), u + .15 * x, v + .28 * t, .58 - .31 * t);
-      if (j > 0) this.indices.push(k, k + j, k + j + 1);
+      const index = this.vertex(p, normal, light, bend * (.8 + .2 * t), u + .15 * x, v + .28 * t, .58 - .31 * t);
+      if (j > 0) this.indices.push(k, index - 1, index);
     }
   }
 
