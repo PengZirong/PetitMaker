@@ -20,6 +20,7 @@ export function waterControls(material: Material): { value: Vector4 } {
 
 export function bindWater(material: Material, shader: Parameters<Material['onBeforeCompile']>[0], falling: boolean): void {
   shader.uniforms.uWaterFlags = waterControls(material);
+  if (!falling) shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + bedFunctions);
   const flow = falling ? '' : 'varying vec2 vFlow;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
@@ -28,6 +29,31 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow);
 }
+
+// Nearest and next-nearest refracted sites. Moving only the lens phase,
+ // not the gravel centres, keeps stones fixed when the current changes.
+const bedFunctions = /* glsl */ `
+vec3 riverCells(vec2 coord, float time) {
+  vec2 tile = floor(coord);
+  vec2 uv = fract(coord);
+  float nearest = 10., nextSite = 10., seed = .5;
+  for(int row=-1;row<=1;row++) for(int col=-1;col<=1;col++) {
+    vec2 cell = vec2(float(col),float(row));
+    vec2 id = tile + cell;
+    vec3 h = fract(vec3(id.xyx)*vec3(.1531,.119,.171));
+    h += dot(h,h.yzx+23.13);
+    vec2 r = fract((h.xx+h.yz)*h.zy);
+    vec2 samplePoint = cell + .19 + .62*r + .13*sin(time+6.28*r.yx);
+    float distSq = dot(uv-samplePoint, uv-samplePoint);
+    if (distSq < nearest) {
+      nextSite=nearest;
+      nearest=distSq;
+      seed=r.x;
+    } else nextSite=min(nextSite,distSq);
+  }
+  return vec3(sqrt(nearest),sqrt(nextSite)-sqrt(nearest),seed);
+}
+`;
 
 // The silhouette and underwater geometry remain depth tested. Approximate refraction by
 // sampling a displaced caustic pattern over the visible bed, with no scene-colour copy.
@@ -58,14 +84,22 @@ if (uWaterFlags.x > .5) {
   vec3 reflection = reflect(-eye,n);
   vec3 sky = mix(vec3(.81,.895,.968), vec3(.135,.445,.78), smoothstep(.045,.86,reflection.y));
   float depth = smoothstep(0.,1.,.72*shore + .28*vWaterField.w + .18*(swell-.5));
-  vec3 deep = mix(vec3(.012,.259,.332), vec3(.012,.177,.405),sea);
-  deep = mix(deep,vec3(.024,.414,.552),speed*.55);
-  vec3 pool = mix(vec3(.22,.765,.595),deep,depth);
-  vec2 bed = p*5.8 + grad*2.6 + vec2(.4,.25)*t;
-  float ray = abs(sin(bed.x+sin(bed.y)) + cos(bed.y*1.32+sin(bed.x)));
-  float caustic = (1.-smoothstep(.018,.145,ray)) * fine;
-  pool += vec3(.078,.133,.086)*caustic*(1.-.72*depth);
-  pool += (swell-.5)*vec3(.02,.091,.084);
+  vec3 deep = mix(vec3(.016,.224,.135), vec3(.012,.209,.406),sea);
+  deep = mix(deep,vec3(.023,.267,.232),speed*.65);
+  vec3 pool = mix(vec3(.198,.603,.261),deep,depth);
+  vec2 warp = grad * vec2(.32,.16);
+  float resolve = 1.-smoothstep(.042,.14,footprint);
+  if(resolve > 0.) {
+    vec3 pebbles = riverCells((p+warp*.35)*3.9,0.);
+    float rim = smoothstep(.012,.134,pebbles.y) * (1.-smoothstep(.22,.51,pebbles.x));
+    float stone = (pebbles.z-.44)*.59 + .5*rim - .16;
+    pool += pool * stone * resolve * (1.-sea) * .77;
+    vec2 lensUV = p*1.48 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
+    vec3 lens = riverCells(lensUV,t*1.08);
+    float glow = (1.-smoothstep(.0,.17,lens.y))*.35 + (1.-smoothstep(.0,.046,lens.y))*.65;
+    pool += vec3(.168,.281,.176)*glow*resolve*(.16+.84*crossWave);
+  }
+  pool += (swell-.5)*vec3(.02,.091,.064);
   // Cool, broken silhouettes of the bank at glancing angles. This is a
   // directional tint, with no dependency on a second scene render.
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
@@ -74,7 +108,7 @@ if (uWaterFlags.x > .5) {
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   float glint = smoothstep(.905,.997,ripple)*smoothstep(.585,.81,crossWave);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
-  float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(.56,.72,.39))));
+  float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(-.83,1.32,.49))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
   foam *= smoothstep(.32,.78,swell+.25*ripple+.32*(crossWave-.5)) * fine;
   // Vary swash width independently of the waves, retaining the actual
@@ -89,10 +123,10 @@ if (uWaterFlags.x > .5) {
   surf *= sea*swellDetail*(1.-smoothstep(.90,.998,shore));
   foam = max(foam, min(1.,surf));
   pool = mix(pool, vec3(.17,.74,.655), sea*(1.-smoothstep(.08,.98,shore))*.84);
-  pool = mix(pool,sky,(.059+.48*fresnel)*uWaterFlags.w);
-  pool += vec3(.94,.915,.74) * (glint*.48*fine + .39*sun*uWaterFlags.w*swellDetail);
+  pool = mix(pool,sky,(.032+.38*fresnel)*uWaterFlags.w);
+  pool += vec3(.94,.915,.74) * (glint*.24*fine + .39*sun*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
-  diffuseColor.a = mix(diffuseColor.a, .52+.34*depth, .7) + .17*foam;
+  diffuseColor.a = mix(diffuseColor.a, .68+.25*depth, .81) + .17*foam;
 }
 `;
 
@@ -112,10 +146,11 @@ if (uWaterFlags.z > .5) {
   float thread = meadowNoise(vec2((along+shear)*16. + 1.4*curtain + offset*4.,stream*1.35));
   float foot = 1.-smoothstep(.03,.16+.32*ribbon,vWaterField.x-.14*thread);
   float crest = 1.-smoothstep(.0,.025+.16*ribbon,h-.041*curtain);
-  float jet = smoothstep(.29,.76,ribbon*.53+curtain*.47);
-  float white = smoothstep(.51,.84,thread) * fine * (.21+.61*jet);
-  vec3 sheet = mix(vec3(.016,.197,.317),vec3(.25,.724,.756),jet);
-  float froth = min(1.,white+.82*foot+.49*crest+.27*jet*curtain);
+  float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
+  float jet = smoothstep(.39,.78,ribbon*.67+curtain*.33+.17*(sheetSeed-.5));
+  float white = smoothstep(.51,.84,thread) * fine * (.10+.50*jet);
+  vec3 sheet = mix(vec3(.006,.097,.111),vec3(.082,.467,.457),jet);
+  float froth = min(1.,white+.86*foot+.20*crest+.20*jet*curtain);
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .73 + .21*jet + .055*max(foot,white);
 }

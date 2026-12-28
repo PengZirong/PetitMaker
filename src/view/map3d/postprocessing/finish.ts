@@ -41,7 +41,7 @@ export class Finish {
       delete (copy as Partial<THREE.MeshBasicMaterial>).onBeforeCompile;
       copy.needsUpdate = true;
     }
-    if (profile) this.params.uFinish.value.set(profile.ao ? .32 : 0, profile.contact ? .42 : 0,
+    if (profile) this.params.uFinish.value.set(profile.ao ? .49 : 0, profile.contact ? .57 : 0,
       profile.bloom ? (profile.ultra ? .24 : .16) : 0, profile.exposure);
   }
 
@@ -75,6 +75,11 @@ vec2 left = z - vec2(linearDistance(uv-dx),linearDistance(uv-dy));
 vec2 right = vec2(linearDistance(uv+dx),linearDistance(uv+dy)) - z;
 vec2 slope = mix(left,right,lessThan(abs(right),abs(left)));
 float fadeAO = (1.-smoothstep(22.,48.,z)) * (1.-smoothstep(.06,.24,length(slope)));
+// Draw only on the near side of a depth discontinuity. The second
+// difference cancels the slope of planar ground and walls.
+vec2 stepBack = max(right,-left);
+vec2 crease = smoothstep(vec2(.065),vec2(.24),min(stepBack, right-left));
+float contour = max(crease.x,crease.y) * (1.-smoothstep(26.,51.,z));
 float shadow = 0.;
 vec3 halo = vec3(0.);
 for (int i=0; i<8; i++) {
@@ -91,6 +96,8 @@ for (int i=0; i<8; i++) {
   vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
   halo += max(tap - .69, vec3(0.)) * (1.-ring);
 }
-outgoingLight = (outgoingLight * (1. - shadow / 8.) + halo * uFinish.z * .25) * uFinish.w;
+vec3 pigment = outgoingLight * (1. - shadow / 8.);
+pigment *= 1. - contour * uFinish.x * vec3(.42,.54,.59);
+outgoingLight = (pigment + halo * uFinish.z * .25) * uFinish.w;
 #include <opaque_fragment>
 `;

@@ -5,24 +5,34 @@ import { SPAN_DECK_CLEARANCE, WATER_RECESS } from '../geometry/coords';
 /** Contact is a small translucent footprint, depth-tested like the actual object.
  * Reuse visible transforms, including hidden slots. No additional picking surfaces. */
 export class ContactLayer {
+  // A footprint type cannot be inferred from scale: short bridges and broad
+  // trees may have identical transforms, but need different shadow rolloffs.
+  private readonly kind = new THREE.InstancedBufferAttribute(new Float32Array(768), 1)
+    .setUsage(THREE.DynamicDrawUsage);
+  private readonly extent = new THREE.Vector3();
   private readonly plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     vertexShader: `
       varying vec2 coord;
-      varying float bridge;
+      varying float shape;
+      attribute float footprint;
       void main() {
         coord = uv * 2. - 1.;
-        bridge = step(1.6, length(instanceMatrix[0].xyz) + length(instanceMatrix[2].xyz));
+        shape = footprint;
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
       }`,
     fragmentShader: `
       varying vec2 coord;
-      varying float bridge;
+      varying float shape;
       void main() {
-        float strength = mix(1.-smoothstep(.18,1.,length(coord)),
-          (1.-smoothstep(.72,1.,abs(coord.x)))*(1.-smoothstep(.36,1.,abs(coord.y))),bridge);
-        gl_FragColor = vec4(mix(vec3(.032,.045,.037),vec3(.014,.088,.095),bridge),strength*.33);
+        float root = 1.-smoothstep(.12,1.,length(coord));
+        vec2 edge = abs(coord);
+        float deck = (1.-smoothstep(.62,1.,edge.x)) * (1.-smoothstep(.36,1.,edge.y));
+        float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
+        float strength = shape < .5 ? .47*root : (shape < 1.5 ? .42*deck : .39*base);
+        vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
+        gl_FragColor = vec4(ink,strength);
         #include <colorspace_fragment>
       }`,
   });
@@ -32,6 +42,7 @@ export class ContactLayer {
   private readonly eye = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene) {
+    this.plane.setAttribute('footprint', this.kind);
     this.shadows.frustumCulled = false;
     this.shadows.raycast = () => {};
     this.shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -47,17 +58,28 @@ export class ContactLayer {
     for (const [key, group] of groups) {
       const bridge = key.startsWith('m:bridge-');
       const tree = key.startsWith('m:tree-');
-      if (!group.mesh.visible || !(bridge || tree || /lamp|streetlight/.test(key))) continue;
-      const size = tree ? .77 : .48;
-      this.local.makeScale(bridge ? 1.04 : size, 1, bridge ? 1.94 : size);
+      const house = /^m:(building-|facility-)/.test(key);
+      if (!group.mesh.visible || !(house || bridge || tree || /lamp|streetlight|umbrella|bench/.test(key))) continue;
+      if (house) {
+        if (!group.geo.boundingBox) group.geo.computeBoundingBox();
+        group.geo.boundingBox!.getSize(this.extent);
+        this.local.makeScale(this.extent.x + .48, 1, this.extent.z + .48);
+      } else {
+        const size = tree ? 1.25 : .73;
+        this.local.makeScale(bridge ? 1.06 : size, 1, bridge ? 2.14 : size);
+      }
       this.local.setPosition(0, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS : 0) + .006, 0);
       for (let i = 0; i < group.mesh.count && mesh.count < mesh.instanceMatrix.count; i++) {
         group.mesh.getMatrixAt(i, this.world);
         if (this.world.elements[5] === 0 || this.eye.setFromMatrixPosition(this.world).distanceToSquared(focus) > 2304) continue;
+        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : 0);
         mesh.setMatrixAt(mesh.count++, this.world.multiply(this.local));
       }
     }
-    if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.count) {
+      this.kind.needsUpdate = true;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   dispose(): void {

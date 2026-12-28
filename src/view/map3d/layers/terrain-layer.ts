@@ -245,10 +245,11 @@ export class TerrainLayer3D {
       entry.geometries.push(geo);
     }
     if (water.positions.length) {
-      // Translucent water: no shadow cast/receive (avoids transparency artifacts).
+      // The transparent surface only receives the opaque bank and bridge shadows in HQ.
       const geo = toGeometry(water, import.meta.env.DEV ? `water chunk ${cx},${cy}` : '');
       if (this.fallMat) waterField(geo, state);
       const mesh = new THREE.Mesh(geo, this.wetMat);
+      mesh.receiveShadow = !!this.fallMat;
       if (this.fallMat) mesh.onBeforeRender = this.markWater;
       scene.add(mesh);
       entry.meshes.push(mesh);
