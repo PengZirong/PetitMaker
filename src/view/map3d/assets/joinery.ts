@@ -11,7 +11,7 @@ function tile(left: number, right: number): ModelPart['mesh'] {
   const n = edge.length;
   // A narrow sloping rim catches skylight along the curved drip edge, leaving
   // the vertical clay below it darker. The top still fits the original tile's height.
-  for (const [thickness, inset] of [[.34, .048], [.21, 0], [-.18, 0]] as const) {
+  for (const [thickness, inset] of [[.34, .048], [.162, 0], [-.31, 0]] as const) {
     for (const [x, y] of edge) {
       vertices.push([left + (right - left) * (inset + x * (1 - 2 * inset)), y * (1 - .45 * inset), thickness + .15 * y]);
     }
@@ -100,7 +100,9 @@ export function cottageTrim(parts: ModelPart[]): void {
       box([x, 1.292, -1.226], [.684, .027, .133], '#633e2c'));
   }
   // Staggered courses around the chimney, with a darker flashing under the cap.
-  parts.push(box([1.62, 3.203, .5], [.737, .07, 1.014], '#745545'),
+  parts.push(box([1.62, 2.737, .5], [.776, .059, 1.04], '#59443b'),
+    box([1.62, 2.793, .5], [.724, .036, .986], '#987153'),
+    box([1.62, 3.203, .5], [.737, .07, 1.014], '#745545'),
     box([1.62, 3.257, .5], [.786, .036, 1.043], '#cca17a'));
   for (let row = 0; row < 3; row++) {
     const y = 2.752 + row * .15;

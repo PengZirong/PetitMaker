@@ -38,7 +38,7 @@ const cap: ModelPart['mesh'] = {
  * leaving the sea visible inside broken arcs rather than drawing solid shards. */
 function wash(x: number, z: number, half: number, beam = false): ModelPart {
   const radius = half + .109;
-  return { shape: 'mesh', pos: [x, beam ? -.406 : -.42, z], size: [beam ? 4.21 : 2 * radius, 1, beam ? .235 : 2 * radius],
+  return { shape: 'mesh', pos: [x, beam ? -.406 : -.42, z], size: [beam ? 4.21 : 2 * radius, 1, beam ? .412 : 2 * radius],
     mesh: { vertices: [[-.5, 0, -.5], [.5, 0, -.5], [.5, 0, .5], [-.5, 0, .5]], triangles: [[0, 2, 1], [0, 3, 2]] },
     color: '#a8e5e7' };
 }
@@ -160,7 +160,7 @@ export function pier(parts: ModelPart[]): void {
   }
   // Two intermediate bearing posts under the long shore beam.
   for (const sign of [-1, 1]) {
-    deck.push(wash(sign * 4.055, 5.87, 0, true), wash(sign * 3.82, 5.68, .221), block([sign * 3.82, -.45, 5.68], [.441, .88, .432], '#6a5650'),
+    deck.push(wash(sign * 4.055, 5.79, 0, true), wash(sign * 3.82, 5.68, .221), block([sign * 3.82, -.45, 5.68], [.441, .88, .432], '#6a5650'),
       block([sign * 3.82, .126, 5.68], [.524, .118, .501], '#47515c'));
   }
   rail([-5.97, -9.68], [2.388, 0], 5, 'both');

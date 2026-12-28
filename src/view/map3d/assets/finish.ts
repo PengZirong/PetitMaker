@@ -40,11 +40,12 @@ export function finishOf(key: string): Finish {
 }
 
 // These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss'] as const;
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
   if (key === 'm:decoration-stone-garden-mossy-rock') return 'moss';
+  if (key === 'm:building-myhouse') return 'villa';
   if (key === 'm:facility-station') return 'pier';
   if (key === 'm:furniture-sunflower-lounger') return 'lounger';
   if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
@@ -64,17 +65,24 @@ const wake = /* glsl */ `
         float chop = sin(p.x*36. + p.y*28. - phase*1.31);
         float edge;
         if (vFacing.z < -1.5) {
-          // A broken return wave stretches along the shore-facing beam.
-          edge = abs(p.y - 5.87 + swell*.047 + chop*.013) * 1.6;
+          // Short curved backwash around the nearest bearing, with a
+          // clear gap between piles even at the peak of the wave.
+          float x = abs(p.x);
+          float dx = min(abs(x-3.82),min(abs(x-5.86),abs(x-1.69)));
+          float arc = .135 + .38*dx*dx;
+          float reach = .62 + .115*swell + .055*chop;
+          if (dx > reach) discard;
+          edge = abs(p.y - 5.994 + arc - .064*swell - .016*chop) * 1.47
+            + .059*smoothstep(reach-.19,reach,dx);
         } else {
           vec2 delta = abs(vFacing.xy) - .196;
           edge = length(max(delta,0.)) + min(max(delta.x,delta.y),0.) - .072;
         }
-        float band = .042 + .021*swell + .013*chop;
+        float band = .047 + .031*swell + .018*chop;
         float crest = 1.-smoothstep(band-.018, band+.014, edge);
         float trail = 1.-smoothstep(.003,.015,abs(edge-band-.026));
         float foam = max(crest, trail * smoothstep(-.16,.68,chop+swell));
-        if (foam < .14 || (vFacing.z < -1.5 && chop*.29+swell < -.58)) discard;
+        if (foam < .14 || (vFacing.z < -1.5 && chop*.56+swell < -.34)) discard;
         diffuseColor.rgb = mix(vec3(.065,.27,.28),vec3(.56,.89,.91),foam);
       }
 `;
@@ -83,11 +91,11 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => finish === 'pier' ? 'catalog-finish-pier' : 'catalog-finish-v4';
+  mat.customProgramCacheKey = () => finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4';
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
-    s.uniforms.uFinish = { value: surfaces.indexOf(finish) };
+    s.uniforms.uFinish = { value: finish === 'villa' ? 0 : surfaces.indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.uniforms.uAssetWind = breeze;
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
@@ -271,6 +279,25 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         if (c.b > c.r*1.3) outgoingLight += vec3(.024,.058,.117)*(.72+.8*sheen);
         outgoingLight += vec3(.014,.039,.052)*(1.-smoothstep(.1,.86,vLocalPart.y));
       }
+      ${finish === 'villa' ? `
+      // Recess shading in the villa's own coordinates. Keep the front
+      // stair shadow on the paving rather than tinting the adjacent road.
+      vec3 local = vLocalPart;
+      vec2 footing = max(abs(local.xz-vec2(1.62,.5))-vec2(.337,.477),vec2(0.));
+      float stack = (1.-smoothstep(.018,.217,length(footing)))
+                    * (1.-smoothstep(2.782,2.962,local.y))*smoothstep(2.51,2.72,local.y);
+      float stepShadow = (1.-smoothstep(.68,.87,abs(local.x)))
+                         * (1.-smoothstep(.017,.152,abs(local.z+1.406)))
+                         * (1.-smoothstep(.076,.144,local.y));
+      float beneath = (1.-smoothstep(.10,.45,abs(local.y-1.99)))
+                      * (1.-smoothstep(.2,.56,abs(local.z+1.056))) * (1.-vFacing.y);
+      outgoingLight *= 1. - .41*stack - .39*stepShadow - .24*beneath;
+      if (glassPane) {
+        float shade = smoothstep(1.54,1.995,local.y);
+        outgoingLight *= 1. - .29*shade;
+        outgoingLight += vec3(.054,.043,.021)*(1.-shade);
+      }
+      ` : ''}
       if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .12;
       if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
       #include <opaque_fragment>

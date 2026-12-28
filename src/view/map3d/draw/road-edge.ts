@@ -97,10 +97,12 @@ const earth = /* glsl */ `
   vec2 cell = floor(sites);
   float rng = roadSeed(cell);
   vec2 pebble = fract(sites) - .5 - (vec2(roadSeed(cell+1.76), roadSeed(cell+9.11))-.5)*.58;
-  pebble.x += pebble.y * (roadSeed(cell+3.28)-.5);
-  float d = length(pebble*vec2(.85,1.27)) - (.026+.087*rng);
+  float shape = roadSeed(cell+3.28);
+  pebble.x += pebble.y * (shape-.5);
+  vec2 axes = pebble*mix(vec2(.84,1.59), vec2(1.22,.93),shape);
+  float d = max(length(axes), abs(axes.x+.69*axes.y)*.97) - (.034+.09*shape*shape);
   float aa = min(.16, max(.01,pixel*1.5));
-  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.66,.95,rng)*nearby;
+  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.69,.93,rng)*nearby;
   vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
@@ -109,11 +111,14 @@ const earth = /* glsl */ `
   // without amplifying subpixel stones in the distance.
   float track = smoothstep(.29,.76,cloud + .29*silt);
   clay *= 1. + .195*(grit-.5)*gritWeight + (.25*silt + .096*(track-.5))*siltWeight;
-  clay += vec3(.102,.068,.037)*smoothstep(.268,.469,silt)*siltWeight;
+  clay += vec3(.066,.043,.024)*smoothstep(.183,.494,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
-  clay += vec3(.12,.075,.038)*smoothstep(.72,.96,grit)*nearby;
-  a *= 1. - margin * (.12 + .27 * smoothstep(.43,.92,grit)) * nearby;
-  diffuseColor.rgb = mix(clay, vec3(.444,.255,.126) * (1.-pebble.y*2.7),chip*.83);
+  clay += vec3(.078,.048,.029)*smoothstep(.54,.97,grit)*nearby;
+  // Soil pockets vary the reach of the underlying grass within the
+  // existing feather; full coverage remains fixed at each landing.
+  a *= 1. - margin * (.075 + .23*smoothstep(.45,.91,grit)
+    + .285*smoothstep(-.21,.38,silt)) * gritWeight;
+  diffuseColor.rgb = mix(clay, mix(vec3(.386,.2,.094),vec3(.56,.359,.211),shape) * (1.-pebble.y*2.7),chip*.73);
 `;
 
 const catalogEdge = /* glsl */ `
