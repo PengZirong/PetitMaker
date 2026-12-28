@@ -31,23 +31,54 @@ export function cloudSky(env: RenderProfile['environment']): THREE.Texture {
     c.fillStyle = '#fff6cb';
     for (let i = 1; i <= 180; i++) c.fillRect(1024 * random(i), 208 * random(-i), 1.35, 1.35);
   }
-  c.fillStyle = palette.cloud;
-  for (let i = 1; i <= 7; i++) {
-    const x = (i - .5) * 147 + 62 * (random(i) - .5), y = 159 * random(-i);
-    const scale = .38 + .82 * random(i * 42);
-    c.beginPath();
-    for (let j = -4; j <= 4; j++) {
-      const r = scale * (25 - 4 * Math.abs(j)) * (.65 + random(j + i * 38) * .55);
-      const cx = x + (14 + random(i * 29) * 7) * j * scale;
-      const cy = y + .38 * (25 * scale - r);
-      c.moveTo(cx + r * 1.65, cy);
-      c.ellipse(cx, cy, r * 1.65, r * .8, 0, 0, 2 * Math.PI);
+  // Paint distant flattened wisps under rounded cumulus. Repeat the lobes
+  // that cross the wrap edge, so an orbit can cross north without a pop.
+  for (let pass = 0; pass < 2; pass++) {
+    const n = pass ? 9 : 16;
+    for (let i = 1; i <= n; i++) {
+      const id = i + pass * 23;
+      const x = (i - .5 + .65 * (random(id) - .5)) * 1024 / n;
+      const y = (pass ? 132 : 70) * random(-id) + (pass ? 8 : 45);
+      const scale = .48 + .74 * random(id * 42);
+      const w = (pass ? 35 : 46) * scale;
+      const h = (pass ? 16 : 4) * scale;
+      const paint = c.createLinearGradient(0, y-h, 0, y+h*.65);
+      paint.addColorStop(0, palette.cloud);
+      paint.addColorStop(.62, palette.cloud);
+      paint.addColorStop(1, env === 'night' ? '#38346439' : env === 'sunset' ? '#da92aa54' : '#b5d9ef48');
+      c.fillStyle = paint;
+      c.globalAlpha = pass ? .92 : .42;
+      c.beginPath();
+      for (let k = -1; k <= 1; k++) {
+        if (Math.abs(x + 1024*k - 512) > 512 + w*2) continue;
+        for (let j = -5; j <= 5; j++) {
+          const size = (.55 + .58 * random(j + id * 38)) * (1. - .14 * Math.abs(j));
+          const cx = x + k*1024 + w*j*.21;
+          const cy = y + h*(.45-size*.58);
+          c.moveTo(cx + w*size*.55, cy);
+          c.ellipse(cx,cy,w*size*.55,h*size,0,0,2*Math.PI);
+        }
+      }
+      c.fill();
     }
-    c.fill();
   }
   const texture = new THREE.CanvasTexture(canvas);
+  texture.name = 'preview-sky-strip';
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.repeat.set(.46, .7);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+/** UV scrolling in the existing background pass, with no independent frame loop.
+ * Use heading, not camera position, to avoid sliding clouds during map pans. */
+export function aimSky(sky: THREE.Texture, camera: THREE.PerspectiveCamera, time: number): void {
+  const basis = camera.matrixWorld.elements;
+  const pitch = Math.asin(THREE.MathUtils.clamp(basis[9], -1, 1));
+  const yaw = Math.atan2(basis[8],basis[10]);
+  sky.repeat.x = THREE.MathUtils.clamp(.46 * camera.aspect * 9/16, .18, .75);
+  sky.offset.set(yaw / (2*Math.PI) + time * .00048,
+    THREE.MathUtils.clamp(.28 - pitch * .112, 0, .3));
 }
 
 /** Small, deterministic field near the focus. No raycast targets or per-frame buffer uploads. */

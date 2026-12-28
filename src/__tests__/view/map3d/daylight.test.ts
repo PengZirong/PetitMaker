@@ -24,3 +24,25 @@ it('keeps the measured river lens inside the free orbit limits', () => {
   expect(riverLens.pitch).toBeCloseTo(41.64, 0);
   expect(riverLens.fov).toBeCloseTo(28.62, 0);
 });
+
+import { PerspectiveCamera, Texture } from 'three';
+import { aimSky } from '../../../view/map3d/atmosphere/weather';
+
+it('tracks yaw and wind on the sky strip without sliding during a pan', () => {
+  const camera = new PerspectiveCamera(55, 16 / 9), sky = new Texture();
+  const sample = (t: number) => {
+    camera.updateMatrixWorld();
+    aimSky(sky, camera, t);
+    return sky.offset.clone();
+  };
+  const first = sample(0);
+  camera.position.set(9, 6, 4);
+  expect(sample(0)).toEqual(first);
+  camera.rotation.y = Math.PI / 2;
+  expect(sample(0).x - first.x).toBeCloseTo(.25);
+  expect(sample(2).x).toBeGreaterThan(sample(0).x);
+  camera.rotation.x = -1;
+  const y = sample(0).y;
+  expect(y).toBeGreaterThanOrEqual(0);
+  expect(y + sky.repeat.y).toBeLessThanOrEqual(1);
+});

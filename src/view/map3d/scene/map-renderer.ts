@@ -60,7 +60,7 @@ import { TerrainLayer3D } from '../layers/terrain-layer';
 import { WaterfallArrows } from '../layers/waterfall-arrows';
 import { previewMaterial } from '../draw/preview-material';
 import { defaultProfile, type RenderProfile } from '../../../state/display/render-profile';
-import { particles } from '../atmosphere/weather';
+import { aimSky, particles } from '../atmosphere/weather';
 import { sceneStyle } from '../draw/preview-material';
 import { hazeRange } from '../render-profiles/daylight';
 import { HORIZON, previewDaylight, addLights, setupShadows, skyBackground } from './environment';
@@ -519,6 +519,11 @@ export class MapRenderer3D implements ViewSettingsTarget {
       const [start, end] = hazeRange(this.camera.position.distanceTo(this.controls.target));
       fog.near = start * this.profile.haze;
       fog.far = end * this.profile.haze;
+    }
+    if (this.daylightActive && this.scene.background instanceof THREE.Texture &&
+        this.scene.background.name === 'preview-sky-strip') {
+      this.camera.updateMatrixWorld();
+      aimSky(this.scene.background, this.camera, this.streamTime.value);
     }
     this.presenter.present(this.scene, this.camera);
     loupeFramePainted(this.loupeSource);

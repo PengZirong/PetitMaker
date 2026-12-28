@@ -84,6 +84,7 @@ for(const map of maps){
  await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic') && liveScene().profile===store.getState().renderProfile,mode)
  if(mode==='noshadow')await page.evaluate(()=>{
    const s=liveScene()
+   s.sun.castShadow=false
    s.renderer.shadowMap.enabled=false
  })
  if(mode==='unlit')await page.evaluate(()=>{
