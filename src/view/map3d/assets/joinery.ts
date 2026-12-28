@@ -97,7 +97,7 @@ export function benchSlats(parts: ModelPart[]): void {
  * logs. Split the deck into 16 pitches and reserve the last 5% on each bank for
  * the stakes. Their low lashings connect to the two longitudinal support cords. */
 export function plankBridge(parts: ModelPart[]): void {
-  const timber = ['#dfaa54', '#d99f4b', '#e8b45c', '#e3ae53', '#dda249'];
+  const timber = ['#e0ae56', '#dba34f', '#e6b65d', '#e2af56', '#dfaa52'];
   const count = 16, pitch = .9 / count;
   // Only replace the catalog's crosswise cylinders. Keep the authored under-deck cords.
   const supports = parts.filter(p => p.shape !== 'cylinder' || p.rotX !== 90);
@@ -116,17 +116,39 @@ export function plankBridge(parts: ModelPart[]): void {
         log(sign * .342 - .012, .024, pitch, .184, '#94612e'));
     }
   }
+  // A short timber shoe climbs from the exact span edge to the first log.
+  // It sits between the stakes. Local +Z points up the wedge toward mid-span.
+  for (const bank of [-1, 1]) {
+    for (const strip of [-1, 0, 1]) {
+      deck.push({ shape: 'wedge', pos: [bank * .466, 0, strip * .222], size: [.219, .098, .068],
+        rotY: -bank * 90, color: strip === 0 ? '#dca653' : '#d3a050' });
+    }
+  }
   for (const p of supports) {
     if (p.shape !== 'cylinder') continue;
-    const [x, y, z] = p.pos;
+    const [bank, y, z] = p.pos;
+    const x = Math.sign(bank) * .471;
     const collar = y > 0;
-    const edge = Math.sign(z) * .35;
-    p.pos = [x, collar ? .036 : y, edge];
-    p.size = collar ? [.042, .031, .196] : [.036, p.size[1] - .006, .173];
-    p.color = collar ? '#865022' : '#cb9043';
+    const edge = Math.sign(z) * .342;
+    p.pos = [x, collar ? .059 : y, edge];
+    p.size = collar ? [.046, .036, .218] : [.04, p.size[1] - .006, .191];
+    p.color = collar ? '#83501f' : '#dfa74b';
     if (!collar) {
-      deck.push({ shape: 'cylinder', pos: [x, .194, edge], size: [.033, .006, .161], color: '#e8bf6c', seg: 12 },
-        box([Math.sign(x) * .457, .042, edge], [.044, .018, .035], '#805023'));
+      // Let the rope rise to the top of the first log rather than disappearing
+      // underneath it. Both ends enter an existing band and stay inside the span.
+      const tie: NonNullable<ModelPart['mesh']> = { vertices: [], triangles: [] };
+      const side = Math.sign(bank);
+      for (const [u, h] of [[.466,.08], [.45,.113], [.435,.145], [.422,.149]] as const) {
+        for (let k = 0; k < 6; k++) {
+          const a = k * Math.PI / 3;
+          const i = tie.vertices.length;
+          const j = k === 5 ? i - 5 : i + 1;
+          tie.vertices.push([side * u, h + .012 * Math.cos(a), edge + .017 * Math.sin(a)]);
+          if (i >= 6) tie.triangles.push([i - 6, j - 6, i], [i, j - 6, j]);
+        }
+      }
+      deck.push({ shape: 'cylinder', pos: [x, .194, edge], size: [.036, .006, .17], color: '#f6cc75', seg: 12 },
+        { shape: 'mesh', mesh: tie, pos: [0, 0, 0], size: [1, 1, 1], color: '#995c25' });
     }
   }
   parts.splice(0, parts.length, ...supports, ...deck);

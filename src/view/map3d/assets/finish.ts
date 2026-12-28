@@ -39,9 +39,10 @@ export function finishOf(key: string): Finish {
 }
 
 // These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-export type Surface = Finish | 'logs' | 'palisade';
+export type Surface = Finish | 'logs' | 'palisade' | 'canvas';
 
 export function surfaceOf(key: string): Surface {
+  if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
   if (key === 'm:bridge-plank') return 'logs';
   if (key.split('|')[0] === 'm:outdoor-rustic-wooden-fence') return 'palisade';
   return finishOf(key);
@@ -55,7 +56,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
-    s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal', 'logs', 'palisade'].indexOf(finish) };
+    s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas'].indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -90,6 +91,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       bool wood = logDeck || fence || uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
       bool glassPane = glaze && c.b > c.g * 1.18;
       float grain = glaze ? detail.b * .11 : wood ? detail.r * .38 : uFinish == 3. ? .0 : detail.g * .18;
+      if (uFinish == 6.) grain = c.g > c.r ? detail.g * .032 : detail.r * .21;
       float ground = smoothstep(-.025,.29,vLocalPart.y);
       // Deck timbers sit below their local origin, so ground-level occlusion applied
       // to the entire bridge would turn even the exposed cut faces dark brown.

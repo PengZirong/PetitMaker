@@ -5,6 +5,7 @@ import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { loadModels, getSpec } from '../../../view/map3d/models/registry';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
+import { plankBridge } from '../../../view/map3d/assets/joinery';
 import { detailedModel } from '../../../view/map3d/assets/craft';
 import { fitReplacement } from '../../../view/map3d/assets/gltf';
 import { finishOf } from '../../../view/map3d/assets/finish';
@@ -72,8 +73,8 @@ it('reads an embedded GLB triangle, retaining its UVs, normals and authored cont
   expect(() => fitReplacement(new THREE.Group(), bounds, createProximityFade())).toThrow('single static');
 });
 
-it('keeps the scalloped shingles, lamp rings and bridge ropes inside their calibrated envelopes', async () => {
-  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp'];
+it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes', async () => {
+  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp', 'decoration-green-street-patio-umbrella'];
   await loadModels(ids);
   for (const id of ids) {
     const key = 'm:' + id;
@@ -91,4 +92,21 @@ it('keeps the scalloped shingles, lamp rings and bridge ropes inside their calib
   }
   expect(detailedModel('m:tree-fir')).toBeNull();
   expect(detailedModel('m:bridge-plank|corner')).toBeNull();
+});
+
+it('connects the sixteen deck logs to both landings without extending beyond the unit span', async () => {
+  await loadModels(['bridge-plank']);
+  const parts = getSpec('bridge-plank')!.parts.map(p => ({ ...p }));
+  plankBridge(parts);
+  const logs = parts.filter(p => p.rotX === 90 && p.size[1] > .8);
+  expect(logs).toHaveLength(16);
+  for (const sign of [-1, 1]) {
+    const end = Math.max(...logs.map(p => p.pos[0] * sign + p.size[0] / 2));
+    const boards = parts.filter(p => p.shape === 'wedge' && p.rotY === -sign * 90);
+    expect(boards).toHaveLength(3);
+    for (const p of boards) {
+      expect(p.pos[0] * sign + p.size[2] / 2).toBeCloseTo(.5);
+      expect(p.pos[0] * sign - p.size[2] / 2).toBeLessThan(end);
+    }
+  }
 });

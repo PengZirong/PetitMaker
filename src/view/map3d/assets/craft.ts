@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patioUmbrella } from './parasol';
 import { benchSlats, cottageRoof, cottageTrim, lampTrim, plankBridge } from './joinery';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelPart } from '../../../config/catalog/model-spec';
@@ -51,7 +52,7 @@ function house(parts: ModelPart[]): void {
 
 /** Detail variants are exclusive to the scene. No writes to the catalog sidecars. */
 export function detailedModel(key: string): THREE.BufferGeometry | null {
-  if (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|furniture-park-bench)/.test(key) || key.includes('|')) return null;
+  if (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-green-street-patio-umbrella$|furniture-park-bench)/.test(key) || key.includes('|')) return null;
   const [, id, tier] = key.split(':');
   const spec = getSpec(id!);
   if (!spec) return null;
@@ -66,6 +67,7 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   }
   if (id === 'decoration-laneway-streetlamp') lampTrim(parts);
   if (id === 'bridge-plank') plankBridge(parts);
+  if (id === 'decoration-green-street-patio-umbrella') patioUmbrella(parts);
   if (id === 'furniture-park-bench') {
     benchSlats(parts);
     for (const x of [-0.55, 0.55]) for (const z of [-0.269, -0.13, 0.004, 0.138, 0.277]) {
