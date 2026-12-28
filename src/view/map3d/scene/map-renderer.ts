@@ -430,7 +430,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
           this.arrival.show(step.cause, (staged) => {
             this.walk.stale();
             const roads = this.instances.applyChange(step);
-            if (roads) this.objectDirty.mark('roads');
+            if (roads || this.roads.affectsLandings(step)) this.objectDirty.mark('roads');
             if (step.added?.length) this.objectDirty.mark('icons');
             if (staged && !isMotionReduced()) for (const added of step.added ?? []) this.motion.plops.set(added.id, performance.now());
             this.recastShadows();
