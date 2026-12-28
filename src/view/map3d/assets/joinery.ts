@@ -65,6 +65,11 @@ export function cottageTrim(parts: ModelPart[]): void {
         box([s * .141, 2.673, -1.485 + side * .126], [.033, .26, .032], '#695238'));
     }
   }
+  // The front paving ends at -2.4175. A shallow nosing sits below the porch
+  // and within the villa's five-cell plot, even when there is no path in front.
+  for (let i = -2; i <= 2; i++) {
+    parts.push(box([i * .588, .004, -2.441], [.581, .045, .112], i % 2 ? '#ba987b' : '#c5a88e'));
+  }
   // Joints in the three courses of porch paving, staggered from row to row.
   for (let i = 0; i < 3; i++) for (let j = -2; j < 3; j++) {
     parts.push(box([j * .84 + (i % 2 ? .21 : -.21), .07, -1.185 - .495 * i], [.024, .003, .48], '#896751'));

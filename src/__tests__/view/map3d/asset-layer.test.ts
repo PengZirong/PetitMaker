@@ -86,6 +86,21 @@ it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes',
     expect(points.array.every(Number.isFinite)).toBe(true);
     detail.computeBoundingBox();
     const envelope = original.boundingBox!.clone().expandByScalar(.005);
+    if (id === 'building-myhouse') {
+      // Only the low central threshold may extend toward the edge of the five-cell plot.
+      const nose = new THREE.Box3();
+      const vertex = new THREE.Vector3();
+      for (let i = 0; i < points.count; i++) {
+        vertex.fromBufferAttribute(points, i);
+        if (!envelope.containsPoint(vertex)) nose.expandByPoint(vertex);
+      }
+      expect(nose.isEmpty()).toBe(false);
+      expect(nose.min.z).toBeGreaterThanOrEqual(-2.5);
+      expect(nose.min.z).toBeLessThan(-2.48);
+      expect(nose.max.y).toBeLessThan(.051);
+      expect(Math.max(Math.abs(nose.min.x), Math.abs(nose.max.x))).toBeLessThan(1.5);
+      envelope.min.z = -2.5;
+    }
     expect(envelope.containsBox(detail.boundingBox!), JSON.stringify([id,original.boundingBox,detail.boundingBox])).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(spec);
     detail.dispose();
