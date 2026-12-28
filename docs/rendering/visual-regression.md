@@ -153,3 +153,22 @@ EXTRA_SCENES=1 node_modules/.bin/vite-node scripts/rendering/scenes.mts /tmp/orc
 ```
 
 从第一组读取 E、F，从第二组读取 G、H。合用时将这四份存档及两份 views.json 中对应的四项合并到 SCENES 指向的目录。扩展测试固定为 1280 × 720、medium。上版用 MODES=hq，本版用 MODES=classic,hq。各自运行对应版本的开发服务及 capture.mjs，随后使用 EXTRA_SCENES=1 调用 field-board.mjs。扩展组不改变 A 至 D 的任何权重。
+
+### R32 图集与复核步骤
+
+解压 `PetitMaker-R32-review.zip`，在含 `field95.html` 的目录启动静态 HTTP 服务，访问 `/field95.html`。选择场景、轮次和机位后可拖动滑块或同步播放。浏览器回归已按顺序检查 R21 至 R32 的 11 组相邻版本，分别加载四景的所有可选静帧，检查视频播放、滑块及 390 和 1200 像素宽度下的布局。图集的主视频为拼接的原始帧和定帧对照，4 fps，与实际渲染速度无关。交付包中的 `reports/field32` 含测试、镜头校验和测量记录。
+
+使用仓库脚本复核时，把解压后的内容放到项目的 `artifacts/` 下。在同一工作树启动 Vite，按实际端口设置 EDITOR_URL。下列命令会在新的目录采集交互和性能样本，最后两行核对图集中的已有记录。
+
+```sh
+export EDITOR_URL=http://127.0.0.1:5173
+export SCENES="$PWD/artifacts/scenes"
+root=artifacts/visual-regression
+WIDTH=960 HEIGHT=540 REGRESSION=1 SAMPLES=1 MODES=hq node scripts/rendering/capture.mjs "$root/check-edits" A medium
+WIDTH=1280 HEIGHT=720 SAMPLES=5 MODES=hq node scripts/rendering/capture.mjs "$root/check-timing" ABCD player
+SCENES="$PWD/artifacts/extra-scenes" WIDTH=1280 HEIGHT=720 SAMPLES=1 MODES=classic,hq node scripts/rendering/capture.mjs "$root/check-extra" EGHF medium
+node scripts/rendering/verify-fields.mjs 32
+EXTRA_SCENES=1 node scripts/rendering/field-board.mjs "$root" 32 31
+```
+
+[扩展存档评审](extended-scenes.md)提供了四份原始附件和各项取舍。单一中景只能反映这一视角可见的局部。

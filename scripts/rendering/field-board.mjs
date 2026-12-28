@@ -15,7 +15,7 @@ const study = process.env.STUDY === '1'
 const maps = study ? ['B-approach','B-entry','D-inlet','D-ramp'] : extra ? 'EGHF' : 'ABCD'
 const refs = { E:'P2', G:'P10', H:'P5', F:'P15' }
 const prefix = study ? 'slowB' : extra ? 'extra' : 'field'
-const labels = study ? ['R2  庭院','P7  门阶','P11 海湾','P12 栈桥'] : extra ? ['E  阶地', 'G  果园', 'H  池畔', 'F  全岛'] : ['A  河谷', 'B  庭院', 'C  密林', 'D  海岸']
+const labels = study ? ['R2  庭院','P7  门阶','P11 海湾','P12 栈桥'] : extra ? ['E  阶地', 'G  果园', 'H  池畔', 'F  街区'] : ['A  河谷', 'B  庭院', 'C  密林', 'D  海岸']
 const columns = [study?'官方与玩家  ·  异图参考':'玩家实机  ·  异图参考',study?'R'+current+'  ·  夕照':'Classic',...(previous?['R'+previous+'  ·  HQ']:[]),'R'+current+'  ·  HQ']
 const w=640,h=360,g=8,p=20,head=64
 const width=2*p+(w+g)*columns.length-g

@@ -4,7 +4,7 @@
 
 ## 四景独立评审与复拍
 
-交接时从[四景评分记录](four-scene-review.md)查看原始分项与参考图，从[复测说明](visual-regression.md)重建镜头。R16 同时保留历史中景和参考构图。下表使用参考构图，不与旧中景的 86.3 分混算。B 和 C 的可见项满分为 85，A 和 D 为 100。四列各自折算，严格大于 90 才算通过。
+交接时从[四景评分记录](four-scene-review.md)查看原始分项与参考图，从[复测说明](visual-regression.md)重建镜头。R16 同时保留历史中景和参考构图。下表使用参考构图，不与旧中景的 86.3 分混算。B 和 C 的可见项满分为 85，A 和 D 为 100。四列各自折算，R16 到 R21 要求分别超过 90 分，R22 起要求分别达到 95 分。
 
 | 轮次 | 渲染提交 | 河谷 | 庭院 | 密林 | 海岸 | 改动 |
 |---|---|---:|---:|---:|---:|---|
@@ -101,3 +101,18 @@ M8 渲染提交 a06117777696406f4b3fbe9e327dafe601cc1a14。各开发及评审分
 - src/__tests__/spec/blueprints/share-window.test.tsx
 
 交付包为 PetitMaker-web.zip、PetitMaker-source.zip、PetitMaker-visuals.zip 和 PetitMaker-tour.mp4。解压图集，在 index.html 所在目录启动静态 HTTP 服务即可查看。检查过 140 张 PNG 文件完整性，六组对照各自的提交、镜头、投影、地图、对象数、时间和尺寸一致。云端实际 GPU 性能和跨浏览器行为仍未验证。
+
+## R32 扩展存档
+
+[四份额外存档](extended-scenes.md)在相同中景下对照了 Classic、R31 和 R32。相机与投影矩阵逐值一致。阶地住宅 83.09、果园步道 82.70、池畔聚落 83.57、大存档内的街区 79.74。两版 HQ 在这组镜头中的差异不足以调整分项。只有单角度静帧，未给动态打分。街区图只覆盖 5,113 个对象存档的一部分。主要差距是中远景树冠重复、阶地断面平直和两级瀑布的扩散范围雷同。
+
+## R32 工程验收
+
+在 `c01fcff4` 上验证，和渲染提交 `bb1f0d8f` 的 src 目录一致。构建用 `npm run build`，产物通过静态资源检查，共 851 个文件。Vite 提示配置导入扩展名、分块体积和插件耗时。通过 Chromium 从生产包进入 3D，在实际界面上依次选用 Classic、HQ、Ultra、Classic，检查四个主机位、八个近景预设与恢复相机。编辑、画质往返与上下文恢复另见[实测](benchmarks.md)。
+
+- 对照脚本复核 R16 至 R32 的主图和逐帧相机轨迹。交互图集覆盖 R21 至 R32。额外视角的观察范围和静帧分数单列。
+- 渲染专项与单视图共 27 个文件、152 项通过。测试项目类型检查和变更 TypeScript 文件的 ESLint 通过。
+- 在独立工作树运行 `npm run test:run -- --maxWorkers=2 --testTimeout=180000 --hookTimeout=180000`，首轮通过 827 / 829 个文件、13,035 / 13,037 项。两项失败均出现在图片分享，UI-123 找不到复制按钮，UI-72 得到图片码构建失败提示，未出现预期的相册体积提示。两处日志均有 jsdom 的二维画布上下文为空，尚未确定触发条件。
+- 同一工作树和参数下单独追加 `src/__tests__/spec/interface/place-delivery.test.tsx` 与 `src/__tests__/spec/interface/toy-share.test.tsx`，44 项全部通过，耗时 38.58 秒。未修改断言。两次运行有重叠，不能累加。记录见交付包 `reports/field32/unit32.log` 和 `unitRetry32.log`。
+
+交付包包括网页构建、源码、评审包和 60 秒对照影片，文件名前缀为 `PetitMaker-R32-`。网页包解压后以 dist 为静态根目录。评审包解压后按[图集步骤](visual-regression.md)打开 field95.html。
