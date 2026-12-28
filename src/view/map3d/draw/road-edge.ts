@@ -83,6 +83,12 @@ const garden = /* glsl */ `
 // A continuous bed with irregular chips, replacing the obvious rows of identical stones.
 // Both ground colour and chips fade to their average before they can shimmer at distance.
 const earth = /* glsl */ `
+  // Two physical scales of compacted earth. Resolve larger pockets of
+  // silt long after a single gravel chip drops below one pixel.
+  float groundPixel = max(length(dFdx(p)),length(dFdy(p)));
+  float silt = roadNoise(p*3.63 + .38*cloud)-.5;
+  float siltWeight = 1.-smoothstep(.112,.28,groundPixel);
+  float gritWeight = 1.-smoothstep(.045,.124,groundPixel);
   vec2 sites = vRoadGrid * 4.6;
   vec2 cell = floor(sites);
   float rng = roadSeed(cell);
@@ -95,7 +101,8 @@ const earth = /* glsl */ `
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
   clay *= .963 + .104 * diffuseColor.g;
-  clay *= 1. + .25*(grit-.5)*nearby;
+  clay *= 1. + .21*(grit-.5)*gritWeight + .18*silt*siltWeight;
+  clay += vec3(.102,.068,.037)*smoothstep(.268,.469,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.12,.075,.038)*smoothstep(.72,.96,grit)*nearby;
   a *= 1. - margin * (.12 + .27 * smoothstep(.43,.92,grit)) * nearby;
