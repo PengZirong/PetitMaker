@@ -200,3 +200,22 @@ it('confines rim tufts to exposed mountain faces and drops them with their hidde
   expect(scene.getObjectByName('meadow:rim')).toBeUndefined();
   plants.dispose();
 });
+
+it('keeps the same meadow placements while zooming, then retires the faded batch', () => {
+  const state = makeState();
+  const scene = new THREE.Scene();
+  const plants = new VegetationLayer(scene, createProximityFade(), { value: 0 });
+  const flags = { trees: false, wind: false, grass: true };
+  const focus = new THREE.Vector3();
+  plants.update(state, new Map(), focus, 12, flags);
+  const grass = scene.getObjectByName('meadow:grass') as THREE.InstancedMesh;
+  const version = grass.instanceMatrix.version;
+  const paint = grass.geometry.getAttribute('aLeafPaint');
+  expect(paint.getZ(0)).toBe(-2);
+  plants.update(state, new Map(), focus, 33, flags);
+  expect(grass.instanceMatrix.version).toBe(version);
+  expect(scene.getObjectByName('meadow:grass')).toBe(grass);
+  plants.update(state, new Map(), focus, 34, flags);
+  expect(scene.children).toHaveLength(0);
+  plants.dispose();
+});

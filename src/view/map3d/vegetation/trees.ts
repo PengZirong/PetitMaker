@@ -25,8 +25,8 @@ export function treeDetail(distance: number): TreeDetail {
 // Each fruiting branch has a small shadow core surrounded by overlapping
 // skirts. The rim is real geometry so the openings survive picks and shadows.
 // [root radius, root height, outer radius, outer height] in cluster units.
-const SKIRTS = [[0.61, 0.14, 1.05, -0.44], [0.36, 0.59, 1, 0.02],
-  [0.035, 0.87, 0.77, 0.45]] as const;
+const SKIRTS = [[0.68, 0.12, 1.02, -0.59], [0.39, 0.58, 1, -0.09],
+  [0.035, 0.87, 0.78, 0.35]] as const;
 
 function leafyBough(g: PlantShape, center: THREE.Vector3, width: number, height: number,
   low: THREE.Color, high: THREE.Color, detail: 1 | 2 | 3, seed: number, phase: number): void {
@@ -35,7 +35,7 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, width: number, height:
     [low, high], detail === 3 ? [9, 5] : [7, 3], [bend * 0.82, -0.11, 0.73]);
   for (let j = 0; j < SKIRTS.length; j++) {
     const [start, lift, end, drop] = SKIRTS[j]!;
-    const count = detail === 1 ? 7 - j : (detail === 3 ? 16 : 11) - 2 * j;
+    const count = detail === 3 ? 20 - 3 * j : (detail === 1 ? 9 : 13) - 2 * j;
     for (let k = 0; k < count; k++) {
       const m = j * 89 + k;
       const step = 2 * Math.PI / count;
@@ -47,10 +47,10 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, width: number, height:
       const reach = width * (end - start + 0.16 * (seedHash01(seed, m + 17) - 0.5));
       const slope = height * (drop - lift + wave + 0.18 * (seedHash01(seed, m + 33) - 0.5));
       const axis = radial(a + 0.32 * (seedHash01(seed, m + 50) - 0.5), reach, slope);
-      const half = width * end * step * (0.52 + 0.12 * seedHash01(seed, m + 67));
-      const tip = low.clone().lerp(high, 0.23 + 0.25 * j + 0.31 * seedHash01(seed, m + 111));
+      const half = width * end * step * (0.49 + 0.13 * seedHash01(seed, m + 67));
+      const tip = low.clone().lerp(high, 0.065 + 0.33 * j + 0.24 * seedHash01(seed, m + 111));
       g.drape(root, axis, half, 0.40 * (seedHash01(seed, m + 130) - 0.5),
-        [low.clone().lerp(high, 0.12 * j), tip], bend);
+        [low.clone().lerp(high, 0.18 * j), tip], bend);
     }
   }
 }
@@ -76,7 +76,12 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
   const g = new PlantShape();
   const seed = fnv1a32(id);
   const fork = new THREE.Vector3(0.06, 1.1, 0);
-  g.branch(new THREE.Vector3(), fork, [0.28, 0.16], wood, 9);
+  // A flared foot flows into a bowed trunk. Keep the fork position stable
+  // even on the simplest proxy so the lower limbs meet the same leader.
+  const waist = new THREE.Vector3(-0.043, 0.41, 0.034);
+  const girth = broad || pine ? 1.24 : 1.05;
+  g.branch(new THREE.Vector3(), waist, [0.32 * girth, 0.209 * girth], wood, 9);
+  g.branch(waist, fork, [0.209 * girth, 0.16 * girth], wood, 9);
   g.branch(new THREE.Vector3(0.055, 0.97, 0), new THREE.Vector3(-0.12, 2.65, 0), [0.171, 0.058], wood, 9);
   if (detail >= 2) {
     for (let i = 0; i < 5; i++) {
@@ -84,7 +89,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       g.branch(new THREE.Vector3(0, 0.4, 0), root, [0.144, 0.033], wood);
     }
   }
-  const tiers = pine || !detail ? 4 : fan ? 7 : peach ? 10 : 7;
+  const tiers = pine ? 4 : peach ? 10 : 7;
   for (let i = 0; i < tiers; i++) {
     const habit = HABITS[(i + (seed % 3)) % 3]!;
     const phase = i * 2.39996 + seedHash01(seed, 1)
@@ -107,13 +112,15 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     if (!pine && top) {
       g.branch(new THREE.Vector3(-0.11, 2.56, 0), center, [0.066, 0.03], wood);
     }
-    if (!pine && detail && !top) {
+    if (!pine && !top && !detail) {
+      g.branch(new THREE.Vector3(0.046, 0.93 + i * 0.089, 0), center, [0.12, 0.046], wood, 3);
+    } else if (!pine && !top) {
       const joint = new THREE.Vector3(0.046, 0.93 + i * 0.089, 0);
       const elbow = radial(phase + 0.15, offset * 0.59, h - 0.5);
       g.branch(joint, elbow, [0.12, 0.077], wood, 6);
       g.branch(elbow, center, [0.084, 0.046], wood, 6);
     }
-    const sides = (fan || peach ? [6, 7, 8, 12] : [6, 8, 10, 14])[detail]!;
+    const sides = peach && !detail ? 5 : (fan || peach ? [6, 7, 8, 12] : [6, 8, 10, 14])[detail]!;
     const bands = (fan || peach ? [3, 4, 4, 6] : [3, 4, 5, 7])[detail]!;
     const height = pine ? 0.86 : fan ? (0.28 + size * 0.06) * habit.depth
       : ((peach ? 0.43 : 0.65) + 0.16 * seedHash01(seed, i + 6)) * (peach ? habit.depth : 1);
@@ -122,7 +129,9 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const aspect = id === 'tree-mango' ? 1.08 : id === 'tree-plum' ? 0.74 : 0.9;
       leafyBough(g, center, spread, height * aspect, low, high, detail, seed + i * 613, phase);
     } else {
-      g.tuft(center, new THREE.Vector3(spread, height, spread * 0.96),
+      // At overview scale the fluted hull also stands in for the leaf lip.
+      const hull = !detail && fan ? spread + 0.246 : spread;
+      g.tuft(center, new THREE.Vector3(hull, height, hull * 0.96),
         [low, high], [sides, bands], [0.023 * h, taper, detail ? 1 : 0]);
     }
     // Small sprays of overlapping rounded leaves follow the direction of each branch.
@@ -154,7 +163,20 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         }
       }
     }
-    const sprays = fan || broad ? 0 : (peach ? [0, 1, 3, 7] : [0, 2, 6, 11])[detail]!;
+    // A continuous skirt of pendent tips breaks up the large polygonal
+    // edges of the fir. Reuse the leaf blade and the existing tree batch.
+    if (pine && detail) {
+      const count = [0, 7, 15, 23][detail]!;
+      for (let k = 0; k < count; k++) {
+        const a = phase + k * 2 * Math.PI / count;
+        const v = seedHash01(seed + i, k);
+        const anchor = radial(a, spread * .86, height * (.11 + v * .16)).add(center);
+        const tip = low.clone().lerp(high, .14 + v * .28);
+        g.drape(anchor, radial(a, spread * .34, -height * (.59 + v * .21)),
+          spread * 4.1 / count, (v - .5) * .33, [low, tip], h * .023);
+      }
+    }
+    const sprays = fan || broad ? 0 : (peach ? [0, 1, 3, 7] : [0, 1, 3, 6])[detail]!;
     for (let k = 0; k < sprays; k++) {
       const a = phase + k * 2.39996;
       const y = seedHash01(seed + i, k) * 1.18 - 0.23;
@@ -171,7 +193,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     }
     if (peach) {
       // Reserve some flowers for the top of the tree and fan the rest outwards.
-      const count = detail ? [1, 2, 3, 5][detail]! + habit.extra : 1;
+      const count = detail ? [1, 2, 3, 5][detail]! + habit.extra : Number(i % 4 === 1);
       for (let b = 0; b < count; b++) {
         const n = i * 13 + b;
         const a = phase + (b % 2 ? 1 : -1) * b * 1.16 + 0.48 * seedHash01(seed, n + 5);

@@ -5,7 +5,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { crown, treeDetail } from './trees';
 import { leafPaint } from './leaves';
 import { varyTrees } from './variation';
-import { Meadow } from './meadow';
+import { Meadow, MEADOW_REACH } from './meadow';
 
 export interface VegetationOptions {
   trees: boolean;
@@ -14,19 +14,21 @@ export interface VegetationOptions {
   snow?: boolean;
 }
 
-function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind: THREE.IUniform<number>, snow: THREE.IUniform<number>) {
+function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind: THREE.IUniform<number>, snow: THREE.IUniform<number>,
+  meadowFocus: THREE.IUniform<THREE.Vector3>) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v3';
+  mat.customProgramCacheKey = () => 'vegetation-v4';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader;
     shader.uniforms.uLeafPaint = { value: paint };
     shader.uniforms.uPlantTime = time;
     shader.uniforms.uWind = wind;
+    shader.uniforms.uMeadowFocus = meadowFocus;
     shader.uniforms.uSnowDust = snow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -35,6 +37,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       varying vec3 vLeafPaint;
       uniform float uPlantTime;
       uniform float uWind;
+      uniform vec3 uMeadowFocus;
       varying float vFoliage;
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>
@@ -44,6 +47,11 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       float phase = dot(plant, vec2(.48,.32)) + uPlantTime * 1.72;
       float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0);
       transformed.xz += vec2(.80,.31) * aFlex * uWind * gust;
+      if (aLeafPaint.z < -1.5) {
+        vLeafPaint.z = 0.0;
+        float reach = distance(plant, uMeadowFocus.xy);
+        transformed *= (1.0 - smoothstep(15.0, ${MEADOW_REACH}.0, reach)) * uMeadowFocus.z;
+      }
       vFoliage = smoothstep(.0,.015,aFlex);
       vColor.rgb *= mix(vec3(.91,.98,1.05),vec3(1.12,1.01,.84),variant);
     `);
@@ -81,10 +89,11 @@ export class VegetationLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
   private versions = new WeakMap<THREE.InstancedMesh, number>();
   private meadow?: Meadow;
+  private meadowFocus = { value: new THREE.Vector3() };
   animated = false;
 
   constructor(private scene: THREE.Scene, fade: ProximityFade, time: THREE.IUniform<number>) {
-    this.mat = foliageMaterial(fade, time, this.wind, this.snow);
+    this.mat = foliageMaterial(fade, time, this.wind, this.snow, this.meadowFocus);
   }
 
   update(state: GridState, groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3,
@@ -119,7 +128,8 @@ export class VegetationLayer {
     } else this.restoreTrees();
     if (options.grass && detail >= 2) {
       this.meadow ??= new Meadow(this.scene, this.mat);
-      this.meadow.update(state, focus, detail === 3);
+      this.meadowFocus.value.set(focus.x, focus.z, 1 - THREE.MathUtils.smoothstep(distance, 25, 34));
+      this.meadow.update(state, focus);
     } else {
       this.meadow?.dispose();
       this.meadow = undefined;

@@ -16,9 +16,9 @@ const PETAL_EDGE = [[-.87, .41], [-1, .68], [-.73, .92], [0, 1],
   [.71, .91], [1, .7], [.88, .42]] as const;
 
 // A softly folded leaf. Coordinates run from the left shoulder around the
-// pendent tip to the right shoulder. Six triangles per blade, no alpha test.
-const BROAD_EDGE = [[-.73, .32], [-1, .63], [-.65, .86], [.06, 1],
-  [.67, .9], [1, .61], [.76, .27]] as const;
+// pendent tip to the right shoulder. Five triangles per blade, no alpha test.
+const BROAD_EDGE = [[-.87, .34], [-.96, .73], [-.47, .95],
+  [.26, 1], [.89, .78], [.94, .36]] as const;
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const radial = (angle: number, radius: number, height: number) =>
@@ -68,13 +68,18 @@ export class PlantShape {
   }
 
   branch(start: THREE.Vector3, end: THREE.Vector3, [r0, r1]: [number, number], bark: THREE.Color, sides = 6, bend = 0): void {
-    const axis = end.clone().sub(start).normalize();
+    // Horizontal trunk rings meet exactly at every bend.
+    const axis = sides === 9 ? UP : end.clone().sub(start).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(UP, axis);
     const first = this.flex.length;
     for (let i = 0; i < sides; i++) {
       const normal = radial(2 * Math.PI * i / sides, 1, 0).applyQuaternion(q);
-      this.vertex(start.clone().addScaledVector(normal, r0), normal, bark.clone().multiplyScalar(0.68), bend);
-      this.vertex(end.clone().addScaledVector(normal, r1), normal, bark, bend);
+      // Long streaks follow the grain across both segments of the trunk.
+      const grain = sides === 9 ? Math.sin(8 * Math.PI * i / sides) : 0;
+      const hue = bark.clone().multiplyScalar(1 + .21 * grain);
+      this.vertex(start.clone().addScaledVector(normal, r0 * (1 + .06 * grain)), normal,
+        hue.clone().multiplyScalar(start.y < .01 ? .54 : .84), bend);
+      this.vertex(end.clone().addScaledVector(normal, r1 * (1 + .06 * grain)), normal, hue, bend);
       const k = first + i * 2, n = first + (i + 1) % sides * 2;
       this.indices.push(k, n, k + 1, n, n + 1, k + 1);
     }
@@ -113,7 +118,7 @@ export class PlantShape {
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
       p.y += width * (1.22 * t * (1 - t) - 0.14 * Math.abs(x) + roll * x);
       const normal = n.clone().addScaledVector(side, 0.31 * x - roll);
-      normal.y += 0.47 * (1 - t);
+      normal.y += 0.54 - 0.86 * t * t;
       this.vertex(p, normal.normalize(), base.clone().lerp(tip, t * 0.76 + 0.24), bend * (0.78 + 0.22 * t));
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
     }

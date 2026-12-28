@@ -10,8 +10,11 @@ import { PlantShape, radial } from './shapes';
 const kinds = ['grass', 'flowers', 'shrub', 'litter', 'rim'] as const;
 type Kind = typeof kinds[number];
 const seed = 229;
-const radius = 24;
 const tile = 8;
+// Leave half a snap step plus a cell of jitter outside the fade interval.
+// No blade is visible in the strip replaced when the focus crosses a tile.
+export const MEADOW_REACH = 23;
+const radius = MEADOW_REACH + tile / 2 + 1;
 const edges = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 
 function groundShape(kind: Kind): THREE.BufferGeometry {
@@ -61,6 +64,9 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
     }
   }
   const geometry = g.geometry();
+  // Reserve -2 on the unpainted ground shapes. -1 denotes tree blossoms.
+  const paint = geometry.getAttribute('aLeafPaint');
+  for (let i = 0; i < paint.count; i++) paint.setZ(i, -2);
   ensureFadeRadius(geometry);
   return geometry;
 }
@@ -103,11 +109,11 @@ export class Meadow {
     return mesh;
   }
 
-  update(state: GridState, focus: THREE.Vector3, near: boolean): void {
+  update(state: GridState, focus: THREE.Vector3): void {
     const { width, height } = state.template;
     const cx = Math.round((focus.x + width / 2) / tile) * tile;
     const cz = Math.round((focus.z + height / 2) / tile) * tile;
-    const key = cx + '/' + cz + '/' + near;
+    const key = cx + '/' + cz;
     const changed = state !== this.state || state.objectsVersion !== this.objects;
     if (!changed && this.cells === state.cellsVersion && key === this.window) return;
     if (changed) this.blocked = objectOccupancyMask(state);
@@ -119,6 +125,10 @@ export class Meadow {
     const m = new THREE.Matrix4();
     for (let z = Math.max(1, cz - radius); z < Math.min(height, cz + radius); z++) {
       for (let x = Math.max(1, cx - radius); x < Math.min(width, cx + radius); x++) {
+        // A snapped centre can be at most half a tile away on each axis.
+        const dx = Math.max(0, Math.abs(x - cx) - tile / 2);
+        const dz = Math.max(0, Math.abs(z - cz) - tile / 2);
+        if (dx * dx + dz * dz > (MEADOW_REACH + 1) ** 2) continue;
         const t = state.cells[z]?.[x]?.terrain;
         if (t?.type === TerrainType.Mountain && grassHeight(state, this.blocked, x, z) !== null) {
           for (let i = 0; i < 4; i++) {
@@ -136,7 +146,7 @@ export class Meadow {
         }
         const patch = hashInts01(seed, x >> 2, z >> 2) * 0.56
           + hashInts01(seed + 7, (x + 1) >> 1, (z - 1) >> 1) * 0.44;
-        if (hashInts01(seed + 1, x, z) > (near ? 0.36 : 0.18) + 0.61 * patch) continue;
+        if (hashInts01(seed + 1, x, z) > 0.26 + 0.61 * patch) continue;
         const y = grassHeight(state, this.blocked, x, z);
         if (y === null) continue;
         const p = hashInts01(seed + 2, x, z);

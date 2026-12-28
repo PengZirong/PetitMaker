@@ -87,3 +87,22 @@ it('varies flowering and golden tree habits without new batches, then restores t
   material.dispose();
   geo.dispose();
 });
+
+it('preserves most of the planted silhouette in the overview proxy', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  for (const id of ['tree-apple', 'tree-ginkgo', 'tree-peach']) {
+    const near = new THREE.Mesh(crown(id, box, 2)!, material);
+    const far = new THREE.Mesh(crown(id, box, 0)!, material);
+    let samples = 0, retained = 0;
+    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x / 5, 5, z / 5), new THREE.Vector3(0, -1, 0));
+      if (!ray.intersectObject(near).length) continue;
+      samples++;
+      if (ray.intersectObject(far).length) retained++;
+    }
+    expect(retained / samples, id).toBeGreaterThan(.7);
+    near.geometry.dispose();
+    far.geometry.dispose();
+  }
+  material.dispose();
+});
