@@ -55,7 +55,27 @@ export class PlantShape {
     }
   }
 
-  /** Kites with a central fold, also used for petals and blades. */
+  /** Rounded, cupped leaves. The underside receives the same broad crown normal.
+   * Stems start inside the cluster, keeping the blade attached as its outer edge moves. */
+  oval(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
+    bend: number): void {
+    const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
+    const n = new THREE.Vector3(axis.x, axis.length() * 1.24, axis.z).normalize();
+    const k = this.flex.length;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const t = 0.5 - 0.5 * Math.cos(a);
+      const offset = Math.sin(a);
+      const point = root.clone().addScaledVector(axis, t).addScaledVector(side, width * offset);
+      point.y += width * 0.27 * t;
+      const normal = n.clone().addScaledVector(side, offset * 0.25).normalize();
+      this.vertex(point, normal, base.clone().lerp(tip, t), bend * (0.73 + 0.27 * t));
+    }
+    this.indices.push(k, k + 7, k + 1, k + 1, k + 7, k + 2, k + 2, k + 7, k + 6,
+      k + 2, k + 6, k + 3, k + 3, k + 6, k + 5, k + 3, k + 5, k + 4);
+  }
+
+  /** Kites with a central fold for fine blades. */
   leaf(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
     [bend, fixed = 0]: [number, number?]): void {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize().multiplyScalar(width);

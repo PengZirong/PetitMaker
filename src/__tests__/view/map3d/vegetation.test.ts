@@ -67,3 +67,29 @@ it('restores the existing tree group, preserves hit ids and never picks ground d
   material.dispose();
   geo.dispose();
 });
+
+it('preserves pink Hexia flowers and orange Tafa flowers at every camera scale', () => {
+  const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 4, 1));
+  for (const id of ['tree-peach', 'tree-flame', 'tree-apple', 'tree-ginkgo']) {
+    for (const detail of [0, 1, 2, 3] as const) {
+      const g = crown(id, box, detail)!;
+      const color = g.getAttribute('color'), bend = g.getAttribute('aFlex');
+      const sum = new THREE.Vector3();
+      for (let i = 0; i < color.count; i++) {
+        if (bend.getX(i) > 0) sum.add(new THREE.Vector3().fromBufferAttribute(color, i));
+      }
+      const [r, green, b] = sum.toArray();
+      if (id === 'tree-peach') {
+        expect(r).toBeGreaterThan(b);
+        expect(b).toBeGreaterThan(green);
+      } else if (id === 'tree-apple') {
+        expect(green).toBeGreaterThan(r);
+        expect(green).toBeGreaterThan(b);
+      } else {
+        expect(r).toBeGreaterThan(green);
+        expect(green).toBeGreaterThan(b);
+      }
+      g.dispose();
+    }
+  }
+});
