@@ -90,6 +90,10 @@ if (uWaterFlags.x > .5) {
   vec3 pool = mix(vec3(.198,.603,.261),deep,depth);
   vec2 warp = grad * vec2(.32,.16);
   float resolve = 1.-smoothstep(.042,.14,footprint);
+  // Preserve the moving cell edges through the subsequent depth tint.
+  // Reuse these sites for the advancing bubble network instead of
+  // running a second nearest-site search in the shore band.
+  float lightNet = 0., bubbleNet = 0.;
   if(resolve > 0.) {
     vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
     vec3 pebbles = riverCells(bottom*2.88,0.);
@@ -102,7 +106,9 @@ if (uWaterFlags.x > .5) {
     float glow = (1.-smoothstep(.0,.112+lensBlur,lens.y))*.25
       + (1.-smoothstep(.0,.027+lensBlur,lens.y))*.75;
     glow *= .064 / (.064 + lensBlur);
-    pool += vec3(.108,.214,.112)*glow*resolve*(.019+.92*smoothstep(.29,.76,crossWave));
+    lightNet = glow*resolve*(.15+.85*smoothstep(.18,.74,crossWave));
+    bubbleNet = (1.-smoothstep(.025,.105+lensBlur,lens.y))*resolve;
+    pool += vec3(.116,.217,.103)*lightNet;
   }
   pool += (swell-.5)*vec3(.02,.077,.045);
   // Cool, broken silhouettes of the bank at glancing angles. This is a
@@ -129,6 +135,13 @@ if (uWaterFlags.x > .5) {
   float shallows = 1.-smoothstep(.28,1.74,coast+.33*grad.x+.24*grad.y);
   vec3 tidal = mix(vec3(.296,.464,.23),vec3(.405,.673,.379),swell);
   pool = mix(pool,tidal,sea*shallows*.87);
+  // Emerald shelf above the sand. Transmitted light should be strongest
+  // beyond the silty swash, and fall away in deep blue water.
+  float windowLight = sea * smoothstep(.48,1.7,shoal) * (1.-smoothstep(4.,8.,shoal));
+  vec3 aquamarine = mix(vec3(.015,.263,.202),vec3(.046,.525,.455),
+    smoothstep(.15,.89,swell+.23*grad.y));
+  pool = mix(pool,aquamarine,.63*windowLight);
+  pool += vec3(.46,.68,.36)*lightNet*windowLight;
   // Angled broken waves roll ashore. Suppress details smaller than a pixel.
   float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
   float bore = coast*3.34 + t*2.14 + crossSea;
@@ -140,7 +153,12 @@ if (uWaterFlags.x > .5) {
   float breaker = smoothstep(.89,.998,crest)*smoothstep(.31,.78,crossWave+.4*grad.x);
   float lace = smoothstep(.24,.69,crossWave+.31*grad.x);
   float surf = .089*wash + (.22+.56*lace)*backwash + .57*breaker*(1.-smoothstep(1.2,5.1,coast));
-  surf *= smoothstep(.26,.91,coast+.21*grad.x);
+  float rimWidth = .23 + .31*lace;
+  float band = smoothstep(.18,.63,coast) * (1.-smoothstep(1.08,3.28,coast));
+  float sheet = 1.-smoothstep(.012,.125+aa,abs(coast-travel+.19*grad.y));
+  float froth = bubbleNet * band * (.18 + .62*lace + .22*crest);
+  surf = max(surf,.79*sheet) + froth;
+  surf *= smoothstep(.19,.51+rimWidth,coast+.21*grad.x);
   foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea);
   #endif
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
