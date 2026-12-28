@@ -18,7 +18,7 @@ page.on('pageerror',e=>{ errors.push(e.message); console.error(e) })
 page.on('console',m=>{if(m.type()==='error'){console.error(m.text().slice(0,1800));if(/shader|WebGL/i.test(m.text())) errors.push(m.text())}})
 await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
  const response=await route.fetch()
- await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene;\n'})
+ await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene; window.store = useEditorStore;\n'})
 })
 page.setDefaultTimeout(240000)
 const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
@@ -32,7 +32,7 @@ await page.locator('#root canvas').first().waitFor({state:'attached'})
 await page.waitForTimeout(900)
 console.log('booted')
 await page.evaluate(async quality=>{
- window.store=(await import('/src/state/store.ts')).useEditorStore
+ if(!window.store)throw Error('Editor registry was not installed')
  const s=store.getState()
  s.setGridMode('off')
  s.setShowChunkBounds(false)
