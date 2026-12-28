@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
-import { SPAN_DECK_CLEARANCE, WATER_RECESS } from '../geometry/coords';
+import { ROAD_DECAL_LIFT, SPAN_DECK_CLEARANCE, WATER_RECESS } from '../geometry/coords';
 
 /** Contact is a small translucent footprint, depth-tested like the actual object.
  * Reuse visible transforms, including hidden slots. No additional picking surfaces. */
@@ -34,6 +34,10 @@ export class ContactLayer {
         float strength = shape < .5 ? .54*root : (shape < 1.5 ? .69*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
+        if (shape == 5.) {
+          float pole = 1.-smoothstep(.07,.96,edge.y);
+          strength = .35*pole*(1.-smoothstep(.68,1.,edge.x));
+        }
         vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
         if (shape == 4.) ink = vec3(1.,.48,.056);
         gl_FragColor = vec4(ink,strength);
@@ -66,6 +70,8 @@ export class ContactLayer {
       const stake = /fence|bench/.test(key);
       const lamp = /lamp|streetlight/.test(key);
       if (!group.mesh.visible || !(house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
+      const pole = lamp || key.includes('umbrella');
+      if (pole && !group.geo.boundingBox) group.geo.computeBoundingBox();
       this.center.set(0, 0, 0);
       if (house || stake) {
         if (!group.geo.boundingBox) group.geo.computeBoundingBox();
@@ -87,6 +93,19 @@ export class ContactLayer {
           this.kind.setX(mesh.count, 4);
           this.world.scale(this.extent.set(3.75, 1, 3.75));
           this.world.elements[13] += .004;
+          mesh.setMatrixAt(mesh.count++, this.world);
+          group.mesh.getMatrixAt(i, this.world);
+        }
+        // A narrow pole can be smaller than one shadow texel. Fill its
+        // penumbra along the same direction as the scene sun. Keep the
+        // pool and stem separate so the night light remains unobstructed.
+        if (pole && !night && mesh.count + 1 < mesh.instanceMatrix.count) {
+          const height = group.geo.boundingBox!.max.y * Math.abs(this.world.elements[5]);
+          const dx = .83 * height / 1.32, dz = -.49 * height / 1.32;
+          this.world.makeRotationY(Math.atan2(-dz,dx));
+          this.world.scale(this.extent.set(Math.hypot(dx,dz), 1, lamp ? .21 : .185));
+          this.world.setPosition(this.eye.x+dx*.5, this.eye.y+ROAD_DECAL_LIFT+.004, this.eye.z+dz*.5);
+          this.kind.setX(mesh.count, 5);
           mesh.setMatrixAt(mesh.count++, this.world);
           group.mesh.getMatrixAt(i, this.world);
         }

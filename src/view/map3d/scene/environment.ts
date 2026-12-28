@@ -76,6 +76,9 @@ function softenLambert(): void {
     // towards blue in penumbrae instead of multiplying the final pixel.
     {
       float visibility = ( directLight.visible && receiveShadow ) ? ${lit} : 1.0;
+      // Recover the narrow shadow cores lost to the wide map-space PCF
+      // kernel. Full sun and fully occluded surfaces keep their end values.
+      visibility *= .78 + .22 * visibility;
       directLight.color *= mix(vec3(.065,.108,.18),vec3(1.),visibility);
     }
 #else

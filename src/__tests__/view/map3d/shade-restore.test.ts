@@ -44,7 +44,12 @@ it('uses the visible footprint for contacts, independently of scale and without 
   expect(footprints.count).toBe(6);
   expect(Array.from(footprints.geometry.getAttribute('footprint').array.slice(3,6))).toEqual([3,4,0]);
   contacts.update(list, new THREE.Vector3(), true);
-  expect(footprints.count).toBe(5);
+  expect(footprints.count).toBe(6);
+  expect(footprints.geometry.getAttribute('footprint').getX(4)).toBe(5);
+  const stem = new THREE.Matrix4();
+  footprints.getMatrixAt(4, stem);
+  expect(stem.elements[12]).toBeCloseTo(.83 / 2.64);
+  expect(stem.elements[14]).toBeCloseTo(-.49 / 2.64);
   contacts.update(list, new THREE.Vector3(), false);
   expect(footprints.count).toBe(0);
   contacts.dispose();
