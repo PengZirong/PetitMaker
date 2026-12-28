@@ -5,6 +5,7 @@
  * the controls settle), and disposes everything on teardown.
  */
 import { addProximityFade, createProximityFade } from '../draw/proximity-fade';
+import { AssetLayer } from '../assets/layer';
 import { VegetationLayer, type VegetationOptions } from '../vegetation/layer';
 import { LiteFrameBudget } from './lite-frame-budget';
 import { viewportRect } from '../../../platform/device/viewport/viewport-space';
@@ -169,6 +170,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private boxWatch: ResizeObserver | null = null;
   private disposed = false;
   onPerformanceLimit: (() => void) | null = null;
+  private assets?: AssetLayer;
   private vegetation?: VegetationLayer;
   private vegetationOptions: VegetationOptions = { trees: true, grass: true, wind: true };
 
@@ -203,6 +205,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
     if (enabled === !!this.original.length) return;
     this.stopWater();
     if (enabled) {
+      this.assets = new AssetLayer(this.renderer, this.fade, () => {
+        this.recastShadows();
+        this.requestRender();
+      });
       this.vegetation = new VegetationLayer(this.scene, this.fade, this.streamTime);
       const restoreDaylight = previewDaylight(this.scene, this.sun);
       this.daylightActive = true;
@@ -211,6 +217,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
         previewMaterial(this.modelMat, 'object', this.streamTime));
       this.stopMotionWatch = onReducedMotionChange(this.requestRender);
     } else {
+      this.assets?.dispose();
+      this.assets = undefined;
       this.vegetation?.dispose();
       this.vegetation = undefined;
       this.stopMotionWatch();
@@ -440,6 +448,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
+    this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position);
     if (this.vegetation) {
       const options = this.vegetationOptions;
       const distance = this.controls.getDistance();
@@ -961,6 +970,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.unwatchContext();
     this.sceneViews?.dispose();
     this.cam.dispose();
+    this.assets?.dispose();
     this.vegetation?.dispose();
     this.instances.dispose();
     this.legend.dispose();
