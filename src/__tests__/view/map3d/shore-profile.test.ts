@@ -151,3 +151,24 @@ it('closes the river skirt around four exposed corners with no loose edges along
   expect(perimeter.size).toBeGreaterThanOrEqual(32);
   expect([...perimeter.values()].every(n=>n===2)).toBe(true);
 });
+
+it('backs the beach slope with a single vertical wall instead of an intersecting second bevel', () => {
+  const state = makeState(16,16);
+  for (let x=0; x<16; x++) {
+    setZone(state,x,7,SAND_ZONE);
+    setZone(state,x,8,OFF_MAP_ZONE);
+  }
+  const preview = buildChunkTerrain(state,0,0,true);
+  const points = preview.ground.positions;
+  let wall = 0, slope = 0;
+  for (let i=0; i<points.length; i+=3) {
+    const x = points[i]!, y = points[i+1]!, z = points[i+2]!;
+    if (Math.abs(x)>6 || z<0 || z>.25) continue;
+    if (z===0 && y<SEA_Y) wall++;
+    if (z===.125 && y>SEA_Y) slope++;
+    expect(y).not.toBe(SEA_Y-.033);
+  }
+  expect(wall).toBeGreaterThan(10);
+  expect(slope).toBeGreaterThan(10);
+  expect(preview.water).toEqual(buildChunkTerrain(state,0,0).water);
+});

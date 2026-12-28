@@ -1,3 +1,4 @@
+import { isSandZone } from '../../../../core/game/zones';
 import { getCell } from '../../../../core/model/grid-model';
 import type { Pt } from '../../../shared/terrain/quadrant-poly';
 import type { Rgb } from '../../draw/palette';
@@ -19,20 +20,30 @@ function sample(x: number, z: number): number {
 // Tuck the tips down over the bank. Upward spikes cast isolated dark
 // triangles on the flat slab and leave the bare rim exposed in side views.
 function fringe(mesh: MeshData, at: Along, length: number, seed: number, color: Rgb, insetA: boolean, insetB: boolean): void {
-  const count = Math.max(1, Math.round(length * (7 + seed * 5)));
+  // Wider clumps alternate with short tips. A shared low-frequency
+  // envelope prevents a repeated row of sawteeth on long straight runs.
+  const count = Math.max(1, Math.round(length * (4 + seed * 3)));
+  const span = length / count;
   for (let i = 0; i < count; i++) {
-    const v = sample(seed, i + .13), span = length / count;
-    if (v < .09 || (insetA && i*span < .21) || (insetB && (count-1-i)*span < .21)) continue;
+    const v = sample(seed, i + .13);
+    if (v < .07 || (insetA && i*span < .21) || (insetB && (count-1-i)*span < .21)) continue;
     const start = mesh.positions.length / 3;
-    const s = (i+.32+.36*v)*span;
-    const drop = .021+.073*v;
-    mesh.positions.push(...at(i*span, 0, GROUND_SLAB_Y),
-      ...at(s-.23*span, .087+.02*v, GROUND_SLAB_Y-.018),
-      ...at(s, .095+.033*v, GROUND_SLAB_Y-drop),
-      ...at(s+.23*span, .087+.025*v, GROUND_SLAB_Y-.017),
-      ...at((i+1)*span, 0, GROUND_SLAB_Y));
-    mesh.colors.push(...color, ...color, ...color, ...color, ...color);
-    mesh.index.push(start,start+1,start+3,start+1,start+2,start+3,start,start+3,start+4);
+    const mid = (i+.36+.28*v)*span;
+    const [x,,z] = at(mid,0,0);
+    const roll = .5+.5*Math.sin(x*2.37+z*3.47+.88*Math.sin(x*5.18-z*4.17));
+    const depth = .071+.042*roll+.024*v;
+    const drop = .023+.054*v;
+    const left = i*span, right = left+span;
+    // Anchor at the exact bank edge. The two outward shoulders lean
+    // asymmetrically so that neighbouring hanging blades overlap in profile.
+    mesh.positions.push(...at(left, 0, GROUND_SLAB_Y),
+      ...at(left+.072*span, depth*.68, GROUND_SLAB_Y-.015),
+      ...at(mid-.155*span, depth*.94, GROUND_SLAB_Y-.029),
+      ...at(mid+.134*span, depth, GROUND_SLAB_Y-drop),
+      ...at(right-.094*span, depth*.71, GROUND_SLAB_Y-.019),
+      ...at(right, 0, GROUND_SLAB_Y));
+    for (let j=0; j<6; j++) mesh.colors.push(...color);
+    mesh.index.push(start,start+1,start+2,start,start+2,start+4,start+2,start+3,start+4,start,start+4,start+5);
   }
 }
 
@@ -112,12 +123,26 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
   if (seed > .32) tuft(r.ground,around,arcLength*(.25+seed*.48),seed);
 }
 
+// The sand slope in the adjacent sea cell already closes the whole
+// shoreline. Keep its backing wall vertical to avoid intersecting the
+// rolled mesh with a second bevel or burying a second row of pebbles.
+// The frame outside the authored rectangle has no corresponding slope.
+function coveredByBeach(r: Region, a: Pt, b: Pt): boolean {
+  const { width, height } = r.state.template;
+  const x = (a[0]+b[0]+width)*.5, y = (a[1]+b[1]+height)*.5;
+  const nx = (a[1]-b[1])*.5, ny = (b[0]-a[0])*.5;
+  const land = getCell(r.state.cells,Math.floor(x-nx),Math.floor(y-ny));
+  if (!isSandZone(land?.zone)) return false;
+  const ocean = getCell(r.state.cells,Math.floor(x+nx),Math.floor(y+ny));
+  return !!ocean && zoneSurface(ocean.zone) === 'sea';
+}
+
 /** The directed segment has water on its left. Preserve both the exact top
  * contour and original bottom. The preview pulls only the intervening bank
  * out into the water by at most .14 cells. Picking still uses surfaceAt. */
 export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb, sea: boolean): void {
   const mesh = r.ground;
-  if (!r.rounded || !r.solid.uv) {
+  if (!r.rounded || !r.solid.uv || (sea && coveredByBeach(r,a,b))) {
     quad(mesh, [[a[0], bottom, a[1]], [b[0], bottom, b[1]],
       [b[0], GROUND_SLAB_Y, b[1]], [a[0], GROUND_SLAB_Y, a[1]]], color);
     return;
@@ -144,16 +169,18 @@ export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb
       const point = (s: number, side: number) => wet(x+dx*s-dz*side,z+dz*s+dx*side);
       return point(forward,d) && point(forward,-d) && point(-forward,d) && !point(-forward,-d);
     });
-    const depth = exposed ? .14 : straight ? .061 + .076 * sample(x, z) : 0;
+    const roll = .5+.5*Math.sin(x*2.37+z*3.47+.88*Math.sin(x*5.18-z*4.17));
+    const depth = exposed ? .14 : straight ? .045 + .092*(sea ? sample(x,z) : .8*roll+.2*sample(x,z)) : 0;
     const toe: Point = [x - dz * depth, SEA_Y - .033, z + dx * depth];
-    const ledge: Point = [x - dz * depth * .56, .021 + .039 * sample(z - 4, x), z + dx * depth * .56];
+    const shoulder = depth * (sea ? .56 : .78);
+    const ledge: Point = [x - dz * shoulder, .021 + .039 * sample(z - 4, x), z + dx * shoulder];
     const top: Point = [x,GROUND_SLAB_Y,z], base: Point = [x,bottom,z];
     if (exposed && sign < 0) {
       let low = toe, high = ledge;
       for (let k = 1; k <= 4; k++) {
         const angle = k*Math.PI/8;
         const radial = (radius: number, y: number) => at(-radius*Math.sin(angle),radius*Math.cos(angle),y);
-        const foot = radial(depth,toe[1]), rim = radial(depth*.56,ledge[1]);
+        const foot = radial(depth,toe[1]), rim = radial(shoulder,ledge[1]);
         const n = mesh.positions.length/3;
         mesh.positions.push(...top,...high,...rim,...base,...foot,...low);
         mesh.colors.push(...color,...color,...color,...color,...color,...color);
