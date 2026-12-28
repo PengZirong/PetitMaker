@@ -1,0 +1,6 @@
+{
+  "A": { "azimuth": -37.5, "fov": 29, "pitch": 42, "distance": 25 },
+  "B": { "azimuth": 36, "fov": 37, "pitch": 31, "distance": 19 },
+  "C": { "azimuth": 0, "fov": 33, "pitch": 41, "distance": 22 },
+  "D": { "azimuth": 135, "fov": 31, "pitch": 41, "distance": 25 }
+}

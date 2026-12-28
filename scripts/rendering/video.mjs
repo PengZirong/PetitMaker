@@ -19,21 +19,34 @@ export async function video(page,base,angle,metadata){
    s.raf=0
    s.scheduleFrame=()=>{}
   })
+  // Calibrated shots pivot on the terrain. applyCameraAngle would reintroduce
+  // the whole-map target height and jump on the very first frame.
+  const orbit=metadata.view==='player'?await page.evaluate(()=>{
+    const {camera,controls}=liveScene().cam
+    return {eye:camera.position.clone().sub(controls.target).toArray(),pivot:controls.target.toArray()}
+  }):null
   for(let i=0;i<fps*seconds;i++){
    const t=i/fps
    const progress=(1-Math.cos(i*Math.PI/(fps*seconds-1)))/2
    const fly=process.env.TOUR && metadata.map==='F'
    const shot=fly?{...angle,dist:1.08-.86*progress,tx:angle.tx*progress,tz:angle.tz*progress,el:62-32*progress}:angle
    const az=angle.az+sweep*(process.env.TOUR?progress-.5:Math.sin(2*Math.PI*t/seconds))
-   const frame=await page.evaluate(({angle,t,az})=>{
+   const frame=await page.evaluate(({angle,t,az,orbit})=>{
     const s=liveScene()
-    s.applyCameraAngle({...angle,az})
+    if(orbit){
+      const {camera,controls}=s.cam
+      const [x,y,z]=orbit.eye
+      const a=(az-angle.az)*Math.PI/180
+      controls.target.fromArray(orbit.pivot)
+      camera.position.set(x*Math.cos(a)+z*Math.sin(a),y,z*Math.cos(a)-x*Math.sin(a)).add(controls.target)
+      controls.update()
+    }else s.applyCameraAngle({...angle,az})
     s.cam.keepAboveGround()
     s.streamTime.value=t
     s.renderFrame()
     return {t,pose:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,
       image:s.renderer.domElement.toDataURL('image/png')}
-   },{angle:shot,t,az})
+   },{angle:shot,t,az,orbit})
    const {image,...pose}=frame
    frames.push(pose)
    if(!encoder.stdin.write(Buffer.from(image.split(',')[1],'base64')))await once(encoder.stdin,'drain')

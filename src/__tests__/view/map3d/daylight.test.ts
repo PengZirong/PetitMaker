@@ -3,7 +3,7 @@ import { aimSky } from '../../../view/map3d/atmosphere/weather';
 
 import { it, expect } from 'vitest';
 import { hazeRange } from '../../../view/map3d/render-profiles/daylight';
-import { courtyardLens, riverLens } from '../../../state/display/preview-camera';
+import { courtyardLens, riverLens, sceneLenses } from '../../../state/display/preview-camera';
 import { closestOrbitDistance } from '../../../view/map3d/camera/camera-pose';
 
 it('keeps the centre of interest inside the light end of the haze at every scale', () => {
@@ -45,4 +45,13 @@ it('tracks yaw and wind on the sky strip without sliding during a pan', () => {
   const y = sample(0).y;
   expect(y).toBeGreaterThanOrEqual(0);
   expect(y + sky.repeat.y).toBeLessThanOrEqual(1);
+});
+
+it('fits all field shots on both axes without relying on an orbit clamp', () => {
+  for (const lens of Object.values(sceneLenses)) {
+    expect(Number.isFinite(lens.azimuth)).toBe(true);
+    for (const aspect of [9/16, 1, 16/9]) {
+      expect(lens.distance).toBeGreaterThan(closestOrbitDistance(lens.fov, aspect));
+    }
+  }
 });

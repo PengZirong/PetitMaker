@@ -247,9 +247,10 @@ export class SceneCamera {
 
   private beforeCalibration?: { fov: number; position: THREE.Vector3; target: THREE.Vector3 };
 
-  /** Calibration is independent of shading. Preserve azimuth and aim at the terrain under the pivot.
+  /** Calibration is independent of shading. By default preserve azimuth and aim at the terrain under the pivot.
    * Keep Fit and dolly limits consistent with the changed vertical field of view. */
   calibrate(lens: PreviewCamera | null): boolean {
+    if (lens?.azimuth !== undefined && !Number.isFinite(lens.azimuth)) return false;
     if (!lens && !this.beforeCalibration) return false;
     this.landIntro();
     const { camera, controls } = this;
@@ -258,6 +259,7 @@ export class SceneCamera {
     if (lens) {
       const offset = new THREE.Spherical().setFromVector3(position.sub(target));
       offset.phi = Math.PI / 2 - lens.pitch * Math.PI / 180;
+      if (lens.azimuth !== undefined) offset.theta = lens.azimuth * Math.PI / 180;
       offset.radius = lens.distance;
       target.y = this.host.groundAt(target.x, target.z);
       position.setFromSpherical(offset).add(target);

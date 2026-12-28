@@ -1,6 +1,8 @@
+import lenses from './scene-lenses.json';
+
 /** Pinhole calibration for a level square of known side in cells. The lens points at
  * its centre, near and far edges horizontal. Pixel measurements use the uncropped frame. */
-export interface PreviewCamera { fov: number; pitch: number; distance: number }
+export interface PreviewCamera { fov: number; pitch: number; distance: number; azimuth?: number }
 
 export function fitSquare(side: number, near: number, far: number, rise: number, height: number): PreviewCamera | null {
   if (![side, near, far, rise, height].every(v => Number.isFinite(v) && v > 0) || near <= far || rise > height) return null;
@@ -23,3 +25,9 @@ export const courtyardLens: PreviewCamera = { fov: 40.34, pitch: 27.31, distance
 // P1 canal vanishing-line estimate. The distance is a framing choice, not
 // inferred world scale. Keep the editor heading as for the courtyard lens.
 export const riverLens: PreviewCamera = { fov: 29, pitch: 42, distance: 25 };
+
+// Same ground-centred compositions as the four comparison tracks. Headings
+// are relative to map north. The distance is an editorial framing choice.
+export const sceneLenses = {
+  river: lenses.A, courtyard: lenses.B, forest: lenses.C, coast: lenses.D,
+} as const;

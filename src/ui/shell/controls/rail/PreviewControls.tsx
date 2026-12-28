@@ -2,7 +2,7 @@ import { PreviewLab } from './PreviewLab';
 import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
-import { riverLens, courtyardLens, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
+import { sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
 import { calibrate3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
@@ -16,6 +16,10 @@ const button: CSSProperties = {
   background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', minHeight: 32,
 };
 const selected = { ...button, background: '#ffda80' };
+const views = [
+  ['river', '河谷', 'River'], ['courtyard', '庭院', 'Courtyard'],
+  ['forest', '密林', 'Forest'], ['coast', '海岸', 'Coast'],
+] as const;
 const fields = [
   ['side', '正方形边长（格）', 'Square side (cells)', 4],
   ['near', '近边宽度（px）', 'Near width (px)', 556],
@@ -37,6 +41,7 @@ export function PreviewControls({ free }: { free: boolean }) {
     setHigh(true);
   };
   const [open, setOpen] = useState(false);
+  const [heading, setHeading] = useState(true);
   const [status, setStatus] = useState('');
   const title = zh ? '相机标定' : 'Calibrate camera';
   const apply = (lens: PreviewCamera | null) => {
@@ -74,6 +79,20 @@ export function PreviewControls({ free }: { free: boolean }) {
           <strong>{title}</strong>
           <button type="button" style={button} aria-label={zh ? '关闭' : 'Close'} onClick={() => setOpen(false)}>×</button>
         </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginBlock: 6 }}>
+          {views.map(([key, cn, en]) => <button key={key} type="button" style={{ ...button, background: '#f5eacb' }}
+            onClick={() => {
+              const { azimuth, ...pose } = sceneLenses[key];
+              apply(heading ? { ...pose, azimuth } : pose);
+            }}>{zh ? cn : en}</button>)}
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <input type="checkbox" checked={heading} onChange={e => setHeading(e.currentTarget.checked)} />
+          {zh ? '使用参考朝向' : 'Use reference heading'}
+        </label>
+        <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
+        <div role="status" style={{ fontSize: 12, marginBlock: 5 }}>{status}</div>
+        <details><summary style={{ cursor: 'pointer' }}>{zh ? '手动标定' : 'Manual calibration'}</summary>
         <p style={{ fontWeight: 500, margin: '2px 0 10px', lineHeight: 1.45 }}>{zh
           ? '在未裁剪的参考图中，选中心对准镜头、近远边水平的平地正方形。下方为示例值。'
           : 'Measure a centred, level square with horizontal edges in an uncropped frame. Example values below.'}</p>
@@ -82,13 +101,8 @@ export function PreviewControls({ free }: { free: boolean }) {
           <input type="number" min="0.01" step="any" required name={key} defaultValue={value}
             style={{ width: 68, font: 'inherit', color: INK, background: '#fff', border: '1px solid #e2d6b7', borderRadius: 8, padding: 5 }} />
         </label>)}
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 9 }}>
-          <button type="button" style={button} onClick={() => apply(courtyardLens)}>{zh ? '庭院参考' : 'Courtyard'}</button>
-          <button type="button" style={button} onClick={() => apply(riverLens)}>{zh ? '河谷参考' : 'River'}</button>
-          <button type="submit" style={selected}>{zh ? '应用标定' : 'Apply'}</button>
-          <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
-        </div>
-        <div role="status" style={{ fontSize: 12, marginTop: 6 }}>{status}</div>
+        <button type="submit" style={selected}>{zh ? '应用标定' : 'Apply'}</button>
+        </details>
       </form>}
     </div>
   );

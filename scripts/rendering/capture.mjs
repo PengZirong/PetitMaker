@@ -5,6 +5,7 @@ import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
+const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const dir = process.env.SCENES || '/tmp/scenes'
 const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
@@ -63,11 +64,16 @@ for(const map of maps){
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
  for(const view of views.split(',')){
- const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][['courtyard','river'].includes(view)?'medium':view]
+ const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][['courtyard','river','player'].includes(view)?'medium':view]
+ const lens=view==='player'?lenses[map]:null
+ if(lens)angle.az=lens.azimuth
  if(view==='river')angle.az=-37.5
  if(!angle) throw Error('Missing camera '+view)
  await page.evaluate(angle=>{const s=liveScene();if(s.cam.introActive)s.skipIntroAndRender();s.applyCameraAngle(angle);s.cam.keepAboveGround()},angle)
- if(['courtyard','river'].includes(view))await page.evaluate(async view=>{
+ if(lens)await page.evaluate(({fov,pitch,distance})=>{
+   if(!liveScene().calibrate({fov,pitch,distance}))throw Error('Player lens rejected')
+ },lens)
+ else if(['courtyard','river'].includes(view))await page.evaluate(async view=>{
    const {courtyardLens,riverLens}=await import('/src/state/display/preview-camera.ts')
    if(!liveScene().calibrate(view==='river'?riverLens:courtyardLens))throw Error('Calibration rejected')
  },view)
@@ -121,7 +127,7 @@ for(const map of maps){
  const pose=JSON.stringify([metrics.matrix,metrics.projection])
  if(matrix&&matrix!==pose)throw Error('Camera moved')
  matrix=pose
- if(process.env.VIDEO_SECONDS && (!process.env.MOVIE || process.env.MOVIE===map+'-'+view+'-'+mode)){
+ if(process.env.VIDEO_SECONDS && (!process.env.MOVIE_VIEW || (view===process.env.MOVIE_VIEW && mode==='hq')) && (!process.env.MOVIE || process.env.MOVIE===map+'-'+view+'-'+mode)){
    await page.evaluate(async()=>{
      const s=liveScene()
      const {setReducedMotion}=await import('/src/platform/channels/motion-state.ts')
@@ -143,7 +149,7 @@ for(const map of maps){
  })
  if(errors.length)throw Error(errors.join('\n'))
  }
- if(['courtyard','river'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))
+ if(['courtyard','river','player'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))
  }
 }
 }finally{await browser.close()}
