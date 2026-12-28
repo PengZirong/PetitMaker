@@ -3,6 +3,8 @@ import type { GridState } from '../../../core/model/types';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 import type { InstanceGroup } from '../layers/object-layer';
 import { crown, treeDetail } from './trees';
+import { leafPaint } from './leaves';
+import { varyTrees } from './variation';
 import { Meadow } from './meadow';
 
 export interface VegetationOptions {
@@ -16,15 +18,21 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v1';
+  const paint = leafPaint();
+  mat.addEventListener('dispose', () => paint.dispose());
+  mat.customProgramCacheKey = () => 'vegetation-v2';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
+    shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader;
+    shader.uniforms.uLeafPaint = { value: paint };
     shader.uniforms.uPlantTime = time;
     shader.uniforms.uWind = wind;
     shader.uniforms.uSnowDust = snow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
       attribute float aFlex;
+      attribute vec3 aLeafPaint;
+      varying vec3 vLeafPaint;
       uniform float uPlantTime;
       uniform float uWind;
       varying float vFoliage;
@@ -32,6 +40,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       #include <begin_vertex>
       vec2 plant = instanceMatrix[3].xz;
       float variant = fract(sin(dot(plant, vec2(78.233, 12.9898))) * 4375.545);
+      vLeafPaint = aLeafPaint + vec3(variant, .57 * variant, 0.0);
       float phase = dot(plant, vec2(.48,.32)) + uPlantTime * 1.72;
       float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0);
       transformed.xz += vec2(.80,.31) * aFlex * uWind * gust;
@@ -42,10 +51,14 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       #include <common>
       varying float vFoliage;
       uniform float uSnowDust;
+      varying vec3 vLeafPaint;
+      uniform sampler2D uLeafPaint;
     `).replace('#include <opaque_fragment>', /* glsl */ `
+      float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
       float powdered = smoothstep(.04,.74,inverseTransformDirection(normal,viewMatrix).y);
       outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
         vFoliage * uSnowDust * powdered);
+      outgoingLight *= mix(1.0, paintLight, vLeafPaint.z * (1.0 - .68 * uSnowDust * powdered));
       float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim + (gl_FrontFacing ? .0 : .12));
@@ -63,6 +76,7 @@ export class VegetationLayer {
   private mat: THREE.MeshLambertMaterial;
   private cache = new Map<string, THREE.BufferGeometry | null>();
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
+  private versions = new WeakMap<THREE.InstancedMesh, number>();
   private meadow?: Meadow;
   animated = false;
 
@@ -85,7 +99,12 @@ export class VegetationLayer {
           this.cache.set(lodKey, crown(id, group.geo.boundingBox!, detail));
         }
         const geometry = this.cache.get(lodKey);
-        if (!geometry || group.mesh.geometry === geometry) continue;
+        if (!geometry) continue;
+        if (group.mesh.instanceMatrix.version !== this.versions.get(group.mesh)) {
+          varyTrees(group);
+          this.versions.set(group.mesh, group.mesh.instanceMatrix.version);
+        }
+        if (group.mesh.geometry === geometry) continue;
         if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
         group.mesh.geometry = geometry;
         group.mesh.material = this.mat;
@@ -107,6 +126,8 @@ export class VegetationLayer {
 
   private restoreTrees(): void {
     for (const [group, material] of this.originals) {
+      varyTrees(group, true);
+      this.versions.delete(group.mesh);
       group.mesh.material = material;
       group.mesh.geometry = group.geo;
       group.boundsStale = true;

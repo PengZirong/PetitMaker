@@ -93,3 +93,46 @@ it('preserves pink Hexia flowers and orange Tafa flowers at every camera scale',
     }
   }
 });
+
+it('uses the same tree variants across slot orders and restores canonical and hidden matrices', async () => {
+  const { varyTrees } = await import('../../../view/map3d/vegetation/variation');
+  const { composeInstance } = await import('../../../view/map3d/layers/object-layer');
+  const geo = new THREE.BoxGeometry(2, 4, 2).translate(0, 2, 0);
+  const material = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, material, 3);
+  const instances = [0, 4, 8].map(x => ({x, y: 0, z: 2, rotationY: 0, scaleX: 1, scaleY: 1, scaleZ: 1,
+    color: [1, 1, 1] as const}));
+  const group = { geo, mesh, isModel: true, capacity: 3, instances, boundsStale: false };
+  instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(new THREE.Matrix4(), inst)));
+  mesh.setMatrixAt(2, new THREE.Matrix4().makeScale(0, 0, 0));
+  const original = mesh.instanceMatrix.array.slice();
+  varyTrees(group);
+  const varied = mesh.instanceMatrix.array.slice();
+  expect(varied[0]).not.toEqual(varied[16]);
+  expect(varied.slice(32)).toEqual(original.slice(32));
+  varyTrees(group);
+  expect(mesh.instanceMatrix.array).toEqual(varied);
+  varyTrees(group, true);
+  expect(mesh.instanceMatrix.array).toEqual(original);
+  instances.reverse();
+  mesh.setMatrixAt(2, composeInstance(new THREE.Matrix4(), instances[2]!));
+  varyTrees(group);
+  expect(mesh.instanceMatrix.array.slice(32)).toEqual(varied.slice(0,16));
+  mesh.dispose();
+  material.dispose();
+  geo.dispose();
+});
+
+it('paints fan-leaf fans with finite local coordinates and a mipmapped tile', async () => {
+  const { leafPaint } = await import('../../../view/map3d/vegetation/leaves');
+  const texture = leafPaint();
+  expect(texture.generateMipmaps).toBe(true);
+  expect(texture.image.data).toEqual(leafPaint().image.data);
+  const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 4, 1));
+  const g = crown('tree-ginkgo', box, 2)!;
+  expect(g.getAttribute('aLeafPaint').count).toBe(g.getAttribute('position').count);
+  expect(g.getAttribute('aLeafPaint').array.every(Number.isFinite)).toBe(true);
+  expect(g.index!.count / 3).toBeLessThan(2000);
+  g.dispose();
+  texture.dispose();
+});

@@ -11,9 +11,11 @@ export class PlantShape {
   private normals: number[] = [];
   private colors: number[] = [];
   private flex: number[] = [];
+  private paint: number[] = [];
   private indices: number[] = [];
 
-  vertex(point: THREE.Vector3, normal: THREE.Vector3, color: THREE.Color, bend: number): number {
+  vertex(point: THREE.Vector3, normal: THREE.Vector3, color: THREE.Color, bend: number, u = 0, v = 0, mask = 0): number {
+    this.paint.push(u, v, mask);
     this.positions.push(point.x, point.y, point.z);
     this.normals.push(normal.x, normal.y, normal.z);
     this.colors.push(color.r, color.g, color.b);
@@ -22,22 +24,26 @@ export class PlantShape {
 
   /** Ellipsoid with a fluted rim and upward-biased normals. A negative taper widens its skirt. */
   tuft(center: THREE.Vector3, size: THREE.Vector3, [base, tip]: [THREE.Color, THREE.Color],
-    [sides, bands]: [number, number], [bend, taper = 0]: [number, number?]): void {
+    [sides, bands]: [number, number], [bend, taper = 0, paint = 0]: [number, number?, number?]): void {
     const start = this.flex.length;
+    const stride = sides + (paint ? 1 : 0);
     for (let j = 0; j <= bands; j++) {
       const t = j / bands;
       const h = -Math.cos(t * Math.PI);
-      for (let i = 0; i < sides; i++) {
-        const a = i * 2 * Math.PI / sides + Math.sin(j * 2 + center.y) * 0.16;
+      for (let i = 0; i < stride; i++) {
+        const a = (i % sides) * 2 * Math.PI / sides + Math.sin(j * 2 + center.y) * 0.16;
         const ripple = Math.sin(5 * a + center.z * 8 + t * 3);
         const r = Math.sin(t * Math.PI) * (1 + taper * h + 0.105 * ripple);
         const p = radial(a, r, h + 0.095 * r * ripple).multiply(size).add(center);
         const norm = radial(a, Math.sin(t * Math.PI), h + 0.36).normalize();
         const c = base.clone().lerp(tip, t * t).multiplyScalar(1 + ripple * 0.085);
-        this.vertex(p, norm, c, bend * (0.7 + 0.3 * t));
-        const b = start + j * sides + i, next = start + j * sides + (i + 1) % sides;
-        if (j > 0 && j < bands) this.indices.push(b, next, b + sides);
-        if (j < bands - 1) this.indices.push(next, next + sides, b + sides);
+        this.vertex(p, norm, c, bend * (0.7 + 0.3 * t),
+          i / sides * 2 + center.x + 0.08 * Math.sin(t * 5 + center.z),
+          center.z + 1 - t, Math.sin(t * Math.PI) ** 0.35 * paint);
+        if (i === sides) continue;
+        const b = start + j * stride + i, next = start + j * stride + (i + 1) % stride;
+        if (j > 0 && j < bands) this.indices.push(b, next, b + stride);
+        if (j < bands - 1) this.indices.push(next, next + stride, b + stride);
       }
     }
   }
@@ -96,6 +102,7 @@ export class PlantShape {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    g.setAttribute('aLeafPaint', new THREE.Float32BufferAttribute(this.paint, 3));
     g.setAttribute('aFlex', new THREE.Float32BufferAttribute(this.flex, 1));
     return g;
   }
