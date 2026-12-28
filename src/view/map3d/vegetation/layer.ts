@@ -5,6 +5,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { crown, treeDetail } from './trees';
 import { leafPaint } from './leaves';
 import { varyTrees } from './variation';
+import { windBasis } from './wind';
 import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
 
 export interface VegetationOptions {
@@ -22,7 +23,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v7';
+  mat.customProgramCacheKey = () => 'vegetation-v8';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -47,6 +48,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       vLeafPaint = aLeafPaint + vec3(variant, .57 * variant, 0.0);
       vec2 drift = vec2(0.);
       if (uWind > 0.0 && aFlex > 0.) {
+        ${windBasis}
         float phase = dot(plant, vec2(.48,.32)) + uPlantTime * 1.72;
         float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0);
         drift = vec2(.80,.31) * aFlex * uWind * gust;
@@ -55,9 +57,10 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
         if (aLeafPaint.z > 0.0) {
           float flutter = sin(phase * 2.3 + variant * 6.28 + position.z * 5.0) * aLeafPaint.z;
           drift += vec2(-.065,.166) * aFlex * flutter;
-          vec2 slope = vec2(-.058,.16) * flutter;
+          vec2 slope = windToLocal * vec2(-.058,.16) * flutter;
           objectNormal += vec3(slope.x*objectNormal.y,-dot(slope,objectNormal.xz),slope.y*objectNormal.y);
         }
+        drift = windToLocal * drift;
       }
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>

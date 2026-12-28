@@ -7,6 +7,7 @@ import { addProximityFade, ensureFadeRadius, type ProximityFade } from '../draw/
 import { LAYER_HEIGHT } from '../geometry/coords';
 import { buildModel } from '../models/build-model';
 import { getSpec } from '../models/registry';
+import { windBasis } from '../vegetation/wind';
 
 type Mesh = NonNullable<ModelPart['mesh']>;
 
@@ -43,7 +44,7 @@ function basalLeaves(stem: ModelPart, shoot: number, seed: number): ModelPart[] 
     return {
       shape: 'mesh', mesh: blade(true, 0), proximityGroup: String(shoot),
       pos: [stem.pos[0], .016, stem.pos[2]],
-      size: [.115 + n * .057, (young ? .17 : .24) + .089 * n, .038],
+      size: [.095 + n * .051, (young ? .155 : .225) + .078 * n, .035],
       color: young ? '#92b549' : n < .5 ? '#396a36' : '#598635',
       rotY: (stem.rotY ?? 0) + (k - 1) * 68 + 49 * (n - .5),
       rotX: (young ? 33 : 62) + 23 * (n - .5),
@@ -82,7 +83,7 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
     if (part.shape === 'cylinder') shoot++;
     const p = { ...part, proximityGroup: String(shoot) };
     if (p.shape === 'cylinder') {
-      base.push({ ...p, size: [.034, p.size[1], .034] });
+      base.push({ ...p, size: [.026, p.size[1], .026] });
       blades.push(...basalLeaves(p, shoot, seed));
       if (shoot === 3) youngest = p;
       continue;
@@ -105,7 +106,7 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
     blades.push({ ...p,shape: 'mesh', mesh: blade(leaf,(rose ? .94 : .36)+noise*.43),
       rotY: (p.rotY ?? 0) + (leaf ? shoot * 52 : 0),
       rotX: (p.rotX ?? 0) + (leaf ? -17 + (noise-.5)*25 : (noise-.5)*9),
-      size: leaf ? [w*1.3,h*1.19,d*1.31] : [w*1.02,h*(.958+.074*noise),d] });
+      size: leaf ? [w*1.08,h*1.12,d*1.16] : [w*1.02,h*(.958+.074*noise),d] });
   }
   const geo = buildModel({ ...spec, parts: base.concat(blades) },getCatalogItem(id),'full',1,spec);
   // The builder tracks part groups through the non-indexed merge. Keep a
@@ -125,18 +126,24 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   // Signed, local blade weight. Stems and pollen stay opaque, positive
   // values mark thin petals and negative values mark the greener sepals.
   const tissue = new Int8Array(colors.count);
+  const veins = new Int8Array(colors.count * 2);
   let end = colors.count;
   for (let i=blades.length-1;i>=0;i--) {
     const mesh = blades[i]!.mesh!;
     const { vertices, triangles } = mesh;
     const pigment = 'petal' in mesh && mesh.petal ? 1 : -1;
+    const tint = pigment > 0 ? hashInts01(seed, i, 74) - .5 : 0;
     end -= triangles.length*3;
     let j = end;
     for (const face of triangles) for (const index of face) {
       const [x,y] = vertices[index]!;
-      const light = .44 + .66*y + .22*Math.abs(x);
+      const light = (.38 + .72*y + .25*Math.abs(x)) * (1 + .35*tint);
+      // Blade coordinates follow each petal's curl. The signed axis
+      // crosses the midrib, the other runs from throat to tip.
+      veins[j*2] = Math.round(240*x);
+      veins[j*2+1] = Math.round(127*y);
       tissue[j] = pigment * Math.round(127 * Math.min(1, .89*y + .55*Math.abs(x)));
-      colors.setXYZ(j, colors.getX(j)*light, colors.getY(j)*light, colors.getZ(j)*light);
+      colors.setXYZ(j, colors.getX(j)*light*(1 + .21*tint), colors.getY(j)*light, colors.getZ(j)*light*(1 - .25*tint));
       j++;
     }
   }
@@ -155,6 +162,7 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   // colouring so folds become smooth without merging distinct shoots or
   // pigments. Indexed vertices also share the wind work across triangles.
   geo.setAttribute('aTissue', new THREE.BufferAttribute(tissue, 1, true));
+  geo.setAttribute('aVein', new THREE.BufferAttribute(veins, 2, true));
   geo.deleteAttribute('normal');
   const indexed = mergeVertices(geo, 1e-6);
   geo.dispose();
@@ -167,12 +175,12 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat,fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'garden-flower-v3';
+  mat.customProgramCacheKey = () => 'garden-flower-v4';
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat,shader,renderer);
     // Three finishes Lambert's direct light loop with the scene's sun.
     // Reuse its filtered irradiance, so the glow follows the cast shadow.
-    shader.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\nuniform vec2 uAssetWind;\nvarying float vTissue;\n' + shader.fragmentShader
+    shader.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\nuniform vec2 uAssetWind;\nvarying float vTissue;\nvarying vec2 vVein;\n' + shader.fragmentShader
       .replace('#include <opaque_fragment>', `
         float petal = max(0.,vTissue);
         float sepal = max(0.,-vTissue);
@@ -181,9 +189,17 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
         #if NUM_DIR_LIGHTS > 0
           float back = smoothstep(-.15,.87,-dot(normal,directLight.direction));
           vec3 light = diffuseColor.rgb * directLight.color;
-          outgoingLight += light * (.022+.233*back) *
+          outgoingLight += light * (.022+.32*back) *
             (vec3(1.,.94,.83)*petal + vec3(.65,.75,.29)*sepal);
         #endif
+        // Thin forked veins fade out before the blade spans a few pixels.
+        float side = abs(vVein.x);
+        float radius = fwidth(vVein.x);
+        float strand = min(side, .027 + abs(side - .57*vVein.y));
+        float vein = 1. - smoothstep(.015, .075+radius, strand);
+        outgoingLight += petal * (1.-smoothstep(.12,.42,radius)) *
+          mix(vec3(1.),diffuseColor.rgb,.31) *
+          (vein*vec3(.095,.081,.088) + side*side*vec3(.071,.055,.043));
         #include <opaque_fragment>
       `);
     shader.uniforms.uAssetWind = breeze;
@@ -191,26 +207,37 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
     shader.vertexShader = `
       uniform vec2 uAssetWind;
       attribute float aTissue;
+      attribute vec2 aVein;
       varying float vTissue;
+      varying vec2 vVein;
     ` + poseFlower(shader.vertexShader)
-      .replace('#include <project_vertex>', `
+      .replace('#include <beginnormal_vertex>', `
+        #include <beginnormal_vertex>
+        objectNormal.y = (objectNormal.y-dot(objectNormal.xz,lean))/growth;
+        objectNormal.xz = turn*objectNormal.xz;
+        vColor.rgb *= vec3(.86+.28*maturity,.94+.12*plot,1.12-.24*maturity);
         vTissue = aTissue;
+        vVein = aVein;
+        vec2 sway = vec2(0.);
+        float gust = 0.;
+        float lift = clamp(position.y*growth,0.,1.);
         if (uAssetWind.y > 0.) {
+          ${windBasis}
           float phase = dot(instanceMatrix[3].xz,vec2(.48,.32))+uAssetWind.x*1.72;
-          float gust = sin(phase + .48*aShoot);
+          gust = sin(phase + .48*aShoot);
           float nod = sin(phase*1.87 + aShoot*6.28);
+          sway = windToLocal * (vec2(.054,.024)*gust + vec2(-.006,.014)*nod);
+          // Follow the slope of the quadratic bend with the petal normal.
+          objectNormal.y -= 2.*lift*dot(objectNormal.xz,sway);
+        }
+      `).replace('#include <project_vertex>', `
+        if (uAssetWind.y > 0.) {
           float shelter = clamp((.5-length(transformed.xz))/.076,0.,1.);
-          float lift = clamp(transformed.y,0.,1.);
-          transformed.xz += (vec2(.054,.024)*gust + vec2(-.006,.014)*nod) * shelter*lift*lift;
+          transformed.xz += sway*shelter*lift*lift;
           transformed.y *= 1. - .019*gust*gust*lift;
         }
         #include <project_vertex>
-      `).replace('#include <beginnormal_vertex>', `
-      #include <beginnormal_vertex>
-      objectNormal.y = (objectNormal.y-dot(objectNormal.xz,lean))/growth;
-      objectNormal.xz = turn*objectNormal.xz;
-      vColor.rgb *= vec3(.86+.28*maturity,.94+.12*plot,1.12-.24*maturity);
-    `);
+      `);
   };
   return mat;
 }

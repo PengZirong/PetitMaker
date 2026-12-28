@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
-import { PlantShape } from '../../../view/map3d/vegetation/shapes';
+import { PlantShape, shadeUnderBoughs } from '../../../view/map3d/vegetation/shapes';
 import { crown } from '../../../view/map3d/vegetation/trees';
 
 const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 4, 1));
@@ -227,4 +227,43 @@ it('keeps ripe mangoes taller than wide with amber shoulders and a green bent ti
   expect(color.getX(32)).toBeGreaterThan(color.getY(32));
   expect(geo.index!.count / 3).toBe(64);
   geo.dispose();
+});
+
+it('cools sheltered leaves and petals once, leaving wood and sunlit tips alone', () => {
+  const shape = new PlantShape();
+  const up = new THREE.Vector3(0, 1, 0), white = new THREE.Color(1, 1, 1);
+  for (const [x, y, mask] of [[0, 1, 1], [0, 1, -1], [0, 1, 0], [0, 3, 1], [2, 1, 1]] as const) {
+    shape.vertex(new THREE.Vector3(x, y, 0), up, white, .05, 0, 0, mask);
+  }
+  const canopy = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 1);
+  const a = shape.geometry(), b = shape.geometry();
+  shadeUnderBoughs(a, [canopy]);
+  shadeUnderBoughs(b, [canopy, canopy]);
+  const colors = a.getAttribute('color');
+  expect(colors.array).toEqual(b.getAttribute('color').array);
+  for (const i of [0, 1]) {
+    expect(colors.getZ(i)).toBeLessThan(1);
+    expect(colors.getZ(i)).toBeGreaterThan(colors.getY(i));
+    expect(colors.getY(i)).toBeGreaterThan(colors.getX(i));
+    expect(colors.getX(i)).toBeGreaterThan(.5);
+  }
+  for (const i of [2, 3, 4]) expect(new THREE.Color().fromBufferAttribute(colors, i)).toEqual(white);
+  a.dispose();
+  b.dispose();
+});
+
+it('mixes rounded and long blades at equal cost with the same attachment', () => {
+  const root = new THREE.Vector3(.5, 2.5, .1), axis = new THREE.Vector3(.4, -.3, .1);
+  const [a, b] = [false, true].map(round => {
+    const plant = new PlantShape();
+    plant.drape(root, axis, .2, -.12, [new THREE.Color('#357845'), new THREE.Color('#8fcc6c')], { bend: .07, round });
+    return plant.geometry();
+  }) as [THREE.BufferGeometry, THREE.BufferGeometry];
+  expect(a.index!.array).toEqual(b.index!.array);
+  expect(a.getAttribute('position').array).not.toEqual(b.getAttribute('position').array);
+  for (const g of [a, b]) {
+    const origin = new THREE.Vector3().fromBufferAttribute(g.getAttribute('position'), 0);
+    expect(origin.distanceTo(root)).toBeLessThan(.0001);
+    g.dispose();
+  }
 });

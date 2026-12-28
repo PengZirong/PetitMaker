@@ -23,6 +23,11 @@ const PETAL_EDGE = [[-.87, .41], [-1, .68], [-.73, .92], [0, 1],
 const BROAD_EDGE = [[-.87, .34], [-.96, .73], [-.47, .95],
   [.26, 1], [.89, .78], [.94, .36]] as const;
 
+// A cupped, asymmetric young blade. Sharing the topology of the long
+// blade lets a few short oval tips break the radial lines at no extra cost.
+const ROUND_EDGE = [[-.92, .37], [-.88, .71], [-.39, .9],
+  [.37, .92], [.96, .72], [.81, .34]] as const;
+
 // Two overlapping, offset tips share a root and the same five triangles.
 // Mix them with single leaves so a whole branch never repeats one lip.
 const PAIRED_EDGE = [[-.94, .56], [-.57, .96], [-.12, .78],
@@ -178,18 +183,18 @@ export class PlantShape {
    * The off-axis tip and different sky normals across the fold keep the lip
    * readable when the camera looks down on a fully lit crown. */
   drape(root: THREE.Vector3, axis: THREE.Vector3, width: number, roll: number,
-    [base, tip]: [THREE.Color, THREE.Color], { bend, short = false }: { bend: number; short?: boolean }): void {
+    [base, tip]: [THREE.Color, THREE.Color], { bend, short = false, round = false }: { bend: number; short?: boolean; round?: boolean }): void {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 0.92, axis.z).normalize();
     // Paint small, overlapping shadows across the broad blades with the
     // existing mipmapped tile. A shared projection avoids a stamp per leaf.
     const u = root.x * .58 + root.y * .13, v = root.z * .58 - root.y * .41;
     const k = this.vertex(root, n, base, bend * 0.78, u, v, short ? .85 : .67);
-    const edge = short ? SHORT_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
+    const edge = short ? SHORT_EDGE : round ? ROUND_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
     for (let j = 0; j < edge.length; j++) {
       const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
-      p.y += width * (1.22 * t * (1 - t) - 0.14 * Math.abs(x) + roll * x);
+      p.y += width * ((round ? 1.77 : 1.22) * t * (1 - t) - 0.14 * Math.abs(x) + roll * x);
       const normal = n.clone().addScaledVector(side, 0.31 * x - roll);
       normal.y += 0.54 - 0.86 * t * t;
       const light = base.clone().lerp(tip, .19 + .81 * t).multiplyScalar(1 - .16 * x * x);
@@ -217,13 +222,14 @@ export class PlantShape {
     const heart = new THREE.Color('#dc426f');
     const pink = new THREE.Color('#ffa5ad').lerp(new THREE.Color('#ffded0'), 0.41 + 0.39 * Math.sin(angle * 3));
     const opening = THREE.MathUtils.smoothstep(radius, 0.136, 0.36);
-    const cup = 0.58 - 0.42 * opening + 0.095 * Math.cos(angle * 2);
+    const cup = .83 - .67 * opening + .125 * Math.cos(angle * 2);
+    pink.multiplyScalar(.68 + .31 * opening + .12 * Math.cos(angle));
     const gold = new THREE.Color('#fff490');
     const k = this.vertex(center, facing, heart, bend, 0, 0, -1);
     for (let i = 0; i < 5; i++) {
       const a = angle + i * Math.PI * 0.4;
-      const length = radius * (0.94 + 0.09 * Math.cos(3 * angle + i * 4));
-      const width = radius * (0.31 + 0.083 * opening);
+      const length = radius * (.90 + .14 * Math.cos(3 * angle + i * 4));
+      const width = radius * (.22 + .17 * opening + .035 * Math.cos(a * 3));
       const curl = cup + 0.11 * Math.sin(a * 2);
       const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
       const side = new THREE.Vector3().crossVectors(facing, axis);
@@ -310,9 +316,38 @@ export class PlantShape {
   }
 }
 
+/** Approximate how much sky each leaf sees from the other boughs in
+ * the same tree. The upper branch blocks a wider, softer cone farther
+ * below its centre. Use the strongest overlap to preserve reflected
+ * light in the crown and leave the wood and fruit pigment untouched.
+ * Baked per shared LOD before fitting, independent of camera or wind. */
+export function shadeUnderBoughs(g: THREE.BufferGeometry, boughs: readonly THREE.Sphere[]): void {
+  const positions = g.getAttribute('position');
+  const paint = g.getAttribute('aLeafPaint');
+  const colors = g.getAttribute('color');
+  for (let i = 0; i < positions.count; i++) {
+    if (paint.getZ(i) === 0) continue;
+    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
+    let shade = 0;
+    for (const { center, radius } of boughs) {
+      const rise = center.y - y;
+      if (rise <= 0 || rise >= 2.6 * radius) continue;
+      const dx = center.x - x, dz = center.z - z, reach = radius + .35 * rise;
+      const overlap = 1 - (dx * dx + dz * dz) / (reach * reach);
+      if (overlap <= 0) continue;
+      const height = rise / radius;
+      const occlusion = Math.min(1, 3 * height) * (1 - height / 2.6);
+      shade = Math.max(shade, overlap * occlusion);
+    }
+    colors.setXYZ(i, colors.getX(i) * (1 - .54 * shade),
+      colors.getY(i) * (1 - .41 * shade), colors.getZ(i) * (1 - .19 * shade));
+  }
+}
+
 /** Match the authored height and canopy spread, keeping placement, fades and walking bounds. */
-export function fitTree(shape: PlantShape, box: THREE.Box3): THREE.BufferGeometry {
+export function fitTree(shape: PlantShape, box: THREE.Box3, boughs: readonly THREE.Sphere[]): THREE.BufferGeometry {
   const g = shape.geometry();
+  if (boughs.length) shadeUnderBoughs(g, boughs);
   g.computeBoundingBox();
   const b = g.boundingBox!;
   const radius = (lo: number, hi: number) => Math.max(Math.abs(lo), Math.abs(hi));

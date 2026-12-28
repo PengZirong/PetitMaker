@@ -33,6 +33,11 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
     for (const [mat, source] of [[mesh.material, THREE.ShaderLib.lambert],[mesh.customDepthMaterial!, THREE.ShaderLib.depth]] as const) {
       const shader = { ...source, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
       mat.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+      if (mat === mesh.material) {
+        expect(shader.vertexShader).toContain('vVein = aVein;');
+        expect(shader.vertexShader).toContain('mat2 windToLocal');
+        expect(shader.fragmentShader).toContain('fwidth(vVein.x)');
+      }
       expect(shader.vertexShader).toContain('mat2 turn');
       expect(shader.vertexShader).toContain('turn*transformed.xz');
       expect(shader.vertexShader).toContain('attribute float aShoot;');
@@ -56,6 +61,13 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
     expect(pos.count).toBeLessThan(g.index!.count * .4);
     expect(Math.max(...g.index!.array)).toBeLessThan(pos.count);
     expect(g.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    const veins = g.getAttribute('aVein');
+    expect(veins.count).toBe(pos.count);
+    expect(veins.normalized).toBe(true);
+    expect(veins.array).toEqual(second.getAttribute('aVein').array);
+    const width = Array.from({ length: pos.count }, (_, i) => veins.getX(i));
+    expect(Math.min(...width)).toBeLessThan(-.9);
+    expect(Math.max(...width)).toBeGreaterThan(.9);
     const tissue = g.getAttribute('aTissue');
     expect(tissue.count).toBe(pos.count);
     expect(tissue.normalized).toBe(true);

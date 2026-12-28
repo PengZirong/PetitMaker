@@ -35,7 +35,11 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     const array = mesh.instanceMatrix.array;
     if (!restore && !matches(array, i, canonical)) continue;
     const angle = hashInts01(194, x, z) * 2 * Math.PI;
-    const width = 0.88 + hashInts01(137, x, z) * 0.12;
+    // Keep mature orchard crowns closer to their full catalog spread
+    // while retaining the four directional habits and trunk heights.
+    const orchard = mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-plum';
+    const minWidth = orchard ? .95 : .88;
+    const width = minWidth + hashInts01(137, x, z) * (1 - minWidth);
     const height = 0.86 + hashInts01(36, x, z) * 0.14;
     composeInstance(individual, inst, angle + inst.rotationY, width, height);
     // Three stable aspect ratios change the outline from one flowering or
@@ -45,8 +49,7 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(spreading);
-    } else if (mesh.name === 'm:tree-mango' || mesh.name === 'm:tree-plum'
-      || mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-avocado') {
+    } else if (orchard || mesh.name === 'm:tree-mango' || mesh.name === 'm:tree-avocado') {
       individual.scale(fruitHabits[Math.floor(hashInts01(89, x, z) * fruitHabits.length)]!);
     }
     if (restore && !matches(array, i, individual)) continue;
