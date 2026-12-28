@@ -1,0 +1,43 @@
+import { expect, it } from 'vitest';
+import * as THREE from 'three';
+import { addLights, previewDaylight } from '../../../view/map3d/scene/environment';
+import { defaultProfile } from '../../../state/display/render-profile';
+import { ContactLayer } from '../../../view/map3d/lighting/contact';
+import type { InstanceGroup } from '../../../view/map3d/layers/object-layer';
+
+it('retains the shadow range, supports simultaneous scenes and restores the exact sun', () => {
+  const scene = new THREE.Scene(), other = new THREE.Scene();
+  const sun = addLights(scene), classic = addLights(other);
+  const original = sun.position.clone();
+  for (const environment of ['day', 'night', 'snow'] as const) {
+    const stop = previewDaylight(scene, sun, { ...defaultProfile, environment, sky: false });
+    expect(sun.position.x).toBeLessThan(0);
+    expect(sun.position.length()).toBeCloseTo(original.length(), 9);
+    expect(classic.position).toEqual(original);
+    stop();
+    expect(sun.position).toEqual(original);
+    expect(scene.children.length).toBe(other.children.length);
+  }
+});
+
+it('uses the visible footprint for contacts, independently of scale and without picking faces', () => {
+  const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
+  const geo = new THREE.BoxGeometry(4, 2, 3), mat = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, mat, 2);
+  mesh.setMatrixAt(1,new THREE.Matrix4().makeScale(0,0,0));
+  const group = { geo, mesh } as InstanceGroup;
+  const list = new Map(['m:tree-apple','m:bridge-plank','m:building-home'].map(k => [k,group]));
+  contacts.update(list, new THREE.Vector3(), true);
+  const footprints = scene.children[0] as THREE.InstancedMesh;
+  expect(footprints.count).toBe(3);
+  expect(Array.from(footprints.geometry.getAttribute('footprint').array.slice(0,3))).toEqual([0,1,2]);
+  const ray = new THREE.Raycaster(new THREE.Vector3(0,2,0),new THREE.Vector3(0,-1,0));
+  expect(ray.intersectObject(footprints)).toEqual([]);
+  contacts.update(list, new THREE.Vector3(), false);
+  expect(footprints.count).toBe(0);
+  contacts.dispose();
+  expect(scene.children).toHaveLength(0);
+  mesh.dispose();
+  geo.dispose();
+  mat.dispose();
+});

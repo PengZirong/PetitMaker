@@ -77,7 +77,7 @@ export class RoadSurfaces3D {
   setPreview(enabled: boolean): void {
     if (this.preview === enabled || this.host.paint) return;
     this.preview = enabled;
-    for (const [map, repeat] of this.gardenStone) map.repeat.setScalar(repeat * (enabled ? 1.75 : 1));
+    for (const [map, repeat] of this.gardenStone) map.repeat.setScalar(repeat * (enabled ? 2.19 : 1));
     for (const mat of [this.material, ...this.tileMats.values()]) {
       softenRoadEdge(mat, enabled);
       mat.needsUpdate = true;
@@ -167,7 +167,7 @@ export class RoadSurfaces3D {
       tex.repeat.setScalar(1 / roadPatternRepeat(part.pattern));
       if (part.material === 'path-garden-stone' && !part.pattern) {
         this.gardenStone.set(tex, tex.repeat.x);
-        if (this.preview) tex.repeat.multiplyScalar(1.75);
+        if (this.preview) tex.repeat.multiplyScalar(2.19);
       }
       tex.colorSpace = THREE.SRGBColorSpace;
       // A ground plane is seen at glancing angles almost everywhere; without this the tiling
