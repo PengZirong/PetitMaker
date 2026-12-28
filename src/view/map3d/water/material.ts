@@ -176,7 +176,11 @@ if (uWaterFlags.x > .5) {
   float lapping = 1.-smoothstep(.031,.25+aa,abs(nearBeach-.39-.28*grad.x-.12*grad.y));
   float filmEdge = swashLine(p,t);
   float trail = 1.-smoothstep(.032,.18+aa,abs(nearBeach-filmEdge));
-  surf += max(trail*.61,lapping*(.13+.32*lace)*wash);
+  float forkEdge = nearBeach-filmEdge-.09-swashFork(p,t)+.082*grad.y;
+  float forkTrail = 1.-smoothstep(.016,.107+aa,abs(forkEdge));
+  float fringe = max(trail*.61,forkTrail*(.33+.42*lace));
+  surf += max(fringe,lapping*(.18+.38*lace)*wash)
+    + bubbleNet*.63*(1.-smoothstep(.38,1.04,nearBeach));
   // A distinct offshore breaker, separated from the foam and the
   // refracted grid on the bottom by an unbroken strip of teal.
   float direction = dot(p,vec2(.51,-.38));
