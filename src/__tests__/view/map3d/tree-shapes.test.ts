@@ -34,3 +34,24 @@ it('keeps fruit and flower geometry reproducible across camera rebuilds and with
     }
   }
 });
+
+it('keeps a pickable fruit canopy at full and reduced detail, with moving leaf lips inside the catalog spread', () => {
+  for (const id of ['tree-apple', 'tree-plum', 'tree-mango', 'tree-avocado']) {
+    const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+    let previous = 0;
+    for (const detail of [0, 1, 2, 3] as const) {
+      const geo = crown(id, box, detail)!;
+      const mesh = new THREE.Mesh(geo, mat);
+      const ray = new THREE.Raycaster(new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, -1, 0));
+      expect(ray.intersectObject(mesh)[0]?.point.y).toBeGreaterThan(3);
+      expect(geo.index!.count).toBeGreaterThan(previous);
+      previous = geo.index!.count;
+      expect(geo.boundingBox!.min.x).toBeGreaterThan(-1.0001);
+      expect(geo.boundingBox!.max.z).toBeLessThan(1.0001);
+      expect(geo.boundingBox!.max.y).toBeCloseTo(4);
+      expect(geo.getAttribute('aFlex').array.some(n => n > 0.06)).toBe(true);
+      geo.dispose();
+    }
+    mat.dispose();
+  }
+});

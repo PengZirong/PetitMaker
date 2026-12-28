@@ -15,6 +15,11 @@ const FAN_EDGES = [
 const PETAL_EDGE = [[-.87, .41], [-1, .68], [-.73, .92], [0, 1],
   [.71, .91], [1, .7], [.88, .42]] as const;
 
+// A softly folded leaf. Coordinates run from the left shoulder around the
+// pendent tip to the right shoulder. Six triangles per blade, no alpha test.
+const BROAD_EDGE = [[-.73, .32], [-1, .63], [-.65, .86], [.06, 1],
+  [.67, .9], [1, .61], [.76, .27]] as const;
+
 const UP = new THREE.Vector3(0, 1, 0);
 export const radial = (angle: number, radius: number, height: number) =>
   new THREE.Vector3(Math.sin(angle) * radius, height, Math.cos(angle) * radius);
@@ -93,6 +98,25 @@ export class PlantShape {
     }
     this.indices.push(k, k + 7, k + 1, k + 1, k + 7, k + 2, k + 2, k + 7, k + 6,
       k + 2, k + 6, k + 3, k + 3, k + 6, k + 5, k + 3, k + 5, k + 4);
+  }
+
+  /** The leaf arches above its root, then hangs down over the layer below.
+   * The off-axis tip and different sky normals across the fold keep the lip
+   * readable when the camera looks down on a fully lit crown. */
+  drape(root: THREE.Vector3, axis: THREE.Vector3, width: number, roll: number,
+    [base, tip]: [THREE.Color, THREE.Color], bend: number): void {
+    const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
+    const n = new THREE.Vector3(axis.x, axis.length() * 0.92, axis.z).normalize();
+    const k = this.vertex(root, n, base, bend * 0.78);
+    for (let j = 0; j < BROAD_EDGE.length; j++) {
+      const [x, t] = BROAD_EDGE[j]!;
+      const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
+      p.y += width * (1.22 * t * (1 - t) - 0.14 * Math.abs(x) + roll * x);
+      const normal = n.clone().addScaledVector(side, 0.31 * x - roll);
+      normal.y += 0.47 * (1 - t);
+      this.vertex(p, normal.normalize(), base.clone().lerp(tip, t * 0.76 + 0.24), bend * (0.78 + 0.22 * t));
+      if (j > 0) this.indices.push(k, k + j, k + j + 1);
+    }
   }
 
   /** Tilt the blossom into the tangent plane of its host cluster. A negative paint
