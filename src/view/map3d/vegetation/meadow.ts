@@ -96,10 +96,85 @@ export function grassHeight(state: GridState, blocked: Uint8Array, x: number, z:
   return t && (t.type !== TerrainType.Mountain || t.patchOnly || t.corners) ? null : surfaceY(t?.elevation ?? 0);
 }
 
-/** A bounded window snapped to coarse tiles. Only moving to a new tile or editing the map
- * updates instance data. All batches share a material and keep their GPU storage. */
+/** Keep the stable placement list separate from the visible prefix of the GPU
+ * buffer. Only meadow meshes are compacted. They neither cast nor participate
+ * in picking, so no object slot or shadow depends on a compacted index. */
+class MeadowBatch {
+  readonly mesh: THREE.InstancedMesh;
+  private placements = new Float32Array(128 * 16);
+  private readonly visible: Uint16Array;
+  count = 0;
+
+  constructor(kind: Kind, mat: THREE.Material) {
+    const span = kind === 'sedge' ? radius : MEADOW_REACH + tile/2 + 1;
+    const capacity = (span * 2) ** 2;
+    this.visible = new Uint16Array(capacity);
+    const mesh = this.mesh = new THREE.InstancedMesh(groundShape(kind), mat, capacity);
+    mesh.name = 'meadow:' + kind;
+    mesh.count = 0;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.receiveShadow = true;
+    // The stock sphere excludes wind displacement and shader-driven shrink.
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {};
+  }
+
+  add(matrix: THREE.Matrix4): void {
+    if (this.count >= this.visible.length) return;
+    if (this.count * 16 === this.placements.length) {
+      const next = new Float32Array(Math.min(this.count * 2, this.visible.length) * 16);
+      next.set(this.placements);
+      this.placements = next;
+    }
+    matrix.toArray(this.placements, 16 * this.count++);
+  }
+
+  select(planes: THREE.Plane[] | undefined, rebuild: boolean): void {
+    const { placements, visible, mesh } = this;
+    const buffer = mesh.instanceMatrix;
+    let n = 0, dirty = rebuild;
+    for (let i = 0; i < this.count; i++) {
+      const offset = 16 * i;
+      if (planes) {
+        const x = placements[offset + 12]!, y = placements[offset + 13]!, z = placements[offset + 14]!;
+        // The whole blade, with scale, shear and maximum gust, fits inside
+        // 1.25 cells around the root. Sloping frusta need root Y as well.
+        // Only test the four side planes: fitNear runs later in the frame.
+        let outside = false;
+        for (let j = 0; j < 4; j++) {
+          const { normal, constant } = planes[j]!;
+          if (x*normal.x + y*normal.y + z*normal.z + constant < -1.25) {
+            outside = true;
+            break;
+          }
+        }
+        if (outside) continue;
+      }
+      if (rebuild || n >= mesh.count || visible[n] !== i) {
+        visible[n] = i;
+        for (let j = 0; j < 16; j++) buffer.array[n*16+j] = placements[offset+j]!;
+        dirty = true;
+      }
+      n++;
+    }
+    if (dirty && n) {
+      buffer.clearUpdateRanges();
+      buffer.addUpdateRange(0, n*16);
+      buffer.needsUpdate = true;
+    }
+    if (dirty || mesh.count !== n) mesh.boundingSphere = null;
+    mesh.count = n;
+  }
+}
+
+/** A bounded window snapped to coarse tiles. Moving or resizing the camera
+ * only changes the visible subset, without regenerating meadow placements. */
 export class Meadow {
-  private batches = new Map<Kind, THREE.InstancedMesh>();
+  private batches = new Map<Kind, MeadowBatch>();
+  private frustum = new THREE.Frustum();
+  private clip = new THREE.Matrix4();
+  private lastClip = new THREE.Matrix4();
+  private clipped = false;
   private state?: GridState;
   private blocked: Uint8Array = new Uint8Array(0);
   private objects = -1;
@@ -108,34 +183,42 @@ export class Meadow {
 
   constructor(private scene: THREE.Scene, private mat: THREE.Material) {}
 
-  private batch(kind: Kind): THREE.InstancedMesh {
-    let mesh = this.batches.get(kind);
-    if (!mesh) {
-      const span = kind === 'sedge' ? radius : MEADOW_REACH + tile/2 + 1;
-      mesh = new THREE.InstancedMesh(groundShape(kind), this.mat, (span * 2) ** 2);
-      mesh.name = 'meadow:' + kind;
-      mesh.count = 0;
-      mesh.receiveShadow = true;
-      mesh.raycast = () => {};
-      this.batches.set(kind, mesh);
-      this.scene.add(mesh);
+  private batch(kind: Kind): MeadowBatch {
+    let batch = this.batches.get(kind);
+    if (!batch) {
+      batch = new MeadowBatch(kind,this.mat);
+      this.batches.set(kind,batch);
+      this.scene.add(batch.mesh);
     }
-    return mesh;
+    return batch;
   }
 
-  update(state: GridState, focus: THREE.Vector3): void {
+  update(state: GridState, focus: THREE.Vector3, camera?: THREE.Camera): void {
+    const rebuild = this.place(state,focus);
+    if (camera) {
+      camera.updateWorldMatrix(true,false);
+      this.clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      if (!rebuild && this.clipped && this.clip.equals(this.lastClip)) return;
+      this.lastClip.copy(this.clip);
+      this.frustum.setFromProjectionMatrix(this.clip);
+    } else if (!rebuild && !this.clipped) return;
+    this.clipped = !!camera;
+    for (const batch of this.batches.values()) batch.select(camera ? this.frustum.planes : undefined,rebuild);
+  }
+
+  private place(state: GridState, focus: THREE.Vector3): boolean {
     const { width, height } = state.template;
     const cx = Math.round((focus.x + width / 2) / tile) * tile;
     const cz = Math.round((focus.z + height / 2) / tile) * tile;
     const key = cx + '/' + cz;
     const changed = state !== this.state || state.objectsVersion !== this.objects;
-    if (!changed && this.cells === state.cellsVersion && key === this.window) return;
+    if (!changed && this.cells === state.cellsVersion && key === this.window) return false;
     if (changed) this.blocked = objectOccupancyMask(state);
     this.state = state;
     this.objects = state.objectsVersion;
     this.cells = state.cellsVersion;
     this.window = key;
-    for (const mesh of this.batches.values()) mesh.count = 0;
+    for (const batch of this.batches.values()) batch.count = 0;
     const m = new THREE.Matrix4();
     for (let z = Math.max(1, cz - radius); z < Math.min(height, cz + radius); z++) {
       for (let x = Math.max(1, cx - radius); x < Math.min(width, cx + radius); x++) {
@@ -161,7 +244,7 @@ export class Meadow {
             m.elements[4] += lean;
             m.elements[6] += .53*lean;
             m.setPosition(x-width/2+.14*(hashInts01(seed+16,x,z)-.5),y,z-height/2+.14*(hashInts01(seed+17,x,z)-.5));
-            patch.setMatrixAt(patch.count++,m);
+            patch.add(m);
           }
         }
         if (span2 > (MEADOW_REACH + 1) ** 2) continue;
@@ -172,12 +255,11 @@ export class Meadow {
             const n = state.cells[z + dz]?.[x + dx];
             if (!n || (n.terrain && (n.terrain.type !== TerrainType.Mountain || n.terrain.elevation >= t.elevation))) continue;
             const rim = this.batch('rim');
-            if (rim.count >= rim.instanceMatrix.count) break;
             m.makeRotationY(i * Math.PI / 2);
             const variation = hashInts01(seed + i, x, z);
             m.scale(new THREE.Vector3(.64 + variation * .5, .56 + .79 * variation, 1));
             m.setPosition(x - width / 2, surfaceY(t.elevation), z - height / 2);
-            rim.setMatrixAt(rim.count++, m);
+            rim.add(m);
           }
         }
         if (spray) continue;
@@ -189,24 +271,21 @@ export class Meadow {
         const p = hashInts01(seed + 2, x, z);
         const flowers = hashInts01(seed + 8, x >> 1, z >> 1) > 0.74 ? 0.43 : 0.096;
         const kind = p < 0.032 ? 'shrub' : p < flowers ? 'flowers' : p > 0.962 ? 'litter' : 'grass';
-        const mesh = this.batch(kind);
+        const batch = this.batch(kind);
         const scale = 0.63 + 0.47 * hashInts01(seed + 3, x, z);
         m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);
         m.elements[15] = 1;
         const jitter = kind === 'shrub' ? 0.06 : 0.205;
         m.setPosition(x - width / 2 + jitter * (hashInts01(seed + 5, x, z) * 2 - 1), y,
           z - height / 2 + jitter * (hashInts01(seed + 6, x, z) * 2 - 1));
-        mesh.setMatrixAt(mesh.count++, m);
+        batch.add(m);
       }
     }
-    for (const mesh of this.batches.values()) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.boundingSphere = null;
-    }
+    return true;
   }
 
   dispose(): void {
-    for (const mesh of this.batches.values()) {
+    for (const { mesh } of this.batches.values()) {
       this.scene.remove(mesh);
       mesh.dispose();
       mesh.geometry.dispose();
