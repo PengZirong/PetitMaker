@@ -63,9 +63,13 @@ function softenLambert(): void {
     chunks.fog_fragment = chunks.fog_fragment.replace(fogLine, `${fogLine}
       #ifdef HQ_SUN
         float petitDistance = (vFogDepth - fogNear) / max(.001, fogFar-fogNear);
-        float nearVeil = smoothstep(.044,.257,petitDistance)
+        // Ground humidity pools below the crowns. The upper canopy
+        // keeps its silhouette until it reaches the distant mist.
+        vec3 hazeSite = cameraPosition - vViewPosition * mat3(viewMatrix);
+        float lowMist = 1.-smoothstep(.35,4.7,hazeSite.y);
+        float nearVeil = smoothstep(.062,.276,petitDistance)
                        * (1.-smoothstep(.33,.72,petitDistance));
-        fogFactor += .115 * nearVeil * (1.-fogFactor);
+        fogFactor += (.034+.096*lowMist) * nearVeil * (1.-fogFactor);
       #endif
     `);
   }
@@ -123,9 +127,9 @@ function softenLambert(): void {
       // onto protected vertical faces. Avoid tinting fully lit planes.
       float up = dot(geometryNormal, viewMatrix[1].xyz);
       float shelter = (1.-visibility) * (1.-abs(up));
-      directLight.color *= (1.072 - veil * vec3(.448,.373,.243))
-        * (mix(vec3(.038,.079,.143),vec3(1.),visibility)
-          + vec3(.124,.061,.023)*shelter);
+      directLight.color *= (1.084 - veil * vec3(.544,.458,.308))
+        * (mix(vec3(.026,.058,.128),vec3(1.),visibility)
+          + vec3(.161,.077,.028)*shelter);
     }
 #else
     { float sunRamp = ${rampTerm}; `

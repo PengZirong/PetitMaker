@@ -51,7 +51,13 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
   float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
   lawn += fine * (vec3(.067,.074,.018) * tips - vec3(.031,.057,.007) * shade);
-  lawn = mix(lawn, vec3(.246,.337,.076), damp * .31);
+  // Carry a broken shelf of pale, exposed roots over the lip of a
+  // river, fading to silt at the wet edge. Reuse the ground samples so
+  // the blade pattern stays registered through tile and LOD changes.
+  float wash = vBank.y + detail * (.49*(grain-.5)+.43*(landPatch-.5)+.17*(fleck-.5)*fine);
+  float rush = smoothstep(.49,.78,wash) * (1.-smoothstep(.84,1.11,wash));
+  lawn = mix(lawn, vec3(.263,.304,.079), damp * .48);
+  lawn += vec3(.148,.064,.014) * rush * detail;
   float depth = max(0., vBank.x - p.y);
   vec3 earth = lawn;
   float top = smoothstep(.36, .88, up);
@@ -91,7 +97,8 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
     earth += stone * detail * (vec3(.21,.15,.072) - .41 * max(0.,-chip.y));
     // Dappled fringe of wild straw at the waterline, varied along the bank.
     float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
-    lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.09+.40*(1.-top)));
+    lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.14+.51*(1.-top)));
+    lawn *= 1.-vec3(.30,.39,.28)*smoothstep(.73,1.08,wash)*(1.-top)*detail;
     // Tiny blades along the adjoining terrace climb the exposed rock face.
     float landing = vBank.y < 0. ? -vBank.y : (vBank.x >= 1. ? .08 : .0);
     float rootLine = p.y - landing + (.5-fringe)*.092 + (.5-grain)*.037;
