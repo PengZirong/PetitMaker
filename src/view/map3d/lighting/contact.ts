@@ -64,9 +64,14 @@ export class ContactLayer {
           float station = coord.x * (1.34*.5*16./.9);
           float notch = abs(fract(station)-.5);
           float ripple = smoothstep(.18,.5,notch) * (1.-smoothstep(.61,.71,edge.x));
-          deck *= 1. - ripple * (.058+.28*smoothstep(.17,.45,edge.y));
+          // Open up the penumbra between the projecting log ends. The two
+          // lashings at z=±.342 block some of that reflected light.
+          float cord = 1.-smoothstep(.015,.088,abs(edge.y-.342/1.43));
+          float ends = smoothstep(.16,.43,edge.y);
+          deck *= .92 + .08*cord - ripple * (.103+.44*ends)*(1.-.69*cord);
           vec2 tip = (edge - vec2(.723,.299)) * vec2(9.,7.);
-          deck = max(deck, .86 * (1.-smoothstep(.06,1.23,length(tip))));
+          float shoe = 1.-smoothstep(.12,1.36,length(tip));
+          deck += .91 * shoe * (1.-deck);
           deck = max(deck, .64 * (1.-smoothstep(.14,1.45,length(anchor))));
         }
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);

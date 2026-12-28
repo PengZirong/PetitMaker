@@ -166,6 +166,8 @@ if (uWaterFlags.x > .5) {
   // directional tint, with no dependency on a second scene render.
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
   float shadeBank = (1.-smoothstep(.19,.946,shore-.32*grad.x-.18*grad.y));
+  float recess = (1.-smoothstep(.28,.59,shore+.19*grad.y)) * (1.-sea);
+  pool *= 1. - vec3(.21,.24,.12) * recess * (.64+.69*swell);
   pool *= 1. - (vec3(.275,.486,.349) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
   // The lip darkens gradually beneath the last few centimetres of
   // running water. A warmer sliver of submerged bank precedes the curl.
@@ -210,8 +212,8 @@ if (uWaterFlags.x > .5) {
     float coast = max(0.,mix(nearBeach,arc,.53)+.22*grad.x+.09*grad.y);
     float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
     float shelf = 1.-smoothstep(2.8,10.4,shoal);
-    vec3 lagoon = mix(vec3(.237,.593,.391),vec3(.012,.395,.451),smoothstep(.0,3.75,shoal));
-    lagoon += vec3(.11,.19,.16)*grad.x;
+    vec3 lagoon = mix(vec3(.198,.632,.323),vec3(.007,.321,.468),smoothstep(.36,3.52,shoal));
+    lagoon += vec3(.128,.218,.164)*grad.x;
     pool = mix(pool,lagoon,sea*shelf*.86);
     // The shallows carry the warm colour of the sloping sand, broken by
     // caustic ripples. Keep a moving gap between the swash and the next crest.
