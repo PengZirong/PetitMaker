@@ -7,7 +7,11 @@ import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { flowerGeometry, gardenFlower } from '../../../view/map3d/assets/flowers';
 
 it('keeps garden flowers rooted, deterministic and inside the original plot across LOD changes', async () => {
-  const ids = ['flower-rose','flower-violet','flower-daisy-yellow'];
+  const ids = [
+    'flower-rose','flower-rose-blue','flower-rose-cyan',
+    'flower-violet','flower-violet-pink','flower-violet-cyan',
+    'flower-daisy','flower-daisy-yellow','flower-daisy-cyan',
+  ];
   await loadModels(ids);
   expect(gardenFlower('m:flower-rose-blue')).toBe(true);
   expect(gardenFlower('m:tree-apple')).toBe(false);
@@ -31,6 +35,9 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
       mat.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
       expect(shader.vertexShader).toContain('mat2 turn');
       expect(shader.vertexShader).toContain('turn*transformed.xz');
+      expect(shader.vertexShader).toContain('attribute float aShoot;');
+      expect(shader.vertexShader).toContain('transformed.xz += lean*transformed.y;');
+      expect(shader.vertexShader).toContain('.5/max(.5,length(transformed.xz))');
     }
     const g = mesh.geometry;
     expect(g).not.toBe(geo);
@@ -39,6 +46,22 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
     expect(pos.array.every(Number.isFinite)).toBe(true);
     expect(pos.array).toEqual(second.getAttribute('position').array);
     expect(g.hasAttribute('aObjFade')).toBe(true);
+    const shoots = g.getAttribute('aShoot');
+    expect(shoots.count).toBe(pos.count);
+    expect(shoots.array).toEqual(second.getAttribute('aShoot').array);
+    // Three independent stalks and a single rooted crown.
+    expect(new Set(shoots.array).size).toBe(4);
+    expect(shoots.normalized).toBe(true);
+    expect(pos.count / 3).toBeLessThan(800);
+    const phases = new Map<number, number>();
+    for (let i = 0; i < pos.count; i++) {
+      const phase = shoots.getX(i);
+      phases.set(phase, Math.max(phases.get(phase) ?? 0, pos.getY(i)));
+    }
+    const heights = [...phases.values()].sort((a, b) => a - b);
+    expect(heights[0]!).toBeLessThan(.1);
+    expect(heights[1]!).toBeLessThan(heights[3]! * .8);
+    expect(heights[2]!).toBeGreaterThan(heights[1]!);
     expect(new Set(g.getAttribute('color').array).size).toBeGreaterThan(45);
     g.computeBoundingBox();
     geo.computeBoundingBox();

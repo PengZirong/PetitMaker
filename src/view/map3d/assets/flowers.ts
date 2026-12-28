@@ -33,36 +33,93 @@ function blade(leaf: boolean, curl: number): Mesh {
   return { vertices, triangles };
 }
 
-/** Retain authored stems, inflorescence poses, colour variants and calibration.
- * Blades come last so their local root-to-tip gradient survives the merge. */
+/** Leaves rise in small fans rooted at the individual stalks, leaving open
+ * ground between them. New leaves are shorter, paler and more upright. */
+function basalLeaves(stem: ModelPart, shoot: number, seed: number): ModelPart[] {
+  return Array.from({ length: 3 }, (_, k): ModelPart => {
+    const n = hashInts01(39, seed, shoot, k);
+    const young = k === 2;
+    return {
+      shape: 'mesh', mesh: blade(true, 0), proximityGroup: String(shoot),
+      pos: [stem.pos[0], .016, stem.pos[2]],
+      size: [.115 + n * .057, (young ? .17 : .24) + .089 * n, .038],
+      color: young ? '#92b549' : n < .5 ? '#396a36' : '#598635',
+      rotY: (stem.rotY ?? 0) + (k - 1) * 68 + 49 * (n - .5),
+      rotX: (young ? 33 : 62) + 23 * (n - .5),
+    };
+  });
+}
+
+function closedBud(stem: ModelPart, color: string, blades: ModelPart[]): ModelPart {
+  const yaw = THREE.MathUtils.degToRad(stem.rotY ?? 0);
+  const pitch = THREE.MathUtils.degToRad(stem.rotX ?? 0);
+  const r = stem.size[1] * Math.sin(pitch);
+  const pos: ModelPart['pos'] = [stem.pos[0] + Math.sin(yaw) * r,
+    stem.pos[1] + stem.size[1] * Math.cos(pitch) - .018, stem.pos[2] + Math.cos(yaw) * r];
+  const proximityGroup = stem.proximityGroup;
+  for (let k = 0; k < 5; k++) {
+    const sepal = k % 2 === 1;
+    blades.push({ shape: 'mesh', mesh: blade(sepal, .91), pos, proximityGroup,
+      color: sepal ? '#729e3a' : color, rotX: sepal ? 46 : 32, rotY: k * 144,
+      size: sepal ? [.083, .096, .019] : [.127, .147, .039] });
+  }
+  return { shape: 'sphere', size: [.124, .153, .124], pos, color, detail: 0, proximityGroup };
+}
+
+/** Preserve the catalog stalks and two open flowers. The shortest stalk
+ * carries a bud in the same variety's pigment. */
 export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   if (!gardenFlower(key)) return null;
   const id = key.slice(2), spec = getSpec(id);
   if (!spec) return null;
   const base: ModelPart[] = [], blades: ModelPart[] = [];
   const rose = id.startsWith('flower-rose');
-  for (const [i, p] of spec.parts.entries()) {
-    if (p.shape !== 'petal' && p.shape !== 'leaf') {
-      if (p.shape === 'cylinder') base.push({ ...p, size: [.038,p.size[1],.038] });
-      else if (p.color === '#baca60') base.push({ ...p,color: '#ecac37' });
-      else base.push(p);
+  const seed = rose ? 1 : id.startsWith('flower-violet') ? 2 : 3;
+  let shoot = 0;
+  let youngest: ModelPart | undefined;
+  for (const [i, part] of spec.parts.entries()) {
+    if (part.shape === 'cylinder') shoot++;
+    const p = { ...part, proximityGroup: String(shoot) };
+    if (p.shape === 'cylinder') {
+      base.push({ ...p, size: [.034, p.size[1], .034] });
+      blades.push(...basalLeaves(p, shoot, seed));
+      if (shoot === 3) youngest = p;
       continue;
     }
     const leaf = p.shape === 'leaf' || p.color === '#55913b' || p.color === '#72a84b';
+    if (shoot === 3 && (!leaf || p.shape === 'sphere')) {
+      if (youngest && p.shape === 'petal') {
+        base.push(closedBud(youngest, p.color, blades));
+        youngest = undefined;
+      }
+      continue;
+    }
+    if (p.shape !== 'petal' && p.shape !== 'leaf') {
+      if (p.color === '#baca60') base.push({ ...p,color: '#ecac37' });
+      else base.push(p);
+      continue;
+    }
     const noise = hashInts01(i,71);
     const [w,h,d] = p.size;
     blades.push({ ...p,shape: 'mesh', mesh: blade(leaf,(rose ? .94 : .36)+noise*.43),
-      rotX: (p.rotX ?? 0) + (noise-.5)*9,
-      size: leaf ? [w*1.52,h*1.28,d*1.5] : [w*1.07,h*(.958+.074*noise),d] });
-  }
-  // Stagger a dark lower rosette and a shorter layer of upward facing leaves.
-  for (let i=0;i<14;i++) {
-    const n = hashInts01(39,i), upper = i>=8;
-    blades.push({ shape: 'mesh',mesh: blade(true,0),pos: [0,.027,0],
-      size: [.166+n*.067,(upper ? .29 : .36)+.082*n,.051],
-      color: upper ? '#80ae38' : '#53872e',rotY: i*137.51,rotX: (upper ? 47 : 72)+12*(n-.5) });
+      rotY: (p.rotY ?? 0) + (leaf ? shoot * 52 : 0),
+      rotX: (p.rotX ?? 0) + (leaf ? -17 + (noise-.5)*25 : (noise-.5)*9),
+      size: leaf ? [w*1.3,h*1.19,d*1.31] : [w*1.02,h*(.958+.074*noise),d] });
   }
   const geo = buildModel({ ...spec, parts: base.concat(blades) },getCatalogItem(id),'full',1,spec);
+  // The builder tracks part groups through the non-indexed merge. Keep a
+  // single phase per stalk, then restore the original whole-plant fade.
+  const groups = geo.getAttribute('aObjFade');
+  const phase = new Uint8Array(groups.count);
+  const stalks = new Map<number, number>();
+  for (let i = 0; i < groups.count; i++) {
+    // Distinct stem centres get well-separated phases even in similar hues.
+    const x = groups.getX(i);
+    if (!stalks.has(x)) stalks.set(x, (seed * 37 + stalks.size * 71) % 256);
+    phase[i] = stalks.get(x)!;
+  }
+  geo.deleteAttribute('aObjFade');
+  geo.setAttribute('aShoot', new THREE.BufferAttribute(phase, 1, true));
   const colors = geo.getAttribute('color');
   let end = colors.count;
   for (let i=blades.length-1;i>=0;i--) {
@@ -95,7 +152,7 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat,fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'garden-flower-v1';
+  mat.customProgramCacheKey = () => 'garden-flower-v2';
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat,shader,renderer);
     shader.fragmentShader = '#define HQ_SUN\n'+shader.fragmentShader;
@@ -109,8 +166,9 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
         #include <project_vertex>
       `).replace('#include <beginnormal_vertex>', `
       #include <beginnormal_vertex>
+      objectNormal.y = (objectNormal.y-dot(objectNormal.xz,lean))/growth;
       objectNormal.xz = turn*objectNormal.xz;
-      vColor.rgb *= vec3(.90+.20*plot,.97+.06*plot,1.06-.12*plot);
+      vColor.rgb *= vec3(.86+.28*maturity,.94+.12*plot,1.12-.24*maturity);
     `);
   };
   return mat;
@@ -120,14 +178,20 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
 // rendering the sun shadow without editing an instance or the placement.
 function poseFlower(vertex: string): string {
   return vertex.replace('void main() {', `
+    attribute float aShoot;
     void main() {
       float plot = fract(dot(instanceMatrix[3].xz,vec2(.41271,.75487)));
-      float spin = (plot-.5)*1.16;
+      float maturity = fract(plot*3.71+aShoot);
+      float growth = .8+.20*maturity;
+      vec2 lean = .19*(fract(vec2(2.83,5.47)*plot + vec2(1.31,2.37)*aShoot)-.5);
+      float spin = (plot-.5)*2.78;
       mat2 turn = mat2(cos(spin),sin(spin),-sin(spin),cos(spin));
   `).replace('#include <begin_vertex>', `
       #include <begin_vertex>
+      transformed.xz += lean*transformed.y;
       transformed.xz = turn*transformed.xz;
-      transformed.y *= .88+.12*fract(plot*7.21);
+      transformed.xz *= .5/max(.5,length(transformed.xz));
+      transformed.y *= growth;
   `);
 }
 
