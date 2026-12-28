@@ -1,4 +1,5 @@
 // Run against the Vite editor. Expose the matching live instance only inside this isolated browser.
+import { video } from './video.mjs'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -9,7 +10,7 @@ const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
 mkdirSync(out,{recursive:true})
 const browser = await chromium.launch({executablePath: process.env.CHROME || '/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 try {
-const page = await browser.newPage({viewport:{width:1920,height:1080}, reducedMotion:'reduce',locale:'en-US'})
+const page = await browser.newPage({viewport:{width:Number(process.env.WIDTH||1920),height:Number(process.env.HEIGHT||1080)}, reducedMotion:'reduce',locale:'en-US'})
 const errors=[]
 page.on('pageerror',e=>{ errors.push(e.message); console.error(e) })
 page.on('console',m=>{if(m.type()==='error'){console.error(m.text().slice(0,1800));if(/shader|WebGL/i.test(m.text())) errors.push(m.text())}})
@@ -21,7 +22,8 @@ page.setDefaultTimeout(150000)
 await page.goto(process.env.EDITOR_URL || 'http://localhost:5173',{waitUntil:'domcontentloaded'})
 console.log('navigated')
 await page.getByRole('button',{name:'Skip',exact:true}).dispatchEvent('click',{}, {timeout:120000})
-await page.getByRole('button',{name:'Start building',exact:true}).dispatchEvent('click',{}, {timeout:120000})
+await page.getByTestId('start-choice-go').dispatchEvent('click',{}, {timeout:120000})
+await page.waitForTimeout(900)
 console.log('booted')
 await page.evaluate(async()=>{
  window.store=(await import('/src/state/store.ts')).useEditorStore
@@ -30,7 +32,7 @@ await page.evaluate(async()=>{
  s.setShowChunkBounds(false)
  s.setShowLayerNumbers(false)
  s.setQuality3d('full')
- s.setViewMode('3d')
+
 })
 for(const map of maps){
  const start=Date.now()
@@ -42,9 +44,18 @@ for(const map of maps){
  if(unknownItems)throw Error('Unknown objects')
  store.getState().loadMap(state,createDefaultRegistry())
  },read(map))
+ await page.evaluate(()=>store.getState().setViewMode('3d'))
+ await page.waitForTimeout(1000)
+ console.log('map',map,await page.evaluate(()=>[store.getState().viewMode,store.getState().gridState?.objects.size,!!window.liveScene,document.body.innerText.slice(0,110)]))
  await page.waitForFunction(()=>window.liveScene?.()?.running)
  console.log('scene ready',map)
  await page.waitForTimeout(1500)
+ if(!process.env.UI)await page.evaluate(()=>{
+   const s=liveScene()
+   cancelAnimationFrame(s.raf)
+   s.raf=0
+   s.scheduleFrame=()=>{}
+ })
  const loadMs=Date.now()-start
  for(const view of views.split(',')){
  const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view==='courtyard'?'medium':view]
@@ -92,6 +103,7 @@ for(const map of maps){
  const pose=JSON.stringify([metrics.matrix,metrics.projection])
  if(matrix&&matrix!==pose)throw Error('Camera moved')
  matrix=pose
+ if(process.env.VIDEO_SECONDS)await video(page,base,angle,{sha,map,view,mode,width:metrics.width,height:metrics.height})
  if(process.env.UI)await page.screenshot({path:base+'-editor.png'})
  if(errors.length)throw Error(errors.join('\n'))
  }

@@ -1,0 +1,42 @@
+// Sample the same live editor at deterministic timestamps, including camera motion.
+// Frame stepping is deliberately decoupled from the host GPU's refresh rate.
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
+
+export async function video(page,base,angle,metadata){
+ const fps=Number(process.env.VIDEO_FPS||12)
+ const seconds=Number(process.env.VIDEO_SECONDS||10)
+ const sweep=Number(process.env.SWEEP||0)
+ const encoder=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-i','-','-an','-c:v','libx264','-threads','2','-preset','veryfast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',base+'.mp4'],{stdio:['pipe','ignore','inherit']})
+ const closed=once(encoder,'close')
+ const frames=[]
+ try{
+  await page.evaluate(()=>{
+   const s=liveScene()
+   s.stopWater()
+   cancelAnimationFrame(s.raf)
+   s.raf=0
+   s.scheduleFrame=()=>{}
+  })
+  for(let i=0;i<fps*seconds;i++){
+   const t=i/fps
+   const frame=await page.evaluate(({angle,t,az})=>{
+    const s=liveScene()
+    s.applyCameraAngle({...angle,az})
+    s.cam.keepAboveGround()
+    s.streamTime.value=t
+    s.renderFrame()
+    return {t,pose:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,
+      image:s.renderer.domElement.toDataURL('image/png')}
+   },{angle,t,az:angle.az+sweep*Math.sin(2*Math.PI*t/seconds)})
+   const {image,...pose}=frame
+   frames.push(pose)
+   if(!encoder.stdin.write(Buffer.from(image.split(',')[1],'base64')))await once(encoder.stdin,'drain')
+   if(i%fps===0)console.log(base,t,'s')
+  }
+ }finally{encoder.stdin.end()}
+ const [code]=await closed
+ if(code!==0)throw Error('Video encoder exited '+code)
+ writeFileSync(base+'-video.json',JSON.stringify({...metadata,fps,seconds,sweep,frames}))
+}
