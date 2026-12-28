@@ -90,6 +90,31 @@ describe('water preview', () => {
     geo.dispose();
   });
 
+  it('keeps the foam continuous across buckets and gives successive drops different impact clusters', () => {
+    const strip = (x: number, tier: number): FallSheet => ({
+      start: 0, end: 0, a: [x,3*tier], b: [x+1,3*tier],
+      out: [0,1], top: tier+1, landing: tier,
+    });
+    const profile = (tier: number) => {
+      const values: number[] = [];
+      for (let x = 0; x < 5; x++) {
+        const geo = splashGeometry([strip(x,tier)]);
+        const pulse = geo.getAttribute('aPulse'), drop = geo.getAttribute('aDrop');
+        if (x) expect(pulse.getX(0)).toBe(values.at(-1));
+        for (let i = 0; i < pulse.count; i += 4) {
+          if (drop.getW(i) === 0) values.push(pulse.getX(i+1));
+          if (drop.getW(i) === 3) expect(pulse.getX(i)).toBeGreaterThan(.39);
+        }
+        geo.dispose();
+      }
+      expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(.5);
+      return values.map(v => v > .4);
+    };
+    const tiers = [0,1,2].map(profile);
+    expect(tiers[0]).not.toEqual(tiers[1]);
+    expect(tiers[1]).not.toEqual(tiers[2]);
+  });
+
   it('idles when water is culled, turns off spray independently and releases per-bucket buffers', () => {
     const state = valley(), scene = new THREE.Scene();
     const layer = new TerrainLayer3D({

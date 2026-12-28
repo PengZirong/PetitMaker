@@ -18,6 +18,7 @@ import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, stillSide } from './terrain-water-faces';
 import { emitStrata, neighborsOf, pushBevelQuads, pushRevealBacking } from './terrain-mountain';
+import { fallPulse } from './fall-profile';
 import { fallRecess, fallSides, massTop } from './ground-top';
 
 const FALL_PROUD = 0.04;    // a cascade stands this far out from the wall under its lip, never in its plane
@@ -53,14 +54,15 @@ function cascade(
       const u = i / columns;
       const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
       const across = p[0] * out[1] - p[1] * out[0];
-      const seed = top * 4.18 + (p[0] * out[0] + p[1] * out[1]) * 1.82;
-      const jet = .54 + .28 * Math.sin(across * 3.24 + seed) + .18 * Math.cos(across * 6.1 - seed);
+      const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
+      const seed = top * 4.18 + lip * 1.82;
+      const jet = fallPulse(across, lip, top);
       const end = (drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0);
       return Array.from({ length: steps + 1 }, (_, j) => {
         const t = j / steps;
         const y = j === steps ? landing : top - (top - landing) * t * t;
-        const reach = Math.min(.46, .39 * Math.sqrt(top - landing));
-        const d = FALL_PROUD + reach * (.3 + .7 * jet) * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
+        const reach = Math.min(.49, .46 * Math.sqrt(top - landing));
+        const d = FALL_PROUD + reach * (.17 + .83 * jet) * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
         q[0] += (b2[0] - b1[0]) * tuck;

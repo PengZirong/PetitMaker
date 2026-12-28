@@ -21,11 +21,11 @@ export function waterControls(material: Material): { value: Vector4 } {
 export function bindWater(material: Material, shader: Parameters<Material['onBeforeCompile']>[0], falling: boolean): void {
   shader.uniforms.uWaterFlags = waterControls(material);
   if (!falling) shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + bedFunctions);
-  const flow = falling ? '' : 'varying vec2 vFlow;';
+  const flow = falling ? 'varying float vPulse;' : 'varying vec2 vFlow;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      (falling ? '' : 'attribute vec2 aFlow; ' + flow))
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? '' : ' vFlow = aFlow;'));
+      ((falling ? 'attribute float aPulse; ' : 'attribute vec2 aFlow; ') + flow))
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow;'));
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow);
 }
@@ -157,17 +157,21 @@ if (uWaterFlags.z > .5) {
   float shear = .27*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
   float thread = meadowNoise(vec2((along+shear)*16. + 1.4*curtain + offset*4.,stream*1.35));
-  float foot = 1.-smoothstep(.03,.082+.196*ribbon,vWaterField.x-.124*thread);
+  float surge = smoothstep(.17,.86,vPulse+.12*(ribbon-.5));
+  float foot = 1.-smoothstep(.008,.064+.23*surge,vWaterField.x-(.036+.11*surge)*thread);
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
-  foot *= .48+.52*smoothstep(.05,.8,pocket+thread*.18);
+  foot *= (.17+.83*surge)*(.72+.28*pocket);
   float crest = 1.-smoothstep(.0,.025+.16*ribbon,h-.041*curtain);
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
-  float jet = smoothstep(.39,.78,ribbon*.67+curtain*.33+.17*(sheetSeed-.5));
+  float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
   float white = smoothstep(.51,.84,thread) * fine * (.036+.136*jet);
   vec3 sheet = mix(vec3(.014,.131,.058),vec3(.037,.282,.143),jet);
-  float froth = min(1.,white+.99*foot+.075*crest+.07*jet*curtain);
+  // Let broad translucent folds run through the quieter sections of a fall.
+  float folds = smoothstep(.36,.77,curtain+.21*ribbon);
+  sheet *= .69+.38*folds+.19*surge;
+  float froth = min(1.,white+.99*foot+.085*crest+.1*jet*folds);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
-  diffuseColor.a = .73 + .21*jet + .055*max(foot,white);
+  diffuseColor.a = .69 + .19*jet + .07*folds + .05*max(foot,white);
 }
 `;

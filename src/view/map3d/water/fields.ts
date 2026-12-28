@@ -7,6 +7,7 @@ import { waterfallFacesAt } from '../../../core/domain/terrain/waterfall-geometr
 import { cellSurfacePieces, pieceYAt, type SurfacePiece } from '../geometry/terrain/surface-pieces';
 import { TERRAIN_GRID } from '../../../core/game/profile';
 import { cellCornerWorld, zoneSurface } from '../geometry/coords';
+import { fallPulse } from '../geometry/terrain/fall-profile';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
 
 /** Dry direction, fraction of open sea and relative depth. Sampling the same world vertex in
@@ -72,9 +73,14 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
 export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallSheet[]): void {
   const points = geometry.getAttribute('position');
   const field = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
+  const pulse = new THREE.BufferAttribute(new Float32Array(points.count), 1);
+  geometry.setAttribute('aPulse',pulse);
   for (const sheet of sheets) {
+    const [dx,dz] = sheet.out;
+    const lip = sheet.a[0]*dx + sheet.a[1]*dz;
     for (let i = sheet.start; i < sheet.end; i++) {
       const y = points.getY(i);
+      pulse.setX(i,fallPulse(points.getX(i)*dz-points.getZ(i)*dx,lip,sheet.top));
       field.setXYZW(i, y - sheet.landing, sheet.top - y, sheet.out[0], sheet.out[1]);
     }
   }
