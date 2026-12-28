@@ -1,3 +1,4 @@
+import { PreviewLab } from './PreviewLab';
 import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
@@ -28,6 +29,13 @@ export function PreviewControls({ free }: { free: boolean }) {
   const zh = useLocale() === 'zh';
   const high = useEditorStore(s => s.highQualityPreview);
   const setHigh = useEditorStore(s => s.setHighQualityPreview);
+  const [lab, setLab] = useState(false);
+  const p = useEditorStore(s => s.renderProfile);
+  const setProfile = useEditorStore(s => s.setRenderProfile);
+  const mode = (ultra: boolean) => {
+    if (ultra !== p.ultra) setProfile({ ...p, ultra });
+    setHigh(true);
+  };
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState('');
   const title = zh ? '相机标定' : 'Calibrate camera';
@@ -42,10 +50,14 @@ export function PreviewControls({ free }: { free: boolean }) {
     <div style={{ position: 'absolute', right: 'calc(100% + 8px)', top: (RAIL.button - 40) / 2, display: 'flex', gap: 5 }}>
       <div style={{ ...plate, display: 'flex' }} role="group" aria-label={zh ? '3D 预览画质' : '3D preview quality'}>
         <button type="button" style={!high ? selected : button} aria-pressed={!high} onClick={() => setHigh(false)}>{zh ? '原版' : 'Classic'}</button>
-        <button type="button" data-testid="preview-hq" style={high ? selected : button} aria-pressed={high} onClick={() => setHigh(true)}>{zh ? '高品质' : 'HQ'}</button>
+        <button type="button" data-testid="preview-hq" style={high && !p.ultra ? selected : button} aria-pressed={high && !p.ultra} onClick={() => mode(false)}>{zh ? '高品质' : 'HQ'}</button>
+        <button type="button" style={high && p.ultra ? selected : button} aria-pressed={high && p.ultra} onClick={() => mode(true)}>Ultra</button>
       </div>
+      <button type="button" aria-expanded={lab} style={{ ...button, ...plate, padding: '0 9px' }}
+        onClick={() => { setOpen(false); setLab(!lab); }}>{zh ? '调试' : 'Lab'}</button>
+      {lab && <PreviewLab zh={zh} />}
       {free && <button type="button" aria-label={title} title={title} aria-expanded={open}
-        style={{ ...button, ...plate, padding: '0 10px' }} onClick={() => setOpen(!open)}>{zh ? '标定' : 'Lens'}</button>}
+        style={{ ...button, ...plate, padding: '0 10px' }} onClick={() => { setLab(false); setOpen(!open); }}>{zh ? '标定' : 'Lens'}</button>}
       {open && free && <form aria-label={title} onKeyDown={e => {
         e.stopPropagation();
         if (e.key === 'Escape') setOpen(false);

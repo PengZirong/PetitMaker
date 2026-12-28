@@ -81,6 +81,7 @@ export function Editor3DCanvas({ fade, viewSwitch }: { fade: (visible: boolean) 
     builtQuality.current = quality;
     setMapRenderer3D(scene, map);
     const { sceneView, sceneLens, setSceneLens } = useEditorStore.getState();
+    scene.setProfile?.(useEditorStore.getState().renderProfile);
     scene.setHighQuality(useEditorStore.getState().highQualityPreview);
     scene.onSceneLens = setSceneLens;
     scene.setSceneLens(sceneLens);
@@ -235,6 +236,8 @@ export function Editor3DCanvas({ fade, viewSwitch }: { fade: (visible: boolean) 
 
   // The view the 3D map is shown in and the walking views' lens; a scene built later takes both at install.
   const sceneView = useEditorStore((s) => s.sceneView);
+  const renderProfile = useEditorStore(s => s.renderProfile);
+  useEffect(() => { sceneRef.current?.setProfile?.(renderProfile); }, [renderProfile]);
   const highQuality = useEditorStore((s) => s.highQualityPreview);
   useEffect(() => { sceneRef.current?.setHighQuality(highQuality); }, [highQuality]);
   const sceneLens = useEditorStore((s) => s.sceneLens);

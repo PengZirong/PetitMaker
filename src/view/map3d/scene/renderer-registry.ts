@@ -69,3 +69,8 @@ export function set3DCamera(angle: CameraAngle): void {
 export function calibrate3D(lens: PreviewCamera | null): boolean {
   return liveMatchingScene()?.calibrate(lens) ?? false;
 }
+
+/** Synchronous pair so pointer motion cannot advance between exposures. */
+export function compare3D(): string[] | null {
+  return liveMatchingScene()?.compareFrames() ?? null;
+}

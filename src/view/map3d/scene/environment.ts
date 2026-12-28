@@ -1,4 +1,6 @@
 /** The 3D view's sky, fog colour, lights and shadow frustum. */
+import type { RenderProfile } from '../../../state/display/render-profile';
+import { cloudSky, weather } from '../atmosphere/weather';
 import { daylight } from '../render-profiles/daylight';
 import * as THREE from 'three';
 import { USES_LIGHT_PICTURE } from '../../../platform/build/edition';
@@ -104,19 +106,23 @@ export function setupShadows(scene: THREE.Scene, sun: THREE.DirectionalLight, b:
 }
 
 /** Per-scene lighting so a simultaneous export keeps its own original sky and fill. */
-export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight): () => void {
+export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight, profile: RenderProfile): () => void {
   const background = scene.background, fog = scene.fog;
   const tint = sun.color.clone(), intensity = sun.intensity;
-  const sky = gradientTexture(daylight.sky, daylight.horizon);
+  const palette = weather[profile.environment];
+  const sky = profile.sky ? cloudSky(profile.environment) : null;
+  const hemi = scene.children.find((child): child is THREE.HemisphereLight => child instanceof THREE.HemisphereLight);
+  const ambient = hemi?.intensity ?? 0;
+  if (hemi) hemi.intensity *= palette.ambient;
   const { bias, normalBias } = sun.shadow;
   sun.shadow.bias = daylight.shadowBias;
   sun.shadow.normalBias = daylight.normalBias;
-  const bounce = new THREE.HemisphereLight(daylight.skyFill, daylight.bounce, daylight.fill);
-  scene.background = sky;
-  if (fog instanceof THREE.Fog) scene.fog = new THREE.Fog(daylight.haze, fog.near, fog.far);
+  const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);
+  scene.background = sky ?? background;
+  if (fog instanceof THREE.Fog) scene.fog = profile.fog ? new THREE.Fog(palette.haze, fog.near, fog.far) : null;
   scene.add(bounce);
-  sun.color.setHex(daylight.sun);
-  sun.intensity = daylight.energy;
+  sun.color.setHex(palette.sun);
+  sun.intensity = palette.energy;
   return () => {
     scene.remove(bounce);
     scene.background = background;
@@ -125,6 +131,7 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight)
     sun.shadow.normalBias = normalBias;
     sun.color.copy(tint);
     sun.intensity = intensity;
-    sky.dispose();
+    if (hemi) hemi.intensity = ambient;
+    sky?.dispose();
   };
 }

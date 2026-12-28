@@ -3,6 +3,8 @@
  * in-app multisampled target and a fullscreen copy pass presents the resolved frame. Light graphics
  * draw straight to the canvas.
  */
+import { Finish } from '../postprocessing/finish';
+import type { RenderProfile } from '../../../state/display/render-profile';
 import * as THREE from 'three';
 import { USES_LIGHT_PICTURE } from '../../../platform/build/edition';
 import { maxRenderScale } from '../../../platform/device/device-quality';
@@ -16,6 +18,8 @@ export class Presenter {
   // fullscreen copy pass presents the resolved frame (see the renderer options
   // comment for why the canvas must stay single-sample).
   private msaaTarget: THREE.WebGLRenderTarget | null = null;
+  private finish?: Finish;
+  setProfile(profile?: RenderProfile): void { this.finish?.configure(profile); }
   private copyScene: THREE.Scene | null = null;
   private readonly copyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly disposables: { dispose(): void }[] = [];
@@ -70,6 +74,7 @@ export class Presenter {
   /** Draws one frame: the scene into the MSAA target, then the resolved copy to the canvas. */
   present(scene: THREE.Scene, camera: THREE.Camera): void {
     if (this.msaaTarget && this.copyScene) {
+      this.finish?.frame(camera);
       this.renderer.setRenderTarget(this.msaaTarget);
       this.renderer.render(scene, camera);
       this.frameCalls = this.renderer.info.render.calls;
@@ -136,6 +141,7 @@ export class Presenter {
   enterLite(): void {
     this.renderer.shadowMap.enabled = false;
     this.msaaTarget?.dispose();
+    this.finish = undefined;
     this.msaaTarget = null;
     this.copyScene = null;
   }
@@ -164,6 +170,7 @@ export class Presenter {
     });
     const quadGeo = new THREE.PlaneGeometry(2, 2);
     const copyMat = new THREE.MeshBasicMaterial({ map: this.msaaTarget.texture, depthTest: false, depthWrite: false, toneMapped: false });
+    this.finish = new Finish(this.msaaTarget, copyMat);
     this.copyScene = new THREE.Scene();
     this.copyScene.add(new THREE.Mesh(quadGeo, copyMat));
     this.disposables.push(quadGeo, copyMat, this.msaaTarget);

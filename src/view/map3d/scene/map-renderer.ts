@@ -58,6 +58,9 @@ import { RoadSurfaces3D } from '../layers/road-surfaces';
 import { TerrainLayer3D } from '../layers/terrain-layer';
 import { WaterfallArrows } from '../layers/waterfall-arrows';
 import { previewMaterial } from '../draw/preview-material';
+import { defaultProfile, type RenderProfile } from '../../../state/display/render-profile';
+import { particles } from '../atmosphere/weather';
+import { sceneStyle } from '../draw/preview-material';
 import { hazeRange } from '../render-profiles/daylight';
 import { HORIZON, previewDaylight, addLights, setupShadows, skyBackground } from './environment';
 import { Presenter } from './presenter';
@@ -182,6 +185,45 @@ export class MapRenderer3D implements ViewSettingsTarget {
 
   private readonly streamTime = { value: 0 };
   private daylightActive = false;
+  private profile = defaultProfile;
+  private clearSky?: () => void;
+
+  private applySky(): void {
+    this.clearSky?.();
+    const p = this.profile;
+    const restore = previewDaylight(this.scene, this.sun, p);
+    const clear = p.particles && !this.lite ? particles(this.scene, this.streamTime, p, this.controls.target) : undefined;
+    this.daylightActive = true;
+    this.clearSky = () => { this.daylightActive = false; clear?.(); restore(); };
+  }
+
+  setProfile(p: RenderProfile): void {
+    const previous = this.profile;
+    this.profile = p;
+    this.terrain.setTerrainOptions(p);
+    this.terrain.setWaterOptions({ water: p.water, dynamic: p.waves, waterfall: p.falls, reflections: p.reflection });
+    this.vegetationOptions = { trees: p.trees, grass: p.grass, wind: p.wind };
+    sceneStyle(this.streamTime).value.set(Number(p.grade), Number(p.environment === 'snow'));
+    if (this.original.length) {
+      if (previous.environment !== p.environment || previous.particles !== p.particles ||
+        previous.fog !== p.fog || previous.sky !== p.sky || previous.ultra !== p.ultra) this.applySky();
+      this.presenter.setProfile(p);
+      if (previous.trees !== p.trees || previous.bevel !== p.bevel) this.recastShadows();
+      this.requestRender();
+    }
+  }
+
+  compareFrames(): string[] {
+    const high = !!this.original.length;
+    try {
+      this.setHighQuality(false);
+      const classic = this.captureImage();
+      this.setHighQuality(true);
+      return [classic, this.captureImage()];
+    } finally {
+      this.setHighQuality(high);
+    }
+  }
   private readonly original: (() => void)[] = [];
   private waterTimer: number | undefined;
   private stopMotionWatch: () => void = () => {};
@@ -193,7 +235,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** One idle frame at a time. Pointer motion continues at the normal display cadence. */
   private animateWater(): void {
     this.stopWater();
-    if (!this.original.length || (!this.terrain.waterAnimated && !this.vegetation?.animated) || document.hidden || isMotionReduced()) return;
+    if (!this.original.length || (!this.terrain.waterAnimated && !this.vegetation?.animated && !(this.profile.particles && !this.lite && this.controls.getDistance() < 58)) || document.hidden || isMotionReduced()) return;
     this.waterTimer = window.setTimeout(() => {
       this.waterTimer = undefined;
       this.frames.keepOpen(1);
@@ -210,9 +252,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
         this.requestRender();
       });
       this.vegetation = new VegetationLayer(this.scene, this.fade, this.streamTime);
-      const restoreDaylight = previewDaylight(this.scene, this.sun);
-      this.daylightActive = true;
-      this.original.push(() => { this.daylightActive = false; restoreDaylight(); },
+      this.applySky();
+      this.original.push(() => { this.clearSky?.(); this.clearSky = undefined; },
         previewMaterial(this.sharedMat, 'object', this.streamTime),
         previewMaterial(this.modelMat, 'object', this.streamTime));
       this.stopMotionWatch = onReducedMotionChange(this.requestRender);
@@ -224,6 +265,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       this.stopMotionWatch();
       for (const restore of this.original.splice(0)) restore();
     }
+    this.presenter.setProfile(enabled ? this.profile : undefined);
     this.roads.setPreview(enabled);
     this.terrain.setPreview(enabled, this.streamTime);
     this.recastShadows();
@@ -453,7 +495,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       const options = this.vegetationOptions;
       const distance = this.controls.getDistance();
       this.vegetation.update(this.meshState(), this.instances.groups, this.controls.target,
-        this.lite ? Math.max(35, distance) : distance, {
+        this.lite ? Math.max(35, distance) : distance * (this.profile.ultra ? .62 : 1), {
           trees: options.trees,
           grass: options.grass && !this.hiddenLayers.size,
           wind: options.wind && !this.lite && !isMotionReduced(),
@@ -466,7 +508,9 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.overlayLayer?.renderPasses(this.renderer, this.presenter.frameSize());
     if (this.daylightActive && this.scene.fog instanceof THREE.Fog) {
       const fog = this.scene.fog;
-      [fog.near, fog.far] = hazeRange(this.camera.position.distanceTo(this.controls.target));
+      const [start, end] = hazeRange(this.camera.position.distanceTo(this.controls.target));
+      fog.near = start * this.profile.haze;
+      fog.far = end * this.profile.haze;
     }
     this.presenter.present(this.scene, this.camera);
     loupeFramePainted(this.loupeSource);

@@ -69,8 +69,13 @@ for(const map of maps){
  let matrix
  for(const mode of (process.env.MODES||'classic,hq').split(',')){
  const before=Date.now()
- await page.evaluate(mode=>store.getState().setHighQualityPreview(mode!=='classic'),mode)
- await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic'),mode)
+ await page.evaluate(mode=>{
+   const s=store.getState()
+   const environment=['night','sunset','snow'].includes(mode)?mode:'day'
+   s.setRenderProfile({...s.renderProfile,environment,post:mode!=='raw',ultra:mode==='ultra'})
+   s.setHighQualityPreview(mode!=='classic')
+ },mode)
+ await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic') && liveScene().profile===store.getState().renderProfile,mode)
  if(mode==='unlit')await page.evaluate(()=>{
    // Last mode only. Restore just the stock directional, hemisphere and atmosphere.
    const s=liveScene()
@@ -91,7 +96,7 @@ for(const map of maps){
  for(let i=0;i<samples;i++){const t=performance.now();draw();times.push(performance.now()-t)}
  const png=r.domElement.toDataURL()
  const sorted=[...times].sort((a,b)=>a-b)
- return {png,times,firstDrawMs,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
+ return {png,times,profile:s.profile,firstDrawMs:samples>1?firstDrawMs:null,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
  calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles,memory:r.info.memory,
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
