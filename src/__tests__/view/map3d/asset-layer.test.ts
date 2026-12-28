@@ -116,17 +116,32 @@ it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes',
   expect(detailedModel('m:bridge-plank|corner')).toBeNull();
 });
 
-it('lays the porch in running bond with recessed joints and level tops', async () => {
+it('rounds the raised porch corners without cutting into the straight landing', async () => {
   await loadModels(['building-myhouse']);
-  const porch = cottageRoof(getSpec('building-myhouse')!.parts).filter(p => p.pos[2] < -.94 && p.pos[1] === 0 && p.size[2] === .485);
+  const parts = cottageRoof(getSpec('building-myhouse')!.parts);
+  const porch = parts.filter(p => p.pos[2] < -.94 && p.pos[1] === 0 && p.size[2] === .485);
   const rows = [-1.185,-1.68,-2.175].map(z => porch.filter(p => p.pos[2] === z));
   expect(rows.map(row => row.length)).toEqual([6,7,6]);
   for (const row of rows) {
-    expect(row.every(p => p.shape === 'mesh' && p.size[1] === .07)).toBe(true);
+    expect(row.every(p => p.shape === 'mesh' && p.size[1] === .145)).toBe(true);
     expect(row.reduce((w,p) => w + p.size[0] + .012, 0)).toBeCloseTo(4.42);
     expect(row[0]!.pos[0]-row[0]!.size[0]/2).toBeCloseTo(-2.204);
   }
   expect(rows[1]![0]!.size[0]).toBeLessThan(rows[0]![0]!.size[0] * .51);
+  const step = parts.find(p => p.pos[2] === -1.16 && p.size[0] === 1.46)!;
+  expect(step.size[1]).toBeCloseTo(.224);
+  const paving = parts.filter(p => p.pos[2] < -.94 && p.pos[1] === 0 && p.shape === 'mesh' && p.size[1] <= .145);
+  expect(paving).toHaveLength(20); // nineteen stones and the bed
+  expect(paving.reduce((n,p) => n+p.mesh!.triangles.length,0)).toBeLessThanOrEqual(378);
+  const vertices = paving.flatMap(p => p.mesh!.vertices.map(([x,,z]) => ({
+    x: p.pos[0]+x*p.size[0], z: p.pos[2]+z*p.size[2],
+  })));
+  for (const sign of [-1,1]) {
+    const outside = vertices.filter(v => v.x*sign > 1.878 && v.z < -2.0915);
+    expect(outside.length).toBeGreaterThan(0);
+    expect(outside.every(v => Math.hypot(v.x*sign-1.878,v.z+2.0915) <= .32601)).toBe(true);
+    expect(vertices.some(v => v.x*sign >= 1.87 && Math.abs(v.z+2.4175) < 1e-5)).toBe(true);
+  }
 });
 
 it('connects the sixteen deck logs to both landings without extending beyond the unit span', async () => {

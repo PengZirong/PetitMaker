@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PORCH_HEIGHT, DOOR_STEP_HEIGHT } from './joinery';
 import { SEA_Y, GROUND_SLAB_Y } from '../geometry/coords';
 import { hashInts01 } from '../../../core/base/hash';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
@@ -178,7 +179,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       if (logDeck) craftUV = vLocalPart.zx;
       if (fence) craftUV = vec2(vLocalPart.y, dot(vLocalPart.xz,vec2(.76,.65)));
       ${finish === 'villa' ? `
-      if (vLocalPart.z < -.78 && abs(vLocalPart.x) < .7 && vLocalPart.y > .16 && vLocalPart.y < 2.11) {
+      if (vLocalPart.z < -.78 && abs(vLocalPart.x) < .7 && vLocalPart.y > .25 && vLocalPart.y < 2.11) {
         craftUV = vec2(vLocalPart.y*.64, vLocalPart.x*1.51+.08*vLocalPart.z);
       }` : ''}
       vec3 detail = texture2D(uAtlas, craftUV + vec2(vPatina,0.)).rgb - .5;
@@ -309,17 +310,19 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
                     * (1.-smoothstep(2.782,2.962,local.y))*smoothstep(2.51,2.72,local.y);
       float stepShadow = (1.-smoothstep(.68,.87,abs(local.x)))
                          * (1.-smoothstep(.017,.152,abs(local.z+1.406)))
-                         * (1.-smoothstep(.076,.144,local.y));
+                         * (1.-smoothstep(${PORCH_HEIGHT},${DOOR_STEP_HEIGHT},local.y));
       float beneath = (1.-smoothstep(.10,.45,abs(local.y-1.99)))
                       * (1.-smoothstep(.2,.56,abs(local.z+1.056))) * (1.-vFacing.y);
       outgoingLight *= 1. - .59*stack - .53*stepShadow - .31*beneath;
-      // Both plinths meet the paving at y=.07. Confine the contact
-      // gradient to the stone surface, including its bevel and mortar.
-      if (local.y <= .072 && local.z < -.92) {
+      // Both plinths meet the paving. Confine the contact gradient
+      // to the stone surface, including its bevel and mortar.
+      if (local.y <= ${PORCH_HEIGHT}+.002 && local.z < -.92) {
         vec2 base = max(abs(vec2(abs(local.x)-.935,local.z+1.045))-vec2(.2,.205),vec2(0.));
         float foot = 1.-smoothstep(.0,.19,length(base));
         float wall = 1.-smoothstep(.93,1.26,-local.z);
-        outgoingLight *= 1.-max(.54*foot,.38*wall);
+        // Shade the riser below the chamfer, leaving a fine sunlit lip.
+        float riser = (1.-smoothstep(.065,.12,local.y))*(1.-vFacing.y);
+        outgoingLight *= (1.-max(.54*foot,.38*wall))*(1.-.36*riser);
       }
       float run = dot(vec2(abs(local.x)-.064,3.61-local.y),vec2(.688,.726));
       // Follow each scallop, excluding both the central ridge and
@@ -331,13 +334,20 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         && (local.x < 1.18 || local.y < 3.25)) {
         outgoingLight *= .868+.132*smoothstep(.0,.097+width,seam);
       }
-      if (local.z < -.89 && abs(local.x) < 1.25) {
+      if (local.z < -.89 && abs(local.x) < 1.34) {
         float light = max(0.,1.-length((local-vec3(0.,2.8,-1.52))*vec3(1.46,1.25,1.9)));
-        // The spread reaches the threshold and fades before the street.
-        float spread = .54+.63*clamp((2.8-local.y)*.37,0.,1.);
-        float pool = 1.-smoothstep(.12,spread,length(vec2(local.x,1.24*(local.z+1.47))));
-        float bounce = .44+.56*vFacing.y;
-        outgoingLight += vec3(.49,.275,.076)*light*light + vec3(.255,.126,.032)*pool*bounce;
+        // Widen the lantern cone below the eave and let it die away
+        // before the street. The riser receives less than a horizontal tread.
+        float spread = .5+.82*clamp((2.8-local.y)*.38,0.,1.);
+        float pool = 1.-smoothstep(.23,spread,length(vec2(local.x,1.36*(local.z+1.49))));
+        float bounce = (.48+.52*vFacing.y) * smoothstep(.89,.95,-local.z);
+        float intensity = 1.;
+        #ifdef USE_FOG
+          intensity += .58*(1.-smoothstep(.34,.62,fogColor.g));
+        #endif
+        vec3 lamp = vec3(.56,.318,.09)*light*light +
+                    vec3(.52,.268,.072)*pool*bounce*(1.-.68*stepShadow);
+        outgoingLight += lamp*intensity;
       }
       if (glassPane) {
         float shade = smoothstep(1.54,1.995,local.y);

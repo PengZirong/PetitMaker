@@ -24,31 +24,70 @@ function tile(left: number, right: number, upper: boolean): ModelPart['mesh'] {
   return { vertices, triangles };
 }
 
-// Split the three authored porch slabs in running bond. The bed fills
-// the recessed joints. Only the top edges need bevels (18 faces a stone).
+export const PORCH_HEIGHT = .145;
+export const DOOR_STEP_HEIGHT = .224;
+const JOINT_LEVEL = .78;
+
+type PavingProfile = 'bed' | 'inner' | 'outer' | 'left' | 'right';
+
+// Front stones and mortar share two quarter circles. The five inner
+// stones only need a bevel and top, as the bed hides the entire riser.
+function pavingMesh(width: number, depth: number, profile: PavingProfile): ModelPart['mesh'] {
+  const vertices: Point[] = [], triangles: Point[] = [];
+  const bed = profile === 'bed';
+  const radius = bed ? .314 : .326;
+  const levels = bed ? [0,1] : profile === 'inner' ? [JOINT_LEVEL,1] : [0,JOINT_LEVEL,1];
+  for (const y of levels) {
+    const inset = !bed && y === 1 ? .03 : 0;
+    const a = .5-inset/width, b = .5-inset/depth;
+    const corner = (side: number) => {
+      for (let j = 0; j <= 4; j++) {
+        const angle = Math.PI * (side < 0 ? j : 4-j) / 8;
+        const x = radius - (radius-inset)*Math.sin(angle);
+        const z = radius - (radius-inset)*Math.cos(angle);
+        vertices.push([side*(.5-x/width),y,z/depth-.5]);
+      }
+    };
+    if (bed || profile === 'left') corner(-1);
+    else vertices.push([-a,y,-b]);
+    vertices.push([-a,y,b],[a,y,b]);
+    if (bed || profile === 'right') corner(1);
+    else vertices.push([a,y,-b]);
+  }
+  // The bed fills the joints, so no downward faces are visible.
+  const n = vertices.length / levels.length;
+  const top = vertices.length-n;
+  for (let j = 0; j < top; j++) {
+    const k = j%n === n-1 ? j-n+1 : j+1;
+    triangles.push([j,k,k+n],[j,k+n,j+n]);
+  }
+  for (let j = 1; j < n-1; j++) triangles.push([top,top+j,top+j+1]);
+  return {vertices,triangles};
+}
+
+// Keep the porch's running bond and the full straight landing in the
+// middle. Only the two exposed front corners turn back towards the walls.
 function porchCourse(slab: ModelPart): ModelPart[] {
-  const [w,h,d] = slab.size;
+  const [w,,d] = slab.size;
   const [x,y,z] = slab.pos;
   const row = Math.round((-z - 1.185) / .495);
   const colors = ['#cbb096','#bda084','#c3a389','#d0b19a','#bfa38f'];
-  const parts = [box([x,y,z],[w-.024,h-.024,d+.009],'#816451')];
+  const parts: ModelPart[] = [];
+  if (row === 1) {
+    const width = w-.036, depth = 3*d+.02-.024;
+    parts.push({shape:'mesh', pos:[x,y,z], size:[width,PORCH_HEIGHT*JOINT_LEVEL,depth], color:'#765945',
+      mesh:pavingMesh(width,depth,'bed')});
+  }
   const pitch = w / 6;
   for (let i = 0; i < 6 + row % 2; i++) {
     const start = (i - .5 * (row % 2)) * pitch;
     const left = Math.max(0,start), right = Math.min(w,start+pitch);
     const width = right-left-.012;
-    const vertices: Point[] = [], triangles: Point[] = [[8,9,10],[8,10,11]];
-    for (const level of [0,.73,1]) {
-      const inset = level === 1 ? .023 : 0;
-      const a = .5-inset/width, b = .5-inset/d;
-      vertices.push([-a,level,-b],[-a,level,b],[a,level,b],[a,level,-b]);
-    }
-    for (let j = 0; j < 8; j++) {
-      const k = j%4 === 3 ? j-3 : j+1;
-      triangles.push([j,k,k+4],[j,k+4,j+4]);
-    }
-    parts.push({shape:'mesh', pos:[x+(left+right-w)*.5,y,z], size:[width,h,d],
-      color: colors[(i*3+row*2+Math.floor(i/4))%colors.length]!, mesh:{vertices,triangles}});
+    const profile = row === 2 && i === 0 ? 'left' : row === 2 && i === 5 ? 'right'
+      : row === 1 && i > 0 && i < 6 ? 'inner' : 'outer';
+    parts.push({shape:'mesh', pos:[x+(left+right-w)*.5,y,z], size:[width,PORCH_HEIGHT,d],
+      color:colors[(i*3+row*2+Math.floor(i/4))%colors.length]!,
+      mesh:pavingMesh(width,d,profile)});
   }
   return parts;
 }
@@ -64,6 +103,9 @@ export function cottageRoof(parts: ModelPart[]): ModelPart[] {
   });
   return parts.flatMap((p,i): ModelPart[] => {
     if (p.shape === 'box' && p.size[0] === 4.42 && p.size[1] === .07 && p.size[2] === .485) return porchCourse(p);
+    if (p.shape === 'box' && p.pos[2] === -1.16 && p.size[0] === 1.46 && p.size[1] === .14) {
+      return [{...p, size:[p.size[0],DOOR_STEP_HEIGHT,p.size[2]]}];
+    }
     // Broader rolled cap. A shallow crown clears the first course while
     // retaining the catalog height, including its end faces.
     if (p.shape === 'box' && p.rotZ === 45 && p.pos[1] > 3.4) {
@@ -163,7 +205,7 @@ export function cottageTrim(parts: ModelPart[]): void {
   }
   // A shallow drip moulding catches light below the glass. Use the same
   // opening as the original door so neither the pane nor handle is covered.
-  parts.push(box([0, .134, -1.376], [1.436, .028, .078], '#ddbe97'),
+  parts.push(box([0, DOOR_STEP_HEIGHT-.006, -1.376], [1.436, .028, .078], '#ddbe97'),
     box([.48, .785, -.98], [.099, .45, .031], '#895631'),
     box([.48, .826, -1.002], [.058, .373, .038], '#f1bb59'),
     box([.392, 1.065, -1.027], [.27, .053, .074], '#ffc96b'));
