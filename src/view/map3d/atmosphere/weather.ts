@@ -32,15 +32,16 @@ export function cloudSky(env: RenderProfile['environment']): THREE.Texture {
     for (let i = 1; i <= 180; i++) c.fillRect(1024 * random(i), 208 * random(-i), 1.35, 1.35);
   }
   c.fillStyle = palette.cloud;
-  for (let i = 1; i <= 13; i++) {
-    const x = 1060 * random(i), y = 180 * random(-i);
-    const scale = .42 + random(i * 42);
+  for (let i = 1; i <= 7; i++) {
+    const x = (i - .5) * 147 + 62 * (random(i) - .5), y = 159 * random(-i);
+    const scale = .38 + .82 * random(i * 42);
     c.beginPath();
     for (let j = -4; j <= 4; j++) {
       const r = scale * (25 - 4 * Math.abs(j)) * (.65 + random(j + i * 38) * .55);
-      const cx = x + 17 * j * scale;
-      c.moveTo(cx + r * 1.65, y);
-      c.ellipse(cx, y, r * 1.65, r * .65, 0, 0, 2 * Math.PI);
+      const cx = x + (14 + random(i * 29) * 7) * j * scale;
+      const cy = y + .38 * (25 * scale - r);
+      c.moveTo(cx + r * 1.65, cy);
+      c.ellipse(cx, cy, r * 1.65, r * .8, 0, 0, 2 * Math.PI);
     }
     c.fill();
   }

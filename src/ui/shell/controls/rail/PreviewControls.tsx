@@ -47,7 +47,7 @@ export function PreviewControls({ free }: { free: boolean }) {
       : zh ? '已还原镜头' : 'Camera restored');
   };
   return (
-    <div style={{ position: 'absolute', right: 'calc(100% + 8px)', top: (RAIL.button - 40) / 2, display: 'flex', gap: 5 }}>
+    <div style={{ position: 'absolute', right: 'calc(100% + 8px)', top: (RAIL.button - 40) / 2, display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end', width: 'max-content', maxWidth: 'calc(100vw - 140px)' }}>
       <div style={{ ...plate, display: 'flex' }} role="group" aria-label={zh ? '3D 预览画质' : '3D preview quality'}>
         <button type="button" style={!high ? selected : button} aria-pressed={!high} onClick={() => setHigh(false)}>{zh ? '原版' : 'Classic'}</button>
         <button type="button" data-testid="preview-hq" style={high && !p.ultra ? selected : button} aria-pressed={high && !p.ultra} onClick={() => mode(false)}>{zh ? '高品质' : 'HQ'}</button>

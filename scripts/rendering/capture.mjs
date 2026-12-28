@@ -51,11 +51,9 @@ for(const map of maps){
  store.getState().loadMap(state,createDefaultRegistry())
  },read(map))
  await page.evaluate(()=>store.getState().setViewMode('3d'))
- await page.waitForTimeout(1000)
  console.log('map',map,await page.evaluate(()=>[store.getState().viewMode,store.getState().gridState?.objects.size,!!window.liveScene,document.body.innerText.slice(0,110)]))
- await page.waitForFunction(()=>window.liveScene?.()?.running)
+ await page.waitForFunction(()=>window.liveScene?.()?.running,null,{polling:80})
  console.log('scene ready',map)
- await page.waitForTimeout(1500)
  if(!process.env.LIVE && !process.env.REGRESSION)await page.evaluate(()=>{
    const s=liveScene()
    cancelAnimationFrame(s.raf)
@@ -63,6 +61,7 @@ for(const map of maps){
    s.scheduleFrame=()=>{}
  })
  const loadMs=Date.now()-start
+ await page.waitForTimeout(1500)
  for(const view of views.split(',')){
  const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view==='courtyard'?'medium':view]
  if(!angle) throw Error('Missing camera '+view)
@@ -116,6 +115,7 @@ for(const map of maps){
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
  writeFileSync(base+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...metrics},null,2))
  console.log(base,metrics.width,metrics.height,metrics.calls,metrics.fps)
+ if(metrics.width!==Number(process.env.WIDTH||1920)||metrics.height!==Number(process.env.HEIGHT||1080))throw Error("Unexpected canvas size")
  const pose=JSON.stringify([metrics.matrix,metrics.projection])
  if(matrix&&matrix!==pose)throw Error('Camera moved')
  matrix=pose
