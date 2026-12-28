@@ -90,7 +90,11 @@ const earth = /* glsl */ `
   // Two physical scales of compacted earth. Resolve larger pockets of
   // silt long after a single gravel chip drops below one pixel.
   float groundPixel = max(length(dFdx(p)),length(dFdy(p)));
-  float silt = roadNoise(p*3.63 + .38*cloud)-.5;
+  // Turn the grain away from the source tile axes. Independent scales
+  // suppress square patches without moving coverage at road junctions.
+  vec2 drift = mat2(.798,.603,-.603,.798)*p;
+  float silt = roadNoise(drift*4.82 + .41*cloud + .17*grit)-.5;
+  cloud = .59*cloud + .41*roadNoise(drift*1.93+silt*.36);
   float siltWeight = 1.-smoothstep(.127,.29,groundPixel);
   float gritWeight = 1.-smoothstep(.045,.124,groundPixel);
   vec2 sites = vRoadGrid * 4.6;
@@ -106,11 +110,11 @@ const earth = /* glsl */ `
   vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
-  clay *= .963 + .104 * diffuseColor.g;
+  clay *= .985 + .042 * diffuseColor.g;
   // Keep the larger silt pockets and ruts readable at low resolution
   // without amplifying subpixel stones in the distance.
   float track = smoothstep(.29,.76,cloud + .29*silt);
-  clay *= 1. + .195*(grit-.5)*gritWeight + (.25*silt + .096*(track-.5))*siltWeight;
+  clay *= 1. + .151*(grit-.5)*gritWeight + (.217*silt + .076*(track-.5))*siltWeight;
   clay += vec3(.066,.043,.024)*smoothstep(.183,.494,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.078,.048,.029)*smoothstep(.54,.97,grit)*nearby;
