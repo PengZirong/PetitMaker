@@ -74,8 +74,8 @@ const catalogEdge = /* glsl */ `
   // the intervening mortar, using the underlying terrain itself for the foliage colour.
   float tuft = (roadNoise(p*17.)-.5)*nearby;
   float recess = 1.-smoothstep(.25,.88,a);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.29,.175,.071),recess*.62);
-  diffuseColor.a = smoothstep(.075, .99, a + margin * (.68*tuft + .36*(cloud-.5) - .19));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24,.155,.062),recess*.77);
+  diffuseColor.a = smoothstep(.075, .99, a + margin * (.91*tuft + .46*(cloud-.5) - .165));
 `;
 
 const edge = /* glsl */ `

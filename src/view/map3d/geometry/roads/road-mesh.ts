@@ -5,7 +5,7 @@
 import earcut from 'earcut';
 import type { GridState, PlacedObject } from '../../../../core/model/types';
 import { PLACEMENT_GRID } from '../../../../core/game/profile';
-import type { RoadMaterialPattern } from '../../../../config/catalog/road-material';
+import type { RoadMaterialPattern, RoadMaterialSpec } from '../../../../config/catalog/road-material';
 import { roadPatternKey } from '../../../shared/road/pattern';
 import { objectElevation } from '../../../../state/objects/object-geometry';
 import { getCatalogItem } from '../../../../state/catalog/catalog';
@@ -169,7 +169,12 @@ export function buildRoadTrimMeshes(
   hiddenLayers?: ReadonlySet<number>,
   offsets?: ReadonlyMap<string, { dx: number; dz: number }>,
   cache: RoadTrimCache = new RoadTrimCache(),
-  read: { roads?: RoadLookup; frame?: { x: number; y: number } } = {},
+  read: {
+    roads?: RoadLookup;
+    frame?: { x: number; y: number };
+    /** The renderer may alter how far inside the fixed outline the feather reaches. */
+    surface?: (id: string, original: RoadMaterialSpec) => RoadMaterialSpec;
+  } = {},
 ): RoadTrimPart[] {
   const { roads = roadLookup(state), frame = { x: 0, y: 0 } } = read;
   const { width, height } = state.template;
@@ -209,7 +214,8 @@ export function buildRoadTrimMeshes(
 
   const drawSurface = (region: RoadRegion, y: number, off?: { dx: number; dz: number }): void => {
     const item = getCatalogItem(region.material);
-    const spec = item?.roadMaterial;
+    const original = item?.roadMaterial;
+    const spec = original && read.surface ? read.surface(region.material, original) : original;
     const banded = !!spec && bands;
     const part = partFor(region.material, banded ? spec.edge.pattern : undefined);
     const m = part.mesh;

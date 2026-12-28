@@ -4,6 +4,7 @@
  * and a rebuild costs far less than tracking it per chunk.
  */
 import * as THREE from 'three';
+import type { RoadMaterialSpec } from '../../../config/catalog/road-material';
 import type { GridState } from '../../../core/model/types';
 import type { RoadLookup } from '../../../core/domain/edge-cut/road-lookup';
 import type { MeshData } from '../geometry/types';
@@ -42,6 +43,21 @@ interface RoadSurfacesHost {
   paint?(mat: THREE.MeshLambertMaterial): void;
 }
 
+// Keep the same identity for the band layout cache. The inset and trim must agree in
+// both paths, including a stand-in drawn before the polygon clipper is ready.
+const softened = new WeakMap<RoadMaterialSpec, RoadMaterialSpec>();
+
+export function previewRoadSurface(id: string, original: RoadMaterialSpec): RoadMaterialSpec {
+  const finish = roadFinish(id, original.edge.pattern);
+  if (!finish || original.layers.length || original.edgeJoints || original.mound) return original;
+  let spec = softened.get(original);
+  if (!spec) {
+    spec = { ...original, feather: finish === 'earth' ? .217 : .156 };
+    softened.set(original, spec);
+  }
+  return spec;
+}
+
 export class RoadSurfaces3D {
   /** The plain decal material; a material with art draws through a tinted or textured clone. */
   readonly material: THREE.MeshLambertMaterial;
@@ -76,6 +92,7 @@ export class RoadSurfaces3D {
   setPreview(enabled: boolean): void {
     if (this.preview === enabled || this.host.paint) return;
     this.preview = enabled;
+    if (this.finishes.size) this.host.rebuildOwed();
     for (const mat of [this.material, ...this.tileMats.values()]) {
       softenRoadEdge(mat, enabled, this.finishes.get(mat));
       mat.needsUpdate = true;
@@ -87,7 +104,10 @@ export class RoadSurfaces3D {
    *  matrix to back-date. */
   rebuild(offsets?: ReadonlyMap<string, { dx: number; dz: number }>, state = this.host.state()): void {
     this.clear();
-    const read = { roads: this.host.roads?.(state), frame: this.host.origin?.() };
+    const read = {
+      roads: this.host.roads?.(state), frame: this.host.origin?.(),
+      surface: this.preview ? previewRoadSurface : undefined,
+    };
     for (const part of buildRoadTrimMeshes(state, this.host.hiddenLayers(), offsets, this.cache, read)) {
       const drawn = this.host.clip ? this.host.clip(part.mesh) : part.mesh;
       if (drawn.index.length === 0) continue;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
+import { previewRoadSurface } from '../../../view/map3d/layers/road-surfaces';
 import { roadFinish, softenRoadEdge } from '../../../view/map3d/draw/road-edge';
 
 it('restricts garden and trail finishes to their stock road material and native repeat', () => {
@@ -39,4 +40,18 @@ it('keeps the Classic shader and texture transform intact across catalog finish 
   expect(texture.repeat.toArray()).toEqual([.4, .4]);
   mat.dispose();
   texture.dispose();
+});
+
+it('widens only the inner feather of stock roads while preserving the original definition', () => {
+  const id = 'path-garden-stone';
+  const edge = { color: '#ffffff', pattern: { kind: 'image' as const, image: id, repeat: 2.5 } };
+  const original = { feather: .065, edge, layers: [] };
+  const first = previewRoadSurface(id, original);
+  expect(first).toBe(previewRoadSurface(id, original));
+  expect(first.edge).toBe(edge);
+  expect(first.feather).toBeGreaterThan(original.feather);
+  expect(original.feather).toBe(.065);
+  expect(previewRoadSurface('personal', original)).toBe(original);
+  const banded = { ...original, layers: [{ ...edge, inset: .15 }] };
+  expect(previewRoadSurface(id, banded)).toBe(banded);
 });
