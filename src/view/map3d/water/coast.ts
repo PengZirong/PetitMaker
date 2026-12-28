@@ -92,7 +92,7 @@ export class CoastField {
   bind(material: THREE.Material, wet: boolean): void {
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => key + '|coast-rg';
+    material.customProgramCacheKey = () => key + '|coast-rg-swash';
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       shader.uniforms.uCoast = { value: this.texture };
@@ -140,18 +140,47 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
     sandShare = mix(sandShare,sand,overlap);
   }
-  if (sandShare > 0. && beach > -3.22) {
-    float eddy = meadowNoise(vGridW.xz*.58) - .5;
-    float wash = smoothstep(-2.96, -.19, beach + 1.16*eddy) * sandShare;
+  if (sandShare > 0. && beach > -4.6 && vGridW.y > ${(SEA_Y-.108).toFixed(3)}) {
+    // A broader footprint for the last high-water mark softens single-cell
+    // stair steps. Keep the original signed sample for the submerged edge.
+    vec2 s = vGridW.xz;
+    vec2 arc = vec2(.93,.51);
+    float tide = .34*beach + .165*(coastDistance(s+arc)+coastDistance(s-arc)
+      +coastDistance(s+vec2(arc.y,-arc.x))+coastDistance(s-vec2(arc.y,-arc.x)));
+    float eddy = meadowNoise(s*.46) - .5;
+    float sandGrain = meadowNoise(s*5.7) - .5;
+    float drift = tide + 1.16*eddy + .46*sin(dot(s,vec2(.454,-.372))+eddy) + .14*sandGrain;
+    float wash = smoothstep(-3.57,-.42,drift) * sandShare;
+    float lip = 1.-smoothstep(.038,.185+coastPixel,abs(drift+2.24));
+    float apron = smoothstep(.45,.94,edge.g);
     float slope = 1. - smoothstep(${SEA_Y.toFixed(3)}, ${GROUND_SLAB_Y.toFixed(3)},vGridW.y);
-    // Saturated sand carries into a thin film of green water on the slope.
-    // Avoid painting the deep floor or the vertical faces of the grass bank.
-    float apron = float(vGridW.y > ${(SEA_Y-.112).toFixed(3)}) * smoothstep(.45,.94,edge.g);
-    float noiseSand = meadowNoise(vGridW.xz*5.7);
-    vec3 dampSand = vec3(.59,.275,.127)*(1.+.36*eddy+.1*(noiseSand-.5));
+    vec3 dampSand = vec3(.584,.259,.121)*(1.+.36*eddy+.158*sandGrain);
     vec3 wading = vec3(.292,.446,.253)*(1.+.21*eddy);
-    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.78);
-    diffuseColor.rgb = mix(diffuseColor.rgb,wading,slope*apron*sandShare);
+    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.83);
+    diffuseColor.rgb += vec3(.081,.062,.038)*lip*apron*sandShare;
+    float waterFilm = smoothstep(-.62,.52,tide+.61*eddy+.13*sandGrain);
+    diffuseColor.rgb = mix(diffuseColor.rgb,wading,max(slope,waterFilm*.53)*apron*sandShare);
+
+    // Jittered pairs of shell chips cast a tiny warm shadow in the drift
+    // line. Fade the print before its narrow axis falls below a pixel.
+    float resolveShell = 1.-smoothstep(.036,.092,coastPixel);
+    if (resolveShell > 0. && apron > .0) {
+      vec2 site = mat2(.80,.60,-.60,.80)*s*1.93;
+      vec2 block = floor(site);
+      float variant = meadowHash(block);
+      vec2 chip = fract(site)-.5 + .45*(vec2(meadowHash(block+11.),meadowHash(block+2.))-.5);
+      float band = 1.-smoothstep(.42,1.62,abs(drift+1.88));
+      float keep = smoothstep(.94-.46*band,.99,variant)*resolveShell*apron*sandShare;
+      float aa = min(.065,coastPixel*.84);
+      vec2 scaleChip = vec2(1.,1.47);
+      float shell = length(chip*scaleChip);
+      float second = length((chip-vec2(.145,-.073))*scaleChip);
+      float mask = 1.-smoothstep(.041-aa,.097+aa,min(shell,second*1.85));
+      float shade = 1.-smoothstep(.034,.122+aa,length((chip+vec2(.023,.039))*scaleChip));
+      vec3 shellTint = mix(vec3(.62,.285,.162),vec3(1.26,1.12,.798),meadowHash(block+7.));
+      diffuseColor.rgb *= 1.-.33*shade*keep;
+      diffuseColor.rgb = mix(diffuseColor.rgb,shellTint,keep*mask);
+    }
   }
 }
 `;

@@ -97,3 +97,27 @@ it('rolls beach corners into open water without altering the saved shoreline, pi
   expect(surfaceAt(state,0,.25)).toEqual(before);
   expect(buildChunkTerrain(state,0,0,false,true).ground.positions).toEqual(buildChunkTerrain(state,0,0).ground.positions);
 });
+
+it('wraps all four corners of a single sand cell at a chunk crossing without covering any sea centre', () => {
+  const state = makeState(32,32);
+  for (let y=13; y<=17; y++) for (let x=13; x<=17; x++) setZone(state,x,y,OFF_MAP_ZONE);
+  setZone(state,15,15,SAND_ZONE);
+  const heights = new Map<string,number>();
+  for (const cx of [0,1]) for (const cy of [0,1]) {
+    const mesh = buildChunkTerrain(state,cx,cy,true).ground;
+    for (let i=0; i<mesh.positions.length; i+=3) {
+      const [x,y,z] = mesh.positions.slice(i,i+3) as [number,number,number];
+      const key = x+','+z;
+      heights.set(key,Math.max(y,heights.get(key) ?? -Infinity));
+    }
+  }
+  for (const x of [-1.25,.25]) for (const z of [-1.25,.25]) {
+    const shoulder = heights.get(x+','+z);
+    expect(shoulder).toBeGreaterThan(SEA_Y);
+    expect(shoulder).toBeLessThan(GROUND_SLAB_Y);
+  }
+  for (const x of [-1.5,-.5,.5]) for (const z of [-1.5,-.5,.5]) {
+    if (x === -.5 && z === -.5) continue;
+    expect(heights.get(x+','+z)).toBeLessThan(SEA_Y);
+  }
+});
