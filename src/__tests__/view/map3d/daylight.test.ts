@@ -1,3 +1,6 @@
+import { PerspectiveCamera, Texture } from 'three';
+import { aimSky } from '../../../view/map3d/atmosphere/weather';
+
 import { it, expect } from 'vitest';
 import { hazeRange } from '../../../view/map3d/render-profiles/daylight';
 import { courtyardLens, riverLens } from '../../../state/display/preview-camera';
@@ -25,9 +28,6 @@ it('keeps the measured river lens inside the free orbit limits', () => {
   expect(riverLens.fov).toBeCloseTo(28.62, 0);
 });
 
-import { PerspectiveCamera, Texture } from 'three';
-import { aimSky } from '../../../view/map3d/atmosphere/weather';
-
 it('tracks yaw and wind on the sky strip without sliding during a pan', () => {
   const camera = new PerspectiveCamera(55, 16 / 9), sky = new Texture();
   const sample = (t: number) => {
@@ -41,7 +41,7 @@ it('tracks yaw and wind on the sky strip without sliding during a pan', () => {
   camera.rotation.y = Math.PI / 2;
   expect(sample(0).x - first.x).toBeCloseTo(.25);
   expect(sample(2).x).toBeGreaterThan(sample(0).x);
-  camera.rotation.x = -1;
+  camera.rotation.set(-1, 0, 0);
   const y = sample(0).y;
   expect(y).toBeGreaterThanOrEqual(0);
   expect(y + sky.repeat.y).toBeLessThanOrEqual(1);

@@ -114,6 +114,10 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
       outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
+      #ifdef USE_FOG
+        float nightLight = 1.-smoothstep(.06,.22,fogColor.g);
+        if (glassPane) outgoingLight = mix(outgoingLight, vec3(1.,.55,.124), .86*nightLight);
+      #endif
       if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .12;
       if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
       #include <opaque_fragment>

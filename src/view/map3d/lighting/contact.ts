@@ -10,6 +10,7 @@ export class ContactLayer {
   private readonly kind = new THREE.InstancedBufferAttribute(new Float32Array(768), 1)
     .setUsage(THREE.DynamicDrawUsage);
   private readonly extent = new THREE.Vector3();
+  private readonly center = new THREE.Vector3();
   private readonly plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
@@ -30,8 +31,11 @@ export class ContactLayer {
         vec2 edge = abs(coord);
         float deck = (1.-smoothstep(.62,1.,edge.x)) * (1.-smoothstep(.36,1.,edge.y));
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
-        float strength = shape < .5 ? .47*root : (shape < 1.5 ? .69*deck : .39*base);
+        float strength = shape < .5 ? .54*root : (shape < 1.5 ? .69*deck : .39*base);
+        if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
+        if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
         vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
+        if (shape == 4.) ink = vec3(1.,.48,.056);
         gl_FragColor = vec4(ink,strength);
         #include <colorspace_fragment>
       }`,
@@ -51,7 +55,7 @@ export class ContactLayer {
     scene.add(this.shadows);
   }
 
-  update(groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3, enabled: boolean): void {
+  update(groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3, enabled: boolean, night = false): void {
     const mesh = this.shadows;
     mesh.count = 0;
     if (!enabled) return;
@@ -59,20 +63,34 @@ export class ContactLayer {
       const bridge = key.startsWith('m:bridge-');
       const tree = key.startsWith('m:tree-');
       const house = /^m:(building-|facility-)/.test(key);
-      if (!group.mesh.visible || !(house || bridge || tree || /lamp|streetlight|umbrella|bench/.test(key))) continue;
-      if (house) {
+      const stake = /fence|bench/.test(key);
+      const lamp = /lamp|streetlight/.test(key);
+      if (!group.mesh.visible || !(house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
+      this.center.set(0, 0, 0);
+      if (house || stake) {
         if (!group.geo.boundingBox) group.geo.computeBoundingBox();
         group.geo.boundingBox!.getSize(this.extent);
-        this.local.makeScale(this.extent.x + .48, 1, this.extent.z + .48);
+        group.geo.boundingBox!.getCenter(this.center);
+        const margin = stake ? .47 : .81;
+        this.local.makeScale(this.extent.x + margin, 1, this.extent.z + margin);
       } else {
-        const size = tree ? 1.25 : .73;
+        const size = tree ? 1.51 : lamp ? 1.19 : .73;
         this.local.makeScale(bridge ? 1.17 : size, 1, bridge ? 2.68 : size);
       }
-      this.local.setPosition(0, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : 0) + .006, 0);
+      this.local.setPosition(this.center.x, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : 0) + .006, this.center.z);
       for (let i = 0; i < group.mesh.count && mesh.count < mesh.instanceMatrix.count; i++) {
         group.mesh.getMatrixAt(i, this.world);
         if (this.world.elements[5] === 0 || this.eye.setFromMatrixPosition(this.world).distanceToSquared(focus) > 2304) continue;
-        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : 0);
+        // Use the same depth-tested batch for the soft pool under a night lamp.
+        // Reserve the last slot for the actual foot shadow.
+        if (lamp && night && mesh.count + 1 < mesh.instanceMatrix.count) {
+          this.kind.setX(mesh.count, 4);
+          this.world.scale(this.extent.set(3.75, 1, 3.75));
+          this.world.elements[13] += .004;
+          mesh.setMatrixAt(mesh.count++, this.world);
+          group.mesh.getMatrixAt(i, this.world);
+        }
+        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : stake ? 3 : 0);
         this.world.multiply(this.local);
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.

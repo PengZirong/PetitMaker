@@ -38,6 +38,13 @@ it('uses the visible footprint for contacts, independently of scale and without 
   expect(deck.elements[13]).toBeGreaterThan(-.28);
   const ray = new THREE.Raycaster(new THREE.Vector3(0,2,0),new THREE.Vector3(0,-1,0));
   expect(ray.intersectObject(footprints)).toEqual([]);
+  list.set('m:outdoor-rustic-wooden-fence|N',group);
+  list.set('m:decoration-laneway-streetlamp',group);
+  contacts.update(list, new THREE.Vector3(), true, true);
+  expect(footprints.count).toBe(6);
+  expect(Array.from(footprints.geometry.getAttribute('footprint').array.slice(3,6))).toEqual([3,4,0]);
+  contacts.update(list, new THREE.Vector3(), true);
+  expect(footprints.count).toBe(5);
   contacts.update(list, new THREE.Vector3(), false);
   expect(footprints.count).toBe(0);
   contacts.dispose();

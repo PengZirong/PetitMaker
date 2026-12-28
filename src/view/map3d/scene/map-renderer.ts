@@ -496,7 +496,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
-    this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52);
+    this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
+      this.profile.environment === 'night');
     this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position);
     if (this.vegetation) {
       const options = this.vegetationOptions;
