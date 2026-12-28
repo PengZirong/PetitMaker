@@ -205,6 +205,6 @@ if (uWaterFlags.z > .5) {
   float froth = min(1.,white+.99*foot+.085*crest+.1*jet*folds);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
-  diffuseColor.a = .69 + .19*jet + .07*folds + .05*max(foot,white);
+  diffuseColor.a = .81 + .11*jet + .048*folds + .032*max(foot,white);
 }
 `;
