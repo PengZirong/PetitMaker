@@ -19,7 +19,8 @@ function sample(x: number, z: number): number {
 
 // Tuck the tips down over the bank. Upward spikes cast isolated dark
 // triangles on the flat slab and leave the bare rim exposed in side views.
-function fringe(mesh: MeshData, at: Along, length: number, seed: number, color: Rgb, insetA: boolean, insetB: boolean): void {
+function fringe(mesh: MeshData, at: Along, length: number, seed: number,
+  { color, insetA, insetB }: { color: Rgb; insetA?: boolean; insetB?: boolean }): void {
   // Wider clumps alternate with short tips. A shared low-frequency
   // envelope prevents a repeated row of sawteeth on long straight runs.
   const count = Math.max(1, Math.round(length * (4 + seed * 3)));
@@ -119,7 +120,7 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
   }
   // Carry the same broken turf edge around the curve so it does not
   // terminate abruptly at a bare semicircle of sediment.
-  fringe(r.ground,around,arcLength,seed,color,false,false);
+  fringe(r.ground,around,arcLength,seed,{color});
   if (seed > .32) tuft(r.ground,around,arcLength*(.25+seed*.48),seed);
 }
 
@@ -140,7 +141,8 @@ function coveredByBeach(r: Region, a: Pt, b: Pt): boolean {
 /** The directed segment has water on its left. Preserve both the exact top
  * contour and original bottom. The preview pulls only the intervening bank
  * out into the water by at most .14 cells. Picking still uses surfaceAt. */
-export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb, sea: boolean, cut = false): void {
+export function shoreProfile(r: Region, a: Pt, b: Pt,
+  { bottom, color, sea, cut }: { bottom: number; color: Rgb; sea: boolean; cut?: boolean }): void {
   const mesh = r.ground;
   const backed = r.rounded && r.solid.uv && sea && coveredByBeach(r,a,b);
   if (!r.rounded || !r.solid.uv || backed) {
@@ -212,7 +214,7 @@ export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb
     return !wet(x,z);
   };
   const inlet = !sea && inside(-.02);
-  if (!sea && length > .085) fringe(mesh, at, length, seed, color, inlet, inside(length+.02));
+  if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: inside(length+.02)});
   // Do not scatter on fine manually trimmed slivers or over their ends.
   if (length < .36) return;
   if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);

@@ -93,16 +93,17 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
       const right = riverbed.submergedAt(mx + nx, mz + nz), left = riverbed.submergedAt(mx - nx, mz - nz);
       if (left === right) continue;
       const [p, q] = left ? [a, b] : [b, a];
-      shoreProfile(r, p, q, floor, zc, false);
+      shoreProfile(r, p, q, {bottom: floor, color: zc, sea: false});
     }
   }
   // Underground skirt where land meets the sea (or the map edge): a solid wall down to
   // GROUND_BOTTOM so the shoreline has body and the transition to void hides the edge at grazing
   // camera angles. Only the exposed (void-facing) sides.
-  if (voidAt(state, x - 1, y)) shoreProfile(r, [gx0, gz0], [gx0, gz1], GROUND_BOTTOM, zc, true, !!pieces);
-  if (voidAt(state, x + 1, y)) shoreProfile(r, [gx1, gz1], [gx1, gz0], GROUND_BOTTOM, zc, true, !!pieces);
-  if (voidAt(state, x, y - 1)) shoreProfile(r, [gx1, gz0], [gx0, gz0], GROUND_BOTTOM, zc, true, !!pieces);
-  if (voidAt(state, x, y + 1)) shoreProfile(r, [gx0, gz1], [gx1, gz1], GROUND_BOTTOM, zc, true, !!pieces);
+  const skirt = {bottom: GROUND_BOTTOM, color: zc, sea: true, cut: !!pieces};
+  if (voidAt(state, x - 1, y)) shoreProfile(r, [gx0, gz0], [gx0, gz1], skirt);
+  if (voidAt(state, x + 1, y)) shoreProfile(r, [gx1, gz1], [gx1, gz0], skirt);
+  if (voidAt(state, x, y - 1)) shoreProfile(r, [gx1, gz0], [gx0, gz0], skirt);
+  if (voidAt(state, x, y + 1)) shoreProfile(r, [gx0, gz1], [gx1, gz1], skirt);
 }
 
 /** Whether (nx, ny) lies outside the map frame. */
