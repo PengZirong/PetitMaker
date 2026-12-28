@@ -8,7 +8,7 @@ const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const details={
   house:{map:'B',tx:-28,tz:-27.5,azimuth:42.25,pitch:27.31,fov:40.34,distance:13},
-  shore:{map:'D',tx:-19,tz:64,azimuth:138,pitch:24,fov:32,distance:10},
+  shore:{map:'D',tx:-17,tz:64.5,azimuth:138,pitch:24,fov:37,distance:16},
   pier:{map:'D',tx:-51,tz:69,azimuth:155,pitch:25,fov:32,distance:17},
   surf:{map:'D',tx:-19,tz:68,azimuth:135,pitch:42,fov:32,distance:16},
 }
