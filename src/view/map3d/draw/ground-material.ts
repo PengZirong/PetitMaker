@@ -50,7 +50,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
   float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
   lawn += fine * (vec3(.083,.092,.019) * tips - vec3(.037,.070,.009) * shade);
-  lawn = mix(lawn, vec3(.463,.345,.143), damp * .61);
+  lawn = mix(lawn, vec3(.246,.337,.076), damp * .31);
   float depth = max(0., vBank.x - p.y);
   float fringe = meadowNoise(vec2((p.x+p.z)*27., p.y*2.3));
   float lip = .204 + (.061 * (grain - .5) + .149 * (fringe - .5)) * detail;
@@ -81,7 +81,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   earth += stone * detail * (vec3(.21,.15,.072) - .41 * max(0.,-chip.y));
   // Dappled fringe of wild straw at the waterline, varied along the bank.
   float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
-  lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * .79);
+  lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.18+.67*(1.-top)));
   float foot = (1.-smoothstep(.015,.099,p.y+(.5-fringe)*.109)) * uLand.x;
   diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
 } else if (diffuseColor.r > diffuseColor.b) {

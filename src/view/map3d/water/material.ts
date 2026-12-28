@@ -84,8 +84,8 @@ if (uWaterFlags.x > .5) {
   vec3 reflection = reflect(-eye,n);
   vec3 sky = mix(vec3(.81,.895,.968), vec3(.135,.445,.78), smoothstep(.045,.86,reflection.y));
   float depth = smoothstep(0.,1.,.72*shore + .28*vWaterField.w + .18*(swell-.5));
-  vec3 deep = mix(vec3(.016,.224,.135), vec3(.012,.209,.406),sea);
-  deep = mix(deep,vec3(.023,.267,.232),speed*.65);
+  vec3 deep = mix(vec3(.024,.166,.071), vec3(.012,.209,.406),sea);
+  deep = mix(deep,vec3(.019,.173,.114),speed*.48);
   vec3 pool = mix(vec3(.198,.603,.261),deep,depth);
   vec2 warp = grad * vec2(.32,.16);
   float resolve = 1.-smoothstep(.042,.14,footprint);
@@ -93,11 +93,11 @@ if (uWaterFlags.x > .5) {
     vec3 pebbles = riverCells((p+warp*.35)*3.9,0.);
     float rim = smoothstep(.012,.134,pebbles.y) * (1.-smoothstep(.22,.51,pebbles.x));
     float stone = (pebbles.z-.44)*.59 + .5*rim - .16;
-    pool += pool * stone * resolve * (1.-sea) * .77;
+    pool += pool * stone * resolve * (1.-sea) * (.21+.54*swell);
     vec2 lensUV = p*1.48 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
     vec3 lens = riverCells(lensUV,t*1.08);
     float glow = (1.-smoothstep(.0,.17,lens.y))*.35 + (1.-smoothstep(.0,.046,lens.y))*.65;
-    pool += vec3(.168,.281,.176)*glow*resolve*(.16+.84*crossWave);
+    pool += vec3(.118,.198,.121)*glow*resolve*(.065+.935*crossWave);
   }
   pool += (swell-.5)*vec3(.02,.091,.064);
   // Cool, broken silhouettes of the bank at glancing angles. This is a
@@ -123,8 +123,8 @@ if (uWaterFlags.x > .5) {
   surf *= sea*swellDetail*(1.-smoothstep(.90,.998,shore));
   foam = max(foam, min(1.,surf));
   pool = mix(pool, vec3(.17,.74,.655), sea*(1.-smoothstep(.08,.98,shore))*.84);
-  pool = mix(pool,sky,(.032+.38*fresnel)*uWaterFlags.w);
-  pool += vec3(.94,.915,.74) * (glint*.24*fine + .39*sun*uWaterFlags.w*swellDetail);
+  pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
+  pool += vec3(.94,.915,.74) * (glint*.11*fine + .39*sun*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
   diffuseColor.a = mix(diffuseColor.a, .68+.25*depth, .81) + .17*foam;
 }
@@ -144,13 +144,13 @@ if (uWaterFlags.z > .5) {
   float shear = .27*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
   float thread = meadowNoise(vec2((along+shear)*16. + 1.4*curtain + offset*4.,stream*1.35));
-  float foot = 1.-smoothstep(.03,.16+.32*ribbon,vWaterField.x-.14*thread);
+  float foot = 1.-smoothstep(.03,.105+.215*ribbon,vWaterField.x-.14*thread);
   float crest = 1.-smoothstep(.0,.025+.16*ribbon,h-.041*curtain);
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.67+curtain*.33+.17*(sheetSeed-.5));
-  float white = smoothstep(.51,.84,thread) * fine * (.10+.50*jet);
-  vec3 sheet = mix(vec3(.006,.097,.111),vec3(.082,.467,.457),jet);
-  float froth = min(1.,white+.86*foot+.20*crest+.20*jet*curtain);
+  float white = smoothstep(.51,.84,thread) * fine * (.046+.24*jet);
+  vec3 sheet = mix(vec3(.009,.094,.056),vec3(.042,.268,.189),jet);
+  float froth = min(1.,white+.95*foot+.10*crest+.10*jet*curtain);
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .73 + .21*jet + .055*max(foot,white);
 }
