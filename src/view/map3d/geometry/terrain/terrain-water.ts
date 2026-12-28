@@ -45,20 +45,47 @@ function cascade(
   if (top <= landing) return;
   const col = waterColor();
   const at = (b: Pt, o: number, y: number): [number, number, number] => [b[0] + out[0] * o, y, b[1] + out[1] * o];
-  // Bow the falling sheet out from the cliff. Adjacent runs share the exact same profile.
-  const segments = curved ? 6 : 1;
-  const arc = (s: number) => FALL_PROUD + Math.min(.14, (top - landing) * .096) * 4 * s * (1 - s);
-  for (let i = 0; i < segments; i++) {
-    const t0 = i / segments, t1 = (i + 1) / segments;
-    const lo = landing + (top - landing) * t0, hi = i + 1 === segments ? top : landing + (top - landing) * t1;
-    const d0 = arc(t0), d1 = arc(t1);
-    quad(m, [at(b1, d0, lo), at(b2, d0, lo), at(b2, d1, hi), at(b1, d1, hi)], col);
-    if (curved) [b1, b2].forEach((b, k) => {
-      if (drop.ends[k]) quad(m, [at(b, 0, lo), at(b, d0, lo), at(b, d1, hi), at(b, 0, hi)], col);
+  if (curved) {
+    // Follow a jet out over the lip, then break it into uneven lobes. Evaluate
+    // the profile in world space so two independently meshed cells agree.
+    const steps = 6, columns = 4;
+    const rows = Array.from({ length: columns + 1 }, (_, i) => {
+      const u = i / columns;
+      const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
+      const across = p[0] * out[1] - p[1] * out[0];
+      const seed = top * 4.18 + (p[0] * out[0] + p[1] * out[1]) * 1.82;
+      const jet = .54 + .28 * Math.sin(across * 3.24 + seed) + .18 * Math.cos(across * 6.1 - seed);
+      const end = (drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0);
+      return Array.from({ length: steps + 1 }, (_, j) => {
+        const t = j / steps;
+        const y = j === steps ? landing : top - (top - landing) * t * t;
+        const reach = Math.min(.46, .39 * Math.sqrt(top - landing));
+        const d = FALL_PROUD + reach * (.3 + .7 * jet) * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
+        const q = at(p, d, y);
+        const tuck = end * t * (.19 + .08 * Math.sin(seed));
+        q[0] += (b2[0] - b1[0]) * tuck;
+        q[2] += (b2[1] - b1[1]) * tuck;
+        return q;
+      });
     });
+    for (let i = 0; i < columns; i++) {
+      const left = rows[i]!, right = rows[i+1]!;
+      for (let j = 0; j < steps; j++) {
+        quad(m, [left[j+1]!, right[j+1]!, right[j]!, left[j]!], col);
+      }
+    }
+    [b1, b2].forEach((b, k) => {
+      if (!drop.ends[k]) return;
+      const edge = rows[k * columns]!;
+      for (let j = 0; j < steps; j++) {
+        const lo = edge[j+1]!, hi = edge[j]!;
+        quad(m, [at(b, 0, lo[1]), lo, hi, at(b, 0, hi[1])], col);
+      }
+    });
+  } else {
+    quad(m, [at(b1, FALL_PROUD, landing), at(b2, FALL_PROUD, landing), at(b2, FALL_PROUD, top), at(b1, FALL_PROUD, top)], col);
   }
   quad(m, [at(b1, 0, top), at(b1, FALL_PROUD, top), at(b2, FALL_PROUD, top), at(b2, 0, top)], col);
-  // Its ends, where the waterfall itself ends, so no view along the cliff looks in behind it.
   if (!curved) [b1, b2].forEach((b, i) => {
     if (drop.ends[i]) quad(m, [at(b, 0, landing), at(b, FALL_PROUD, landing), at(b, FALL_PROUD, top), at(b, 0, top)], col);
   });
