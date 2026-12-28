@@ -25,7 +25,7 @@ it('uses the visible footprint for contacts, independently of scale and without 
   const geo = new THREE.BoxGeometry(4, 2, 3), mat = new THREE.MeshLambertMaterial();
   const mesh = new THREE.InstancedMesh(geo, mat, 2);
   mesh.setMatrixAt(1,new THREE.Matrix4().makeScale(0,0,0));
-  const group = { geo, mesh } as InstanceGroup;
+  const group: InstanceGroup = { geo, mesh, capacity: 2, isModel: true, instances: [], boundsStale: false };
   const list = new Map(['m:tree-apple','m:bridge-plank','m:building-home'].map(k => [k,group]));
   contacts.update(list, new THREE.Vector3(), true);
   const footprints = scene.children[0] as THREE.InstancedMesh;
@@ -73,7 +73,7 @@ it('uses the visible footprint for contacts, independently of scale and without 
 it('does not upload identical contact slots while the wind moves, but follows a changed slot', () => {
   const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial(), 1);
-  const groups = new Map([['m:tree-apple', { mesh, geo:mesh.geometry } as InstanceGroup]]);
+  const groups = new Map([['m:tree-apple', { mesh, geo:mesh.geometry, capacity: 1, isModel: true, instances: [], boundsStale: false } satisfies InstanceGroup]]);
   const focus = new THREE.Vector3();
   contacts.update(groups,focus,true);
   const footprints = scene.children[0] as THREE.InstancedMesh;

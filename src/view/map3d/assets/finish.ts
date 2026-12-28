@@ -194,10 +194,16 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         // toward a warm top highlight without flattening the lit cut ends.
         grain *= vFacing.z > .98 ? .0 : .41;
         if (vFacing.z > .98 && c.r > .98 && abs(vLocalPart.z) > .45) {
-          float ring = length(vFacing.xy - vec2(.055,-.06));
-          float rings = 1. - smoothstep(.052,.112,abs(fract(ring*2.36)-.5));
+          // Each trunk keeps its own pith and grain spacing at both ends.
+          float logID = 8. + floor(vLocalPart.x * (16./.9));
+          vec2 seed = fract(vec2(.731,.413)*logID + vec2(.42,.71));
+          vec2 offset = vFacing.xy - (seed-.5)*.46;
+          offset.x += .203*offset.y*(seed.x-.5);
+          float ring = length(offset * (vec2(.91,1.)+.16*seed));
+          float rings = 1. - smoothstep(.043,.116,abs(fract(ring*(1.84+seed.y)+seed.x*.51)-.5));
+          diffuseColor.rgb *= mix(vec3(.89,.768,.66),vec3(1.03,1.075,1.05),seed.x);
           float fade = 1.-smoothstep(.085,.34,fwidth(ring));
-          diffuseColor.rgb *= 1. - .235*rings*fade - .16*smoothstep(.77,1.,ring);
+          diffuseColor.rgb *= 1. - .295*rings*fade - .163*smoothstep(.78,1.,length(vFacing.xy));
         }
         if (vFacing.z < .6 && vLocalPart.y < .29)
           diffuseColor.rgb *= mix(.72,1.06,smoothstep(.15,.96,vFacing.y));

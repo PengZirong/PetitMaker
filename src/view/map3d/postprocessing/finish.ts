@@ -74,7 +74,7 @@ float linearDistance(vec2 uv) {
 const pass = /* glsl */ `
 vec2 uv = (floor(vMapUv / uTexel) + .5) * uTexel;
 float z = linearDistance(uv);
-vec2 radius = uTexel * clamp(.215 * uFocal / (max(1.,z) * uTexel.y), 2., 21.);
+vec2 radius = uTexel * clamp(.162 * uFocal / (max(1.,z) * uTexel.y), 2., 15.);
 // Reconstruct the local slope from the shallower of two one-sided differences.
  // Never borrow a derivative across a foreground silhouette.
 vec2 dx = vec2(uTexel.x,0.);
@@ -97,17 +97,24 @@ const int taps = 8;
 #else
 const int taps = 5;
 #endif
+vec2 parity = mod(floor(gl_FragCoord.xy),2.);
+vec2 turn = vec2(1.-parity.x,parity.x) * (1.-2.*parity.y);
+mat2 rotation = mat2(turn, -turn.y, turn.x);
 for (int i=0; i<taps; i++) {
+  // Four complementary orientations, locked to the pixel grid. Avoid
+  // projecting a translated copy of the object onto pale sand with each
+  // of the five depth taps. Bloom keeps the same original directions.
   float a = float(i) * 2.39996;
   vec2 dir = vec2(cos(a),sin(a));
   float ring = .22 + .78 * float(i) / float(taps-1);
-  vec2 offsetPx = floor(radius / uTexel * dir * ring + .5);
+  vec2 offsetPx = floor(radius / uTexel * (rotation * dir) * ring + .5);
   vec2 offsetUV = offsetPx * uTexel;
   float delta = z - linearDistance(uv + offsetUV);
   // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
   float plane = dot(slope,offsetPx);
-  float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.17,.62,abs(delta)));
-  shadow += fadeAO * occ * (uFinish.x + uFinish.y * (1.-ring));
+  float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.14,.46,abs(delta)));
+  float falloff = 1. - smoothstep(.34,1.19,ring);
+  shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
   vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
   halo += max(tap - .69, vec3(0.)) * (1.-ring);
 }

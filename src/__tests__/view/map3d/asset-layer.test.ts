@@ -229,7 +229,18 @@ it('ships a self-contained vertex-coloured moss stone inside the editable catalo
   expect(asset.geometry.getAttribute('color').count).toBe(asset.geometry.getAttribute('position').count);
   expect(asset.material.vertexColors).toBe(true);
   expect(asset.material.map).toBeNull();
-  expect(asset.geometry.index!.count / 3).toBeLessThanOrEqual(400);
+  const faces = asset.geometry.index!.array;
+  expect(faces.length / 3).toBeLessThanOrEqual(400);
+  // Each edge belongs to two faces. Two closed stones without holes
+  // have Euler characteristic four after export and index welding.
+  const edges = new Map<string,number>();
+  for (let i=0;i<faces.length;i+=3) for (let j=0;j<3;j++) {
+    const a=faces[i+j]!, b=faces[i+(j+1)%3]!;
+    const key = Math.min(a,b) + ':' + Math.max(a,b);
+    edges.set(key,(edges.get(key) ?? 0)+1);
+  }
+  expect(new Set(edges.values())).toEqual(new Set([2]));
+  expect(asset.geometry.getAttribute('position').count - edges.size + faces.length/3).toBe(4);
   expect(asset.geometry.boundingBox!.min.distanceTo(bounds.min)).toBeLessThan(1e-5);
   expect(asset.geometry.boundingBox!.max.distanceTo(bounds.max)).toBeLessThan(1e-5);
   asset.dispose();

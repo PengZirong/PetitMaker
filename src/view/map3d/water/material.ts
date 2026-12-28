@@ -181,7 +181,11 @@ if (uWaterFlags.x > .5) {
   // A narrow warm reflection against the exposed earth. The changing
   // width follows the water normals rather than the grid tessellation.
   float undercut = 1.-smoothstep(.015,.28,shore+.12*grad.y+.16*grad.x);
-  pool = mix(pool,vec3(.162,.104,.038),undercut*(1.-sea)*(.58+.27*swell));
+  float siltLip = 1.-smoothstep(.14,.574,shore+.196*grad.y+.161*grad.x);
+  vec3 earthRim = mix(vec3(.071,.057,.016),vec3(.201,.123,.037),swell);
+  pool = mix(pool,earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
+  float vein = smoothstep(.27,.454,shore)*(1.-smoothstep(.454,.543,shore));
+  pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave);
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   float glint = smoothstep(.905,.997,ripple)*smoothstep(.585,.81,crossWave);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
