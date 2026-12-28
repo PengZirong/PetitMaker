@@ -13,6 +13,7 @@ import { DEEP_WATER, zoneColor, waterColor } from '../../draw/palette';
 import type { TerrainMeshes } from '../types';
 import { emptyMesh, pushPolyTop, quad } from '../mesh-emit';
 import { PLACEMENT_GRID } from '../../../../core/game/profile';
+import { beachSlope } from './beach';
 import { shoreProfile } from './shore-profile';
 import type { CellAt, Region } from './terrain-geometry';
 
@@ -111,6 +112,7 @@ function outsideFrame(frame: Region['frame'], nx: number, ny: number): boolean {
  *  rather than a paper-thin sheet, and translucent walls floor to surface at the map frame. */
 export function emitSea(r: Region, at: CellAt): void {
   const { ground, water, frame } = r;
+  if (r.rounded && r.solid.uv) beachSlope(r, at);
   const { x, y, gx0, gz0 } = at;
   const gx1 = gx0 + 1, gz1 = gz0 + 1;
   const wc = waterColor();

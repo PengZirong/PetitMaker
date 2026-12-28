@@ -116,24 +116,30 @@ if (uWaterFlags.x > .5) {
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
   foam *= smoothstep(.32,.78,swell+.25*ripple+.32*(crossWave-.5)) * fine;
   #ifdef COAST_FIELD
-  // The sea frame has only four long quads. Sample the same distance as
-  // the inner sea in world space, including across the original map edge.
+  // The open sea and the saved rectangle share a single world-space shelf.
   float coast = max(0.,coastDistance(p));
   float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
   float shelf = 1.-smoothstep(2.8,10.4,shoal);
   vec3 lagoon = mix(vec3(.48,.81,.593),vec3(.027,.557,.572),smoothstep(.0,3.75,shoal));
   lagoon += vec3(.11,.19,.16)*grad.x;
   pool = mix(pool,lagoon,sea*shelf*.86);
+  // The shallows carry the warm colour of the sloping sand, broken by
+  // caustic ripples. Keep a moving gap between the swash and the next crest.
+  float shallows = 1.-smoothstep(.28,1.74,coast+.33*grad.x+.24*grad.y);
+  vec3 tidal = mix(vec3(.296,.464,.23),vec3(.405,.673,.379),swell);
+  pool = mix(pool,tidal,sea*shallows*.87);
   // Angled broken waves roll ashore. Suppress details smaller than a pixel.
   float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
   float bore = coast*3.34 + t*2.14 + crossSea;
   float crest = .5+.5*cos(bore+.44*sin(crossSea));
-  float travel = .73+.39*sin(t*1.45 + crossSea*.71)+.44*grad.x+.19*grad.y;
+  float travel = 1.14+.53*sin(t*1.45 + crossSea*.71)+.63*grad.x+.23*grad.y;
   float aa = min(.18,.5*fwidth(coast));
   float wash = 1.-smoothstep(travel-.37-aa,travel+.14+aa,coast);
   float backwash = 1.-smoothstep(.05,.22+aa,abs(coast-travel));
   float breaker = smoothstep(.89,.998,crest)*smoothstep(.31,.78,crossWave+.4*grad.x);
-  float surf = .38*wash+.69*backwash + .67*breaker*(1.-smoothstep(1.2,5.1,coast));
+  float lace = smoothstep(.24,.69,crossWave+.31*grad.x);
+  float surf = .089*wash + (.22+.56*lace)*backwash + .57*breaker*(1.-smoothstep(1.2,5.1,coast));
+  surf *= smoothstep(.26,.91,coast+.21*grad.x);
   foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea);
   #endif
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);

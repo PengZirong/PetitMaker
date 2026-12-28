@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
 import { bucketSpan } from '../../../core/grid/buckets';
 import { isGrassZone, isRimZone } from '../../../core/game/zones';
-import { GROUND_SLAB_Y, zoneSurface } from '../geometry/coords';
+import { GROUND_SLAB_Y, SEA_Y, zoneSurface } from '../geometry/coords';
 
 const REACH = 12;
 const SEA = 0, SAND = 1, RIM = 2, GRASS = 3;
@@ -142,8 +142,16 @@ if (vGridW.y < .09 && uLand.y > 0.) {
   }
   if (sandShare > 0. && beach > -3.22) {
     float eddy = meadowNoise(vGridW.xz*.58) - .5;
-    float wash = smoothstep(-2.75, -.15, beach + .91*eddy) * sandShare;
-    diffuseColor.rgb *= mix(vec3(1.),vec3(.69,.57,.48),wash);
+    float wash = smoothstep(-2.96, -.19, beach + 1.16*eddy) * sandShare;
+    float slope = 1. - smoothstep(${SEA_Y.toFixed(3)}, ${GROUND_SLAB_Y.toFixed(3)},vGridW.y);
+    // Saturated sand carries into a thin film of green water on the slope.
+    // Avoid painting the deep floor or the vertical faces of the grass bank.
+    float apron = float(vGridW.y > ${(SEA_Y-.112).toFixed(3)}) * smoothstep(.45,.94,edge.g);
+    float noiseSand = meadowNoise(vGridW.xz*5.7);
+    vec3 dampSand = vec3(.59,.275,.127)*(1.+.36*eddy+.1*(noiseSand-.5));
+    vec3 wading = vec3(.292,.446,.253)*(1.+.21*eddy);
+    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.78);
+    diffuseColor.rgb = mix(diffuseColor.rgb,wading,slope*apron*sandShare);
   }
 }
 `;

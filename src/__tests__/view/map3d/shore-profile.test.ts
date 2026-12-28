@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeState, setTerrain, setZone } from '../../_support/map-state';
 import { TerrainType } from '../../../core/model/types';
-import { OFF_MAP_ZONE } from '../../../core/game/zones';
+import { OFF_MAP_ZONE, SAND_ZONE } from '../../../core/game/zones';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import { surfaceAt } from '../../../view/map3d/geometry/terrain/pick';
 import { SEA_Y, GROUND_SLAB_Y } from '../../../view/map3d/geometry/coords';
@@ -66,4 +66,34 @@ it('adds overhanging turf at a right-angle river bend without rounding the edita
     }
   }
   expect(bends.size).toBe(4);
+});
+
+it('rolls beach corners into open water without altering the saved shoreline, picking or chunk joins', () => {
+  const state = makeState(32,16);
+  for (let x=0; x<32; x++) {
+    setZone(state,x,7,SAND_ZONE);
+    setZone(state,x,8,OFF_MAP_ZONE);
+    setZone(state,x,9,SAND_ZONE);
+  }
+  setZone(state,14,7,OFF_MAP_ZONE);
+  const before = surfaceAt(state,0,.25);
+  const slope = (cx: number) => {
+    const classic = buildChunkTerrain(state,cx,0);
+    const { ground, water } = buildChunkTerrain(state,cx,0,true);
+    expect(water).toEqual(classic.water);
+    expect(ground.uv?.length).toBe(ground.positions.length/3*2);
+    const h = new Map<number,number>();
+    for (let i = 0; i < ground.positions.length; i += 3) {
+      const x = ground.positions[i]!, z = ground.positions[i+2]!, y = ground.positions[i+1]!;
+      if (x === 0 && z>=0 && z<=1) h.set(z,Math.max(h.get(z) ?? -Infinity,y));
+    }
+    expect(h.get(0)).toBe(GROUND_SLAB_Y);
+    expect(h.get(.25)).toBeGreaterThan(SEA_Y);
+    expect(h.get(.25)).toBeLessThan(GROUND_SLAB_Y);
+    expect(h.get(.5)).toBeLessThan(SEA_Y);
+    return h;
+  };
+  expect(slope(0)).toEqual(slope(1));
+  expect(surfaceAt(state,0,.25)).toEqual(before);
+  expect(buildChunkTerrain(state,0,0,false,true).ground.positions).toEqual(buildChunkTerrain(state,0,0).ground.positions);
 });

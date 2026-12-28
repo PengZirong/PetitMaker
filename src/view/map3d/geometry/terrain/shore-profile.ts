@@ -78,11 +78,18 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
   for (const d of [.025, reach]) {
     if (!wet(d,.017) || !wet(.017,d) || wet(-.017,d) || wet(d,-.017)) return;
   }
-  const edge = (t: number) => {
+  const arcLength = Math.PI * .5 * reach;
+  const around: Along = (distance, extra, h) => {
+    const t = distance / arcLength;
     const angle = Math.PI * .5 * t;
     const s = reach * (1 - Math.cos(angle)), out = reach * (1 - Math.sin(angle));
-    return [at(s, out, GROUND_SLAB_Y - .011 * Math.sin(Math.PI*t)),
-      at(s + .027*(1-t), out + .027*t, SEA_Y - .019)] as const;
+    const ripple = .017 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t);
+    return at(s+(extra+ripple)*Math.cos(angle),out+(extra+ripple)*Math.sin(angle),
+      h - .011*Math.sin(Math.PI*t));
+  };
+  const edge = (t: number) => {
+    const d = t*arcLength;
+    return [around(d,0,GROUND_SLAB_Y),around(d,.052,SEA_Y-.019)] as const;
   };
   const root = at(0,0,GROUND_SLAB_Y);
   let prev = edge(0);
@@ -95,7 +102,10 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
     quad(mesh, [prev[0], next[0], next[1], prev[1]], color);
     prev = next;
   }
-  tuft(r.ground,at,.131,seed);
+  // Carry the same broken turf edge around the curve so it does not
+  // terminate abruptly at a bare semicircle of sediment.
+  fringe(r.ground,around,arcLength,seed,color,false,false);
+  if (seed > .32) tuft(r.ground,around,arcLength*(.25+seed*.48),seed);
 }
 
 /** The directed segment has water on its left. Preserve both the exact top
@@ -147,8 +157,8 @@ export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb
   if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);
   if (inlet) {
     // Nest an asymmetric group of stones against the toe of each inward turn.
-    pebble(mesh, at, .24, 1.12 + .18*seed, seed);
-    pebble(mesh, at, .123, .86, sample(seed, 3));
+    if (seed > .24) pebble(mesh, at, .19 + .094*seed, .83 + .32*seed, seed);
+    if (seed > .63) pebble(mesh, at, .132, .62, sample(seed, 3));
   } else if (seed < .42) {
     pebble(mesh, at, length * .43, .64 + seed * .84, sample(seed, 1));
     if (length > .47 && seed < .21) pebble(mesh, at, length * .77, .42 + seed * .86, sample(seed, 2));
