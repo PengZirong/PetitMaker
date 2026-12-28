@@ -303,3 +303,79 @@ it('opens the five petals away from the throat while buds stay compact', () => {
   });
   expect(samples[1]!).toBeGreaterThan(2 * samples[0]!);
 });
+
+it('keeps the centre of the ginkgo crown covered from every azimuth', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  for (const detail of [2, 3] as const) {
+    const tree = new THREE.Mesh(crown('tree-ginkgo', box, detail)!, material);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const eye = new THREE.Vector3(Math.sin(a), .87, Math.cos(a)).normalize();
+      for (const x of [-.17, 0, .17]) {
+        const target = new THREE.Vector3(x * Math.cos(a), 3.51, -x * Math.sin(a));
+        const ray = new THREE.Raycaster(target.addScaledVector(eye, 5), eye.clone().negate());
+        expect(ray.intersectObject(tree)[0]?.point.y).toBeGreaterThan(3.36);
+      }
+    }
+    tree.geometry.dispose();
+  }
+  material.dispose();
+});
+
+it('leaves the flower centres exposed through the surrounding skirts from all sides', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const tree = new THREE.Mesh(crown('tree-peach', box, 2)!, material);
+  const geometry = tree.geometry, indices = geometry.index!;
+  const position = geometry.getAttribute('position'), mask = geometry.getAttribute('aLeafPaint');
+  // Find the common root of the five petal fans, excluding their pollen caps.
+  const spokes = new Map<number, number>();
+  for (let j = 0; j < indices.count; j += 3) {
+    const root = indices.getX(j);
+    if (mask.getZ(root) < 0) spokes.set(root, (spokes.get(root) ?? 0) + 1);
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3, eye = new THREE.Vector3(Math.sin(a), .51, Math.cos(a)).normalize();
+    let exposed = 0;
+    for (const [root, count] of spokes) {
+      if (count < 20) continue;
+      const target = new THREE.Vector3().fromBufferAttribute(position, root);
+      const ray = new THREE.Raycaster(target.addScaledVector(eye, 5), eye.clone().negate());
+      const hit = ray.intersectObject(tree)[0];
+      if (hit?.face && hit.distance > 4.7 && mask.getZ(hit.face.a) < 0) exposed++;
+    }
+    expect(exposed).toBeGreaterThanOrEqual(8);
+  }
+  geometry.dispose();
+  material.dispose();
+});
+
+it('roots every ginkgo fan inside at least one of the closed foliage shells', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const direction = new THREE.Vector3(.07, 1, .13).normalize();
+  for (const detail of [1, 2, 3] as const) {
+    const g = crown('tree-ginkgo', box, detail)!;
+    const paint = g.getAttribute('aLeafPaint'), pos = g.getAttribute('position'), index = g.index!;
+    const shells: number[] = [];
+    // Fan weights peak at .61. Every shell triangle has at least one
+    // painted corner off the pole. Leave the fans themselves out of the ray test.
+    for (let j = 0; j < index.count; j += 3) {
+      const a = index.getX(j), b = index.getX(j+1), c = index.getX(j+2);
+      if (Math.max(paint.getZ(a),paint.getZ(b),paint.getZ(c)) > .65) shells.push(a,b,c);
+    }
+    g.setIndex(shells);
+    const mesh = new THREE.Mesh(g, material);
+    let fans = 0;
+    for (let i = 0; i < paint.count; i++) {
+      if (Math.abs(paint.getZ(i) - .61) > .00001) continue;
+      fans++;
+      // Count exits minus entries so intersecting two overlapping
+      // closed shells cannot cancel as they would in an odd-even test.
+      const ray = new THREE.Raycaster(new THREE.Vector3().fromBufferAttribute(pos, i), direction);
+      const winding = ray.intersectObject(mesh).reduce((n, hit) => n + Math.sign(hit.face!.normal.dot(direction)), 0);
+      expect(winding).toBeGreaterThan(0);
+    }
+    expect(fans).toBeGreaterThan(0);
+    g.dispose();
+  }
+  material.dispose();
+});
