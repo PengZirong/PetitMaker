@@ -31,6 +31,11 @@ it('uses the visible footprint for contacts, independently of scale and without 
   const footprints = scene.children[0] as THREE.InstancedMesh;
   expect(footprints.count).toBe(3);
   expect(Array.from(footprints.geometry.getAttribute('footprint').array.slice(0,3))).toEqual([0,1,2]);
+  const deck = new THREE.Matrix4();
+  footprints.getMatrixAt(1, deck);
+  expect(deck.elements[12]).toBeGreaterThan(.2);
+  expect(deck.elements[14]).toBeLessThan(-.1);
+  expect(deck.elements[13]).toBeGreaterThan(-.28);
   const ray = new THREE.Raycaster(new THREE.Vector3(0,2,0),new THREE.Vector3(0,-1,0));
   expect(ray.intersectObject(footprints)).toEqual([]);
   contacts.update(list, new THREE.Vector3(), false);

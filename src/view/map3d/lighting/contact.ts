@@ -30,7 +30,7 @@ export class ContactLayer {
         vec2 edge = abs(coord);
         float deck = (1.-smoothstep(.62,1.,edge.x)) * (1.-smoothstep(.36,1.,edge.y));
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
-        float strength = shape < .5 ? .47*root : (shape < 1.5 ? .62*deck : .39*base);
+        float strength = shape < .5 ? .47*root : (shape < 1.5 ? .69*deck : .39*base);
         vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
         gl_FragColor = vec4(ink,strength);
         #include <colorspace_fragment>
@@ -66,9 +66,9 @@ export class ContactLayer {
         this.local.makeScale(this.extent.x + .48, 1, this.extent.z + .48);
       } else {
         const size = tree ? 1.25 : .73;
-        this.local.makeScale(bridge ? 1.06 : size, 1, bridge ? 2.53 : size);
+        this.local.makeScale(bridge ? 1.17 : size, 1, bridge ? 2.68 : size);
       }
-      this.local.setPosition(0, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS : 0) + .006, 0);
+      this.local.setPosition(0, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : 0) + .006, 0);
       for (let i = 0; i < group.mesh.count && mesh.count < mesh.instanceMatrix.count; i++) {
         group.mesh.getMatrixAt(i, this.world);
         if (this.world.elements[5] === 0 || this.eye.setFromMatrixPosition(this.world).distanceToSquared(focus) > 2304) continue;
@@ -77,8 +77,8 @@ export class ContactLayer {
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.
         if (bridge) {
-          this.world.elements[12] += .16;
-          this.world.elements[14] -= .10;
+          this.world.elements[12] += .26;
+          this.world.elements[14] -= .18;
         }
         mesh.setMatrixAt(mesh.count++, this.world);
       }

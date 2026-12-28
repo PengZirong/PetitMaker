@@ -18,17 +18,16 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
   const g = new PlantShape();
   const deep = new THREE.Color('#4e9638'), light = new THREE.Color('#d5e876');
   if (kind === 'rim') {
-    // The roots sit just inside the quarter-circle of the rolled summit.
-    // Keep the fringe in its own non-pickable batch, never in the solid manifold.
-    for (let k = 0; k < 15; k++) {
-      const s = hashInts01(seed, 798, k);
-      const x = (k - 7) * .056;
-      const drift = .048 * (hashInts01(seed, 529, k) - .5);
-      g.leaf(new THREE.Vector3(x, -.049, .406), new THREE.Vector3(drift, .08 + .049*s, .083 + .043*s),
-        .039 + .018*s, [new THREE.Color('#42762b'), new THREE.Color('#aacc47')], [.024, .003]);
-      if (k % 2 === 0) {
-        g.leaf(new THREE.Vector3(x, -.103, .466), new THREE.Vector3(-drift, -.067-.081*s, .081),
-          .061, [new THREE.Color('#6cae35'), deep], [.01, .001]);
+    // Gaps between clusters keep the grass from drawing a second contour
+    // around each summit. Root into the roll, slightly below its crest.
+    const stem = new THREE.Color('#93ba49'), tip = new THREE.Color('#d5e876');
+    for (const x of [-.29, -.04, .28]) {
+      for (let k = 0; k < 4; k++) {
+        const s = hashInts01(seed, Math.round(x*100), k);
+        const drift = (k - 1.5) * .038;
+        g.leaf(new THREE.Vector3(x + drift * .69, -.055, .42),
+          new THREE.Vector3(drift, .062 + .087*s, .036 + .052*s),
+          .021 + .012*s, [stem, tip], [.019, .002]);
       }
     }
   } else if (kind === 'shrub') {
@@ -49,9 +48,9 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
       g.oval(radial(a, 0.025, 0), radial(a, 0.09 + i * 0.022, 0.19 - i * 0.031),
         0.047, [deep, light], 0.042);
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const a = i * 2.4 + 0.82;
-      g.leaf(radial(a, 0.105, 0), radial(a, 0.072, 0.12 - i * 0.012), 0.044, [deep, light], [0.025]);
+      g.leaf(radial(a, 0.105, 0), radial(a, 0.083, 0.146 - i * 0.012), 0.051, [deep, light], [0.025]);
     }
     if (kind === 'flowers') for (let i = 0; i < 3; i++) {
       const head = radial(i * 2.09, 0.113, 0.19 + i * 0.054);
@@ -129,7 +128,8 @@ export class Meadow {
             const rim = this.batch('rim');
             if (rim.count >= rim.instanceMatrix.count) break;
             m.makeRotationY(i * Math.PI / 2);
-            m.elements[5] = .81 + .29 * hashInts01(seed + i, x, z);
+            const variation = hashInts01(seed + i, x, z);
+            m.scale(new THREE.Vector3(.64 + variation * .5, .56 + .79 * variation, 1));
             m.setPosition(x - width / 2, surfaceY(t.elevation), z - height / 2);
             rim.setMatrixAt(rim.count++, m);
           }

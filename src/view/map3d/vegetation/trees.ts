@@ -138,7 +138,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     if (palette[3] && detail && i < 5) {
       // Insert the stalk deep inside the fluted hull rather than relying on
       // a smooth ellipsoid estimate. Its end is embedded in the fruit itself.
-      const fruit = radial(phase, spread * 0.872, -height * 0.48).add(center);
+      const fruit = radial(phase, spread * 0.836, -height * 0.381).add(center);
       const stalk = radial(phase, spread * 0.62, -height * 0.09).add(center);
       g.branch(stalk, fruit.clone().add(new THREE.Vector3(0, 0.076, 0)), [0.034, 0.018], wood, 4, 0.042);
       if (detail > 1) {
