@@ -16,17 +16,21 @@ export class ContactLayer {
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     vertexShader: `
       varying vec2 coord;
-      varying float shape;
+      varying float vShape;
       attribute float footprint;
       void main() {
         coord = uv * 2. - 1.;
-        shape = footprint;
+        vShape = footprint;
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
       }`,
     fragmentShader: `
       varying vec2 coord;
-      varying float shape;
+      varying float vShape;
       void main() {
+        // Perspective interpolation can turn the same per-instance ID
+        // into 2.9999998 on a neighbouring pixel. Recover the category
+        // before branching so a circular root never leaks the box fallback.
+        float shape = floor(vShape + .5);
         float root = 1.-smoothstep(.12,1.,length(coord));
         vec2 edge = abs(coord);
         float deck = (1.-smoothstep(.62,1.,edge.x)) * (1.-smoothstep(.36,1.,edge.y));
