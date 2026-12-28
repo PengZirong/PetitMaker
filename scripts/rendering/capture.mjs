@@ -18,7 +18,7 @@ page.on('pageerror',e=>{ errors.push(e.message); console.error(e) })
 page.on('console',m=>{if(m.type()==='error'){console.error(m.text().slice(0,1800));if(/shader|WebGL/i.test(m.text())) errors.push(m.text())}})
 await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
  const response=await route.fetch()
- await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene;\n'})
+ await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene; window.store = useEditorStore;\n'})
 })
 page.setDefaultTimeout(240000)
 const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
@@ -32,7 +32,7 @@ await page.locator('#root canvas').first().waitFor({state:'attached'})
 await page.waitForTimeout(900)
 console.log('booted')
 await page.evaluate(async quality=>{
- window.store=(await import('/src/state/store.ts')).useEditorStore
+ if(!window.store)throw Error('Editor registry was not installed')
  const s=store.getState()
  s.setGridMode('off')
  s.setShowChunkBounds(false)
@@ -78,10 +78,14 @@ for(const map of maps){
  await page.evaluate(mode=>{
    const s=store.getState()
    const environment=['night','sunset','snow'].includes(mode)?mode:'day'
-   s.setRenderProfile({...s.renderProfile,environment,post:mode!=='raw',ultra:mode==='ultra'})
+   s.setRenderProfile({...s.renderProfile,environment,post:mode!=='raw',ao:mode!=='noao',contact:mode!=='noao',ultra:mode==='ultra'})
    s.setHighQualityPreview(mode!=='classic')
  },mode)
  await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic') && liveScene().profile===store.getState().renderProfile,mode)
+ if(mode==='noshadow')await page.evaluate(()=>{
+   const s=liveScene()
+   s.renderer.shadowMap.enabled=false
+ })
  if(mode==='unlit')await page.evaluate(()=>{
    // Last mode only. Restore just the stock directional, hemisphere and atmosphere.
    const s=liveScene()
