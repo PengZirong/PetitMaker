@@ -10,7 +10,7 @@ it('uses a bounded set of asymmetric fan silhouettes at constant triangle cost',
   for (const kind of [0, 1, 2]) {
     const plant = new PlantShape();
     plant.fan(new THREE.Vector3(), new THREE.Vector3(0, -0.2, 0.48), 0.23,
-      [new THREE.Color('#b45d25'), new THREE.Color('#ffe565')], 0.03, kind, 0.08);
+      [new THREE.Color('#b45d25'), new THREE.Color('#ffe565')], { bend: .03, kind, tilt: .08 });
     const geo = plant.geometry();
     expect(geo.index!.count).toBe(24);
     outlines.add(Array.from(geo.getAttribute('position').array).join(','));
@@ -209,7 +209,7 @@ it('uses rounded young fans and continuous tapered rings on the trunk', () => {
   trunk.dispose();
   const leaf = new PlantShape();
   leaf.fan(new THREE.Vector3(), new THREE.Vector3(0, -.09, .27), .147,
-    [new THREE.Color('#ac6132'), new THREE.Color('#ffe478')], .04, 0, .15);
+    [new THREE.Color('#ac6132'), new THREE.Color('#ffe478')], { bend: .04, kind: 0, tilt: .15 });
   const geo = leaf.geometry();
   expect(geo.index!.count / 3).toBe(6);
   geo.dispose();
@@ -233,7 +233,7 @@ it('cools sheltered leaves and petals once, leaving wood and sunlit tips alone',
   const shape = new PlantShape();
   const up = new THREE.Vector3(0, 1, 0), white = new THREE.Color(1, 1, 1);
   for (const [x, y, mask] of [[0, 1, 1], [0, 1, -1], [0, 1, 0], [0, 3, 1], [2, 1, 1]] as const) {
-    shape.vertex(new THREE.Vector3(x, y, 0), up, white, .05, 0, 0, mask);
+    shape.vertex(new THREE.Vector3(x, y, 0), up, white, .05, [0, 0, mask]);
   }
   const canopy = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 1);
   const a = shape.geometry(), b = shape.geometry();
@@ -256,7 +256,7 @@ it('mixes rounded and long blades at equal cost with the same attachment', () =>
   const root = new THREE.Vector3(.5, 2.5, .1), axis = new THREE.Vector3(.4, -.3, .1);
   const [a, b] = [false, true].map(round => {
     const plant = new PlantShape();
-    plant.drape(root, axis, .2, -.12, [new THREE.Color('#357845'), new THREE.Color('#8fcc6c')], { bend: .07, round });
+    plant.drape(root, axis, .2, [new THREE.Color('#357845'), new THREE.Color('#8fcc6c')], { roll: -.12, bend: .07, round });
     return plant.geometry();
   }) as [THREE.BufferGeometry, THREE.BufferGeometry];
   expect(a.index!.array).toEqual(b.index!.array);
@@ -266,4 +266,40 @@ it('mixes rounded and long blades at equal cost with the same attachment', () =>
     expect(origin.distanceTo(root)).toBeLessThan(.0001);
     g.dispose();
   }
+});
+
+it('uses less geometry for blossom sprays and wrapped ginkgo skirts at each scale', () => {
+  // Previous single-instance triangle budgets, including the reduced sun pass.
+  const budgets = [
+    ['tree-ginkgo', [264,648,1562,2306], [264,606,819,1107]],
+    ['tree-peach', [434,1502,2308,4220], [314,522,618,898]],
+  ] as const;
+  for (const [id, full, depth] of budgets) {
+    for (const level of [0,1,2,3] as const) {
+      const g = crown(id, box, level)!;
+      expect(g.index!.count / 3).toBeLessThan(full[level]);
+      expect((g.userData.shadowCount ?? g.index!.count) / 3).toBeLessThan(depth[level]);
+      expect(g.boundingBox!.max.y).toBeCloseTo(4);
+      g.dispose();
+    }
+  }
+});
+
+it('opens the five petals away from the throat while buds stay compact', () => {
+  const samples = [.15, .35].map(radius => {
+    const plant = new PlantShape();
+    plant.blossom(new THREE.Vector3(), new THREE.Vector3(0,0,1), .41, radius, { bend: .07, close: false });
+    const geo = plant.geometry();
+    const pos = geo.getAttribute('position');
+    const painted = geo.getAttribute('aLeafPaint');
+    let width = 0, depth = 0;
+    for (let i = 0; i < pos.count; i++) {
+      expect(painted.getZ(i)).toBe(-1);
+      width = Math.max(width, Math.hypot(pos.getX(i), pos.getY(i)));
+      depth = Math.max(depth, pos.getZ(i));
+    }
+    geo.dispose();
+    return width / depth;
+  });
+  expect(samples[1]!).toBeGreaterThan(2 * samples[0]!);
 });
