@@ -37,3 +37,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 .ruff_cache/
+
+/artifacts/visual-regression/
+/.vitest-cache/

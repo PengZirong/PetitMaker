@@ -1,0 +1,171 @@
+// npx vite-node scripts/rendering/scenes.mts /tmp/scenes
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+import { DEFAULT_MAP } from '../../src/config/maps';
+import { createGridState } from '../../src/core/model/planet/template';
+import { placeObjectCommand } from '../../src/core/model/command-build';
+import { TerrainType } from '../../src/core/model/types';
+import { __setSequentialIds } from '../../src/core/model/object-id';
+import { createDefaultRegistry } from '../../src/rules';
+import { createExecutor } from '../../src/state/executor';
+import { buildSaveFile } from '../../src/io/save/json-codec';
+import { loadParsedSave } from '../../src/io/save/open-save';
+import { parseSave } from '../../src/io/save/parse';
+import { islandBounds } from '../../src/view/map3d/camera/controls';
+
+import { generateTerrain } from '../../src/tools/generation';
+import { defaultConfig } from '../../src/tools/generation/recipe';
+import { MAP_FILE_FORMAT } from '../../src/io/save/format';
+
+__setSequentialIds();
+const out = process.argv[2] ?? '/tmp/scenes';
+mkdirSync(out, { recursive: true });
+const views: Record<string, unknown> = {};
+const bounds = islandBounds(DEFAULT_MAP, 0);
+const trees = ['tree-fir', 'tree-apple', 'tree-peach', 'tree-ginkgo', 'tree-plum'];
+const flowers = ['flower-daisy-yellow', 'flower-violet', 'flower-rose', 'decoration-wildgrass'];
+
+for (const key of 'ABCDEF') {
+  const state = createGridState(DEFAULT_MAP);
+  const registry = createDefaultRegistry();
+  const exec = createExecutor(state, registry);
+  const stroke = exec.beginStroke();
+  const cx = key === 'D' ? 68 : 58;
+  const cy = key === 'D' ? 128 : 45;
+  const tx = cx - DEFAULT_MAP.width / 2 - (bounds.centerX ?? 0);
+  const tz = cy - DEFAULT_MAP.height / 2 - (bounds.centerZ ?? 0);
+  const cameras = {
+    overview: { az: 0, el: 89, dist: 1.13, tx: 0, tz: 0 },
+    build: { az: 0, el: 65, dist: 0.25, tx, tz },
+    medium: { az: 21, el: 34, dist: 0.15, tx, tz },
+    play: { az: -12, el: 23, dist: 0.102, tx, tz },
+    close: { az: 16, el: 28, dist: 0.065, tx, tz },
+  };
+  // Look along the shore, with open water behind the parasols.
+  if (key === 'D') {
+    for (const shot of [cameras.medium, cameras.play, cameras.close]) shot.az += 130;
+  }
+  views[key] = cameras;
+  let seq = 0;
+  const place = (catalogId: string, x: number, y: number) => {
+    x += cx; y += cy;
+    const elevation = state.cells[Math.floor(y)]![Math.floor(x)]!.terrain?.elevation ?? 0;
+    const id = key + ++seq;
+    return exec.execute(placeObjectCommand({ id, catalogId, position: { x, y }, rotation: 0, elevation })).success;
+  };
+  if (key === 'A') {
+    for (let y = -19; y <= 19; y++) for (let x = -19; x <= 19; x++) {
+      const water = Math.abs(x - (y > 6 ? Math.round(3 * Math.sin((y - 6) / 4)) : 0)) <= 2 && y >= -16;
+      const edge = y - Math.floor(Math.max(0, Math.abs(x) - 4) * 0.54);
+      const elevation = edge < -12 ? 3 : edge < -8 ? 2 : edge < -4 ? 1 : 0;
+      if (water || elevation) state.cells[cy + y]![cx + x]!.terrain = {
+        type: water ? TerrainType.Water : TerrainType.Mountain, elevation,
+      };
+    }
+    state.cellsVersion++;
+    for (let y = 1; y < 4; y += 0.5) {
+      if (place('bridge-plank', 0, y)) break;
+    }
+    for (let x = -14; x <= 14; x++) if (Math.abs(x) > 2) place('path-garden-stone', x, 1);
+    for (let i = 0; i < 130; i++) {
+      const x = (i * 19 % 33) - 16, y = (i * 7 % 23) - 14;
+      if (Math.abs(x) < 4 || (y > 0 && Math.abs(x) < 8)) continue;
+      place(trees[i % trees.length]!, x, y);
+      place(i % 4 ? flowers[i % flowers.length]! : 'decoration-hedge-fence', x + 1, y + 1);
+    }
+  }
+
+  const lamp = 'decoration-laneway-streetlamp';
+  const bench = 'furniture-park-bench';
+  if (key === 'B') {
+    place('building-myhouse', -2, -6);
+    for (let x = -10; x <= 10; x++) {
+      if (Math.abs(x) > 1) place('outdoor-rustic-wooden-fence', x, 6);
+      for (const y of [1, 2]) place('path-garden-stone', x, y);
+    }
+    for (let y = -1; y <= 11; y++) {
+      for (const x of [-1, 0, 1]) place('path-garden-stone', x, y);
+    }
+    for (const sign of [-1, 1]) {
+      place(lamp, sign * 3, 3);
+      place(bench, sign * 6, -1);
+      place('tree-peach', sign * 8, -4);
+      place('tree-fir', sign * 4, -7);
+      place('tree-apple', sign * 10, 4);
+      for (let i = 0; i < 12; i++) place(flowers[i % 3]!, sign * (4 + i % 6), 4 + Math.floor(i / 6));
+    }
+  }
+  if (key === 'C') {
+    for (let y = -18; y <= 18; y++) {
+      const trail = Math.round(2 * Math.sin(y / 4));
+      place('path-rustic-dirt', trail, y);
+      place('path-rustic-dirt', trail + 1, y);
+      if (y % 2) continue;
+      for (let x = -16; x <= 16; x += 2) {
+        if (Math.abs(x - trail) < 2) continue;
+        const n = (x + 16) * 23 + (y + 18) * 13;
+        place(trees[n % trees.length]!, x + (n % 7 < 3 ? 0 : 1), y);
+        place(flowers[(n >> 1) % flowers.length]!, x, y + 1);
+      }
+    }
+  }
+  if (key === 'D') {
+    for (let x = -13; x <= 13; x += 6) {
+      place('decoration-green-street-patio-umbrella', x, 0);
+      place('furniture-sunflower-lounger', x + 2, 1);
+      place('decoration-stone-garden-mossy-rock', x, 4 + Math.round(Math.sin(x)));
+      place(bench, x, -4);
+      place('tree-mango', x, -7);
+    }
+  }
+  if (key === 'E') {
+    for (let y = -15; y <= 16; y++) for (let x = -20; x <= 20; x++) {
+      if (y <= -5) state.cells[cy + y]![cx + x]!.terrain = { type: TerrainType.Mountain, elevation: 1 };
+      else if (x >= 2 && x <= 5) state.cells[cy + y]![cx + x]!.terrain = { type: TerrainType.Water, elevation: 0 };
+    }
+    state.cellsVersion++;
+    place('bridge-light-wood', 3, 1);
+    for (let y = -6; y < 0; y += 0.5) if (place('ramp-park-steps', -4, y)) break;
+    const cabins = ['bamboo', 'pine', 'sunset', 'peach', 'plush', 'forest', 'wave', 'boat'];
+    for (const y of [-12, 5]) for (const x of [-16, -9, 7, 14]) place('building-' + cabins.shift() + '-cabin', x, y);
+    for (let x = -18; x <= 18; x++) {
+      for (const y of [0, 1]) place('path-cobblestone', x, y);
+      if (x % 4 === 0) {
+        place(lamp, x, -2);
+        place(bench, x, 3);
+        place('greenery-colorful-daisy-box', x + 2, 3);
+      }
+    }
+    for (let y = -15; y <= 15; y++) for (const x of [-4, -3, 12, 13]) place('path-cobblestone', x, y);
+  }
+  if (key === 'F') {
+    generateTerrain({ state, execute: cmd => exec.execute(cmd), reg: registry },
+      defaultConfig('designed', { mode: 'mixed', maxElevation: 3, seed: 42, richness: 0.8 }));
+  }
+  const violations = stroke.commit();
+  assert.deepEqual(violations, []);
+  const save = buildSaveFile(state, { view3d: cameras.medium });
+  save.metadata.savedAt = '2026-01-01T00:00:00.000Z';
+  // Synthetic test data has no editor history. Omit wall-clock provenance for repeatable bytes.
+  delete save.provenance;
+  save.format = MAP_FILE_FORMAT;
+  const json = JSON.stringify(save);
+  const loaded = loadParsedSave(parseSave(JSON.parse(json)));
+  assert(loaded.historyHolds && !loaded.unknownItems, key + ': import required repairs');
+  assert.deepEqual(registry.validatePostStroke(loaded.state), []);
+  const ids = new Set(save.objects.map(o => o.catalogId));
+  const required: Record<string, string[]> = {
+    A: ['bridge-plank', 'tree-fir', 'decoration-hedge-fence'],
+    B: ['building-myhouse', 'outdoor-rustic-wooden-fence', lamp, bench, 'path-garden-stone'],
+    C: [...trees, 'path-rustic-dirt', 'decoration-wildgrass'],
+    D: ['decoration-green-street-patio-umbrella', 'decoration-stone-garden-mossy-rock'],
+    E: ['ramp-park-steps', 'bridge-light-wood', 'building-peach-cabin', 'path-cobblestone'],
+    F: ['building-myhouse', 'tree-fir'],
+  };
+  for (const id of required[key]!) assert(ids.has(id), key + ': missing ' + id);
+  if (key === 'F') assert(save.objects.length > 3000);
+  console.log(key, save.objects.length, 'objects,', ids.size, 'types, no repairs');
+  writeFileSync(join(out, key + '.json'), json);
+}
+writeFileSync(join(out, 'views.json'), JSON.stringify(views, null, 2));

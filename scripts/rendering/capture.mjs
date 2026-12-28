@@ -1,0 +1,87 @@
+// Run against the Vite editor. Expose the matching live instance only inside this isolated browser.
+import { chromium } from 'playwright'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
+const dir = process.env.SCENES || '/tmp/scenes'
+const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
+const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
+mkdirSync(out,{recursive:true})
+const browser = await chromium.launch({executablePath: process.env.CHROME || '/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
+try {
+const page = await browser.newPage({viewport:{width:1920,height:1080}, reducedMotion:'reduce',locale:'en-US'})
+const errors=[]
+page.on('pageerror',e=>{ errors.push(e.message); console.error(e) })
+page.on('console',m=>{if(m.type()==='error'){console.error(m.text().slice(0,1800));if(/shader|WebGL/i.test(m.text())) errors.push(m.text())}})
+await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
+ const response=await route.fetch()
+ await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene;\n'})
+})
+page.setDefaultTimeout(150000)
+await page.goto(process.env.EDITOR_URL || 'http://localhost:5173',{waitUntil:'domcontentloaded'})
+console.log('navigated')
+await page.getByRole('button',{name:'Skip',exact:true}).click({timeout:120000})
+console.log('booted')
+await page.evaluate(async()=>{
+ window.store=(await import('/src/state/store.ts')).useEditorStore
+ const s=store.getState()
+ s.setGridMode('off')
+ s.setShowLayerNumbers(false)
+ s.setQuality3d('full')
+ s.setViewMode('3d')
+})
+for(const map of maps){
+ const start=Date.now()
+ if(map!=='0')await page.evaluate(async raw=>{
+ const {parseSave}=await import('/src/io/save/parse.ts')
+ const {loadParsedSave}=await import('/src/io/save/open-save.ts')
+ const {createDefaultRegistry}=await import('/src/rules/index.ts')
+ const {state,unknownItems}=loadParsedSave(parseSave(raw))
+ if(unknownItems)throw Error('Unknown objects')
+ store.getState().loadMap(state,createDefaultRegistry())
+ },read(map))
+ await page.waitForFunction(()=>window.liveScene?.()?.running)
+ console.log('scene ready',map)
+ await page.waitForTimeout(1500)
+ const loadMs=Date.now()-start
+ for(const view of views.split(',')){
+ const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view]
+ if(!angle) throw Error('Missing camera '+view)
+ await page.evaluate(angle=>{const s=liveScene();s.skipIntroAndRender();s.applyCameraAngle(angle)},angle)
+ let matrix
+ for(const mode of (process.env.MODES||'classic,hq').split(',')){
+ const before=Date.now()
+ await page.evaluate(mode=>store.getState().setHighQualityPreview(mode!=='classic'),mode)
+ await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic'),mode)
+ const switchMs=Date.now()-before
+ const data=await page.evaluate(async samples=>{
+ const s=liveScene(),r=s.renderer,g=r.getContext(),ext=g.getExtension('WEBGL_debug_renderer_info')
+ const draw=()=>{s.renderFrame();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))}
+ s.stopWater()
+ s.streamTime.value=2
+ const t=performance.now()
+ draw()
+ const firstDrawMs=performance.now()-t
+ const times=[]
+ for(let i=0;i<samples;i++){const t=performance.now();draw();times.push(performance.now()-t)}
+ const png=r.domElement.toDataURL()
+ const sorted=[...times].sort((a,b)=>a-b)
+ return {png,times,firstDrawMs,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
+ calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles,memory:r.info.memory,
+ renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
+ objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
+ },Number(process.env.SAMPLES||3))
+ const {png,...metrics}=data
+ const base=out+'/'+map+'-'+view+'-'+mode
+ writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
+ writeFileSync(base+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...metrics},null,2))
+ console.log(base,metrics.width,metrics.height,metrics.calls,metrics.fps)
+ const pose=JSON.stringify([metrics.matrix,metrics.projection])
+ if(matrix&&matrix!==pose)throw Error('Camera moved')
+ matrix=pose
+ if(process.env.UI)await page.screenshot({path:base+'-editor.png'})
+ if(errors.length)throw Error(errors.join('\n'))
+ }
+ }
+}
+}finally{await browser.close()}
