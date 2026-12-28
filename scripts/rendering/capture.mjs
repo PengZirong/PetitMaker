@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const details={
+  entry:{map:'B',tx:-28,tz:-23.35,azimuth:-4,pitch:35,fov:38.5,distance:10.6},
   house:{map:'B',tx:-28,tz:-27.5,...lenses.house},
   shore:{map:'D',tx:-17,tz:64.5,...lenses.shore},
   pier:{map:'D',tx:-51,tz:69,...lenses.pier},

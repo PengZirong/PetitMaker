@@ -118,3 +118,17 @@ npm run test:run -- --maxWorkers=1 src/__tests__/view/map3d src/__tests__/spec/i
 | R21 | 7.12 / 6.94 | 7.49 / 7.44 | 7.38 / 7.32 |
 
 R20 固定镜头的中远砖纹明显消退。R21 根据砖块投影宽度衰减纹理，小尺寸编码前后两处差值均不超过 0.12。道路外沿、门口和花茎边缘仍应单独检查。
+
+## R23 以后的固定取景
+
+先运行原场景脚本并启动本地编辑器。以下命令从仓库根目录运行，轮次号按实际调整。完整比较需要历史产物。单独重拍新版本不需要历史文件。
+
+```sh
+R=26
+EDITOR_URL=http://127.0.0.1:5173 MODES=hq SAMPLES=1 VIDEO_SECONDS=3 VIDEO_FPS=4 MOVIE_VIEW=player SWEEP=12 COAST_DETAILS=1 FIXED=ABCD DETAILS=1 node scripts/rendering/capture.mjs artifacts/visual-regression/field$R ABCD medium,player
+node scripts/rendering/field-board.mjs artifacts/visual-regression "$R" "$((R-1))"
+node scripts/rendering/verify-fields.mjs "$R"
+node scripts/rendering/asset-board.mjs "$R"
+```
+
+每轮共十二张 1920×1080 固定图，四段转镜各十二帧、四段固定录像各八帧。住宅和沿岸从 R23 开始配对，桩脚与碎浪从 R19 开始。静帧核对对象数、地图、尺寸、时钟、相机和质量选项，视频核对每一帧的姿态和投影。视频是逐帧采样，性能需另以相同样本数和尺寸测试。
