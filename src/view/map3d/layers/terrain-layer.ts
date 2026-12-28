@@ -53,7 +53,7 @@ export class TerrainLayer3D {
   /** Chunk keys an edit dirtied; `flush` remeshes them. */
   readonly dirty = new Set<string>();
   private readonly chunks = new Map<string, TerrainChunk>();
-  private readonly seaMaterials: [THREE.Material, boolean][] = [];
+  private outerWater: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> | null = null;
   private readonly restore: (() => void)[] = [];
   private fallMat: THREE.MeshLambertMaterial | null = null;
   private wetChunks = 0;
@@ -83,13 +83,13 @@ export class TerrainLayer3D {
       const material = baseMaterial.clone();
       addGridOverlay(material, this.host.gridUniforms, baseMaterial === this.wetMat ? WATER_RANK : 0);
       softenSeaEdge(material, state.template);
-      this.seaMaterials.push([material, baseMaterial === this.wetMat]);
       const geometry = toGeometry(data, 'sea frame');
       if (baseMaterial === this.wetMat) waterField(geometry);
       this.disposables.push(geometry, material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = baseMaterial === this.opaqueMat;
       if (baseMaterial === this.wetMat) {
+        this.outerWater = mesh;
         // The outer ocean shares one large sphere even for an inland view. Test each strip.
         const strips: THREE.Box3[] = [];
         for (let i = 0; i < data.positions.length; i += 12) {
@@ -109,7 +109,7 @@ export class TerrainLayer3D {
   }
 
   get hasWater(): boolean {
-    return this.wetChunks > 0 || this.seaMaterials.some(([, wet]) => wet);
+    return this.wetChunks > 0 || !!this.outerWater;
   }
 
   private coast: CoastField | null = null;
@@ -135,7 +135,7 @@ export class TerrainLayer3D {
   private syncWaterFlags(): void {
     waterControls(this.wetMat).value.copy(this.waterFlags);
     if (this.fallMat) waterControls(this.fallMat).value.copy(this.waterFlags);
-    for (const [mat, wet] of this.seaMaterials) if (wet) waterControls(mat).value.copy(this.waterFlags);
+    if (this.outerWater) waterControls(this.outerWater.material).value.copy(this.waterFlags);
   }
 
   private bevel = true;
@@ -158,8 +158,20 @@ export class TerrainLayer3D {
       this.coast = new CoastField(this.host.meshState());
       this.coast.bind(this.opaqueMat, false);
       this.coast.bind(this.wetMat, true);
-      for (const [mat, wet] of this.seaMaterials) if (wet) {
-        this.restore.push(previewMaterial(mat, 'water', time));
+      if (this.outerWater) {
+        // Depth-based outlines must see one continuous surface across the saved grid edge.
+        // Keep the fading seabed depthless and discard the invisible rim of the water.
+        const frame = this.outerWater, mat = frame.material;
+        const { depthWrite, alphaTest } = mat;
+        const receiveShadow = frame.receiveShadow;
+        frame.receiveShadow = true;
+        mat.depthWrite = this.wetMat.depthWrite;
+        mat.alphaTest = 1 / 255;
+        this.restore.push(previewMaterial(mat, 'water', time), () => {
+          frame.receiveShadow = receiveShadow;
+          mat.depthWrite = depthWrite;
+          mat.alphaTest = alphaTest;
+        });
         this.coast.bind(mat, true);
       }
     } else this.releasePreview();

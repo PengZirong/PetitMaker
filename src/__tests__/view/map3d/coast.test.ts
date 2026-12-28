@@ -61,3 +61,39 @@ it('shares one texture per scene and releases it once on each exit and direct HQ
     expect(compile(layer.wetMat)).toBeUndefined();
   }
 });
+
+it('preserves water depth, lighting and open-sea samples across the HQ frame seam', () => {
+  const state = makeState(8,8);
+  state.template.chunkGrid = { origin: { x: -4, y: -4 }, columns: 1, rows: 1 };
+  for (let x = 0; x < 8; x++) setZone(state,x,7,OFF_MAP_ZONE);
+  const scene = new THREE.Scene();
+  const layer = new TerrainLayer3D({
+    scene, meshState: () => state, hiddenLayers: () => new Set(),
+    numbersShown: () => false, gridUniforms: createGridUniforms(),
+  });
+  layer.drape();
+  layer.buildAll(state);
+  const frame = scene.children.find(m => m instanceof THREE.Mesh &&
+    m.material.customProgramCacheKey().includes('sea-edge') && m.geometry.hasAttribute('aWaterField')) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+  const time = { value: 0 };
+  for (const enabled of [false, true, false, true]) {
+    layer.setPreview(enabled,time);
+    layer.flush();
+    const inner = scene.children.find(m => m instanceof THREE.Mesh && m.material === layer.wetMat) as THREE.Mesh;
+    expect(frame.receiveShadow).toBe(inner.receiveShadow);
+    expect(frame.material.depthWrite).toBe(enabled && layer.wetMat.depthWrite);
+    expect(frame.material.alphaTest).toBe(enabled ? 1 / 255 : 0);
+    if (!enabled) continue;
+    const pos = inner.geometry.getAttribute('position');
+    const samples = Array.from({ length: pos.count }, (_, i) => i).filter(i => pos.getZ(i) === 4);
+    expect(samples.length).toBeGreaterThan(0);
+    const sample = (geometry: THREE.BufferGeometry, i: number) => {
+      const field = geometry.getAttribute('aWaterField');
+      return [field.getX(i),field.getY(i),field.getZ(i),field.getW(i)];
+    };
+    const openSea = sample(frame.geometry,0);
+    expect(openSea).toEqual([0,0,1,1]);
+    for (const i of samples) expect(sample(inner.geometry,i)).toEqual(openSea);
+  }
+  layer.dispose();
+});
