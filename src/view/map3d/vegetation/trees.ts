@@ -29,14 +29,19 @@ const SKIRTS = [[0.68, 0.12, 1.02, -0.59], [0.39, 0.58, 1, -0.09],
   [0.035, 0.87, 0.78, 0.35]] as const;
 
 function leafyBough(g: PlantShape, center: THREE.Vector3, width: number, height: number,
-  low: THREE.Color, high: THREE.Color, detail: 1 | 2 | 3, seed: number, phase: number): void {
+  low: THREE.Color, high: THREE.Color, detail: 1 | 2 | 3, seed: number,
+  { phase, fine }: { phase: number; fine: boolean }): void {
   const bend = center.y * 0.025;
   g.tuft(center, new THREE.Vector3(width * 0.81, height * 0.9, width * 0.79),
     [low, high], detail === 3 ? [9, 5] : [7, 3], [bend * 0.82, -0.11, 0.73]);
   for (let j = 0; j < SKIRTS.length; j++) {
     const [start, lift, end, drop] = SKIRTS[j]!;
     const count = detail === 3 ? 22 - 2 * j : (detail === 1 ? 9 : 15) - 2 * j;
+    // Local runs of young tips alternate with mature blades on the two
+    // lower skirts only. Cap the extra faces at two for every five blades.
+    const offset = Math.floor(seedHash01(seed, j + 321) * 5);
     for (let k = 0; k < count; k++) {
+      const short = fine && j < 2 && (k + offset) % 5 < 2;
       const m = j * 89 + k;
       const step = 2 * Math.PI / count;
       const a = phase + 0.71 * j + step * (k + 0.24 * seedHash01(seed, m));
@@ -55,8 +60,12 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, width: number, height:
       const tip = low.clone().lerp(high, .08 + .33 * j + .22 * seedHash01(seed, m + 111))
         .multiplyScalar(exposure);
       const base = low.clone().lerp(high, .14 * j).multiplyScalar(.54 + .42 * outer);
+      if (short) {
+        axis.y *= .74 + .14 * seedHash01(seed, m + 273);
+        tip.lerp(high, .10);
+      }
       g.drape(root, axis, half, 0.40 * (seedHash01(seed, m + 130) - 0.5),
-        [base, tip], bend);
+        [base, tip], { bend, short });
     }
   }
 }
@@ -166,7 +175,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     const taper = pine ? -0.54 : fan ? -0.26 : -0.14;
     if (broad && detail) {
       const aspect = (mango ? .85 : id === 'tree-plum' ? .74 : .9) * habit.depth;
-      leafyBough(g, center, spread, height * aspect, low, high, detail, seed + i * 613, phase);
+      leafyBough(g, center, spread, height * aspect, low, high, detail, seed + i * 613, { phase, fine: !mango });
     } else {
       // At overview scale the fluted hull also stands in for the leaf lip.
       const hull = !detail && fan ? spread + 0.246 : spread;
@@ -212,7 +221,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         const anchor = radial(a, spread * .86, height * (.11 + v * .16)).add(center);
         const tip = low.clone().lerp(high, .14 + v * .28);
         g.drape(anchor, radial(a, spread * .34, -height * (.59 + v * .21)),
-          spread * 4.1 / count, (v - .5) * .33, [low, tip], h * .023);
+          spread * 4.1 / count, (v - .5) * .33, [low, tip], { bend: h * .023 });
       }
     }
     const sprays = fan || broad ? 0 : (peach ? [0, 1, 3, 7] : [0, 1, 3, 6])[detail]!;

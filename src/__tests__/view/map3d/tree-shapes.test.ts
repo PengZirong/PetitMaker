@@ -150,3 +150,25 @@ it('keeps the mango root flare inside its planting cell and exposes ripe fruit t
   }
   mat.dispose();
 });
+
+it('mixes small paired tips into the fruit-tree rim within five percent of the previous face count', () => {
+  const previous = [270, 1281, 2221, 3264];
+  for (const id of ['tree-apple', 'tree-plum', 'tree-avocado', 'tree-mango']) {
+    for (const detail of [0, 1, 2, 3] as const) {
+      const geo = crown(id, box, detail)!;
+      const paint = geo.getAttribute('aLeafPaint');
+      let shoots = 0;
+      for (let i = 0; i < paint.count; i++) {
+        if (Math.abs(paint.getZ(i) - .85) < .00001) shoots++;
+      }
+      if (id === 'tree-mango' || !detail) {
+        expect(shoots).toBe(0);
+      } else {
+        expect(shoots).toBeGreaterThan(0);
+        expect(geo.index!.count / 3).toBe(previous[detail]! + shoots);
+        expect(geo.index!.count / 3).toBeLessThanOrEqual(previous[detail]! * 1.05);
+      }
+      geo.dispose();
+    }
+  }
+});

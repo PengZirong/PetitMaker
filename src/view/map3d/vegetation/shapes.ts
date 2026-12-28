@@ -25,6 +25,11 @@ const BROAD_EDGE = [[-.87, .34], [-.96, .73], [-.47, .95],
 const PAIRED_EDGE = [[-.94, .56], [-.57, .96], [-.12, .78],
   [.29, 1], [.84, .86], [.95, .42]] as const;
 
+// Two short blades overlap at a shaded notch. One additional triangle
+// gives each blade a broad rounded end instead of a single long point.
+const SHORT_EDGE = [[-.97, .42], [-.86, .77], [-.48, .83], [-.04, .53],
+  [.28, .93], [.76, .88], [.98, .48]] as const;
+
 const UP = new THREE.Vector3(0, 1, 0);
 export const radial = (angle: number, radius: number, height: number) =>
   new THREE.Vector3(Math.sin(angle) * radius, height, Math.cos(angle) * radius);
@@ -114,14 +119,14 @@ export class PlantShape {
    * The off-axis tip and different sky normals across the fold keep the lip
    * readable when the camera looks down on a fully lit crown. */
   drape(root: THREE.Vector3, axis: THREE.Vector3, width: number, roll: number,
-    [base, tip]: [THREE.Color, THREE.Color], bend: number): void {
+    [base, tip]: [THREE.Color, THREE.Color], { bend, short = false }: { bend: number; short?: boolean }): void {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 0.92, axis.z).normalize();
     // Paint small, overlapping shadows across the broad blades with the
     // existing mipmapped tile. A shared projection avoids a stamp per leaf.
     const u = root.x * .58 + root.y * .13, v = root.z * .58 - root.y * .41;
-    const k = this.vertex(root, n, base, bend * 0.78, u, v, .67);
-    const edge = roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
+    const k = this.vertex(root, n, base, bend * 0.78, u, v, short ? .85 : .67);
+    const edge = short ? SHORT_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
     for (let j = 0; j < edge.length; j++) {
       const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
@@ -129,8 +134,16 @@ export class PlantShape {
       const normal = n.clone().addScaledVector(side, 0.31 * x - roll);
       normal.y += 0.54 - 0.86 * t * t;
       const light = base.clone().lerp(tip, .19 + .81 * t).multiplyScalar(1 - .16 * x * x);
-      this.vertex(p, normal.normalize(), light, bend * (.78 + .22 * t),
-        p.x * .58 + p.y * .13, p.z * .58 - p.y * .41, .67 - .31 * t);
+      if (short) {
+        // Anchor a denser crop of the shared tile at the shoot, oriented
+        // down its own axis. The inner crease stays in shade as it sways.
+        light.multiplyScalar(j === 3 ? .58 : x < 0 ? .91 : 1.08);
+        this.vertex(p, normal.normalize(), light, bend * (.78 + .22 * t),
+          u + .21 * x + roll * t, v + .43 * t, .85 - .24 * t);
+      } else {
+        this.vertex(p, normal.normalize(), light, bend * (.78 + .22 * t),
+          p.x * .58 + p.y * .13, p.z * .58 - p.y * .41, .67 - .31 * t);
+      }
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
     }
   }
