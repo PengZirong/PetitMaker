@@ -56,6 +56,19 @@ const RAMP_SHADOW = 'directLight.color *= ( directLight.visible && receiveShadow
 function softenLambert(): void {
   const chunks = THREE.ShaderChunk;
   chunks.shadowmap_pars_fragment = filterSun(chunks.shadowmap_pars_fragment);
+  // Separate the first band of distant trees before the far haze takes
+  // over. Only materials opting into HQ and linear fog use this shoulder.
+  if (!chunks.fog_fragment.includes('petitDistance')) {
+    const fogLine = 'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );';
+    chunks.fog_fragment = chunks.fog_fragment.replace(fogLine, `${fogLine}
+      #ifdef HQ_SUN
+        float petitDistance = (vFogDepth - fogNear) / max(.001, fogFar-fogNear);
+        float nearVeil = smoothstep(.044,.257,petitDistance)
+                       * (1.-smoothstep(.33,.72,petitDistance));
+        fogFactor += .115 * nearVeil * (1.-fogFactor);
+      #endif
+    `);
+  }
   const [shade, shadowShare, from, to] = [SHADE_SHARE, SHADOW_SHARE, ...RAMP_SPAN].map((v) => v.toFixed(4));
   const rampTerm = `${shade} + ( 1.0 - ${shade} ) * smoothstep( ${from}, ${to}, 0.5 * dot( geometryNormal, directLight.direction ) + 0.5 )`;
   // A separate directional response for preview materials. The stock ramp is
