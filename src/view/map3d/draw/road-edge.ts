@@ -31,6 +31,12 @@ const garden = /* glsl */ `
   // Differentiate long courses from cross joints at the scale of the
   // garden. Keep native source UVs and stagger successive rows.
   vec2 course = vRoadGrid * vec2(1.98,2.92);
+  // Filter the long-lived pattern in courses per pixel, before floor()
+  // and the alternating-row offset introduce discontinuities. The finest
+  // grit has a much lower cutoff and must not erase whole bricks.
+  vec2 dxCourse = dFdx(course), dyCourse = dFdy(course);
+  float span = max(length(dxCourse),length(dyCourse));
+  float courses = 1.-smoothstep(.24,.58,span);
   course.y += .039*sin(course.x*2.51) + .054*(cloud-.5);
   course.x += .37*mod(floor(course.y),2.);
   vec2 seam = fract(vRoadGrid);
@@ -45,45 +51,46 @@ const garden = /* glsl */ `
   float hue = roadSeed(stone);
   float wear = roadSeed(stone + 3.15);
   vec2 q = fract(course) - .5;
-  float radius = .105 + .162 * wear;
+  float radius = .078 + .111 * wear;
   vec2 e = abs(q) - (.47-radius);
   float d = length(max(e,0.)) + min(max(e.x,e.y),0.) - radius;
   d += (grit-.5) * .054;
-  float aa = min(.16, max(.008, pixel));
+  float aa = clamp(.54*span, .009, .23);
   float face = 1.-smoothstep(-aa,aa,d);
-  float rim = smoothstep(-.124,-.012,d);
+  float rim = smoothstep(-.087-aa*.45,-.016,d);
   vec3 rock = mix(vec3(.438,.273,.188),vec3(.713,.525,.379),hue);
   // Small patches of cool slate and warmer brick. Darker grout collects
   // in the fork of three stones without drawing a grid around each cell.
   rock = mix(rock,vec3(.374,.332,.314),.55 * smoothstep(.49,.95,wear));
   rock *= mix(vec3(.85,.73,.67),vec3(1.09,1.05,1.01),cloud);
   float light = clamp(-q.x - q.y, -.61, .61);
-  rock *= 1.+.07*light + rim*(.68*light-.085) + .12*(grit-.5);
+  rock *= 1.+.07*light + rim*(.51*light-.072) + .11*(grit-.5)*nearby;
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
-  sand *= .67 + .28 * cloud;
+  sand *= .58 + .24 * cloud;
   vec3 laid = mix(sand,rock,face);
   // Pale cap stones run around the joined boundary only. Alpha is
   // already one at a bridge or doorstep, so no crosswise stop appears.
-  float edging = smoothstep(.18,.42,a) * (1.-smoothstep(.78,.94,a));
+  float edging = smoothstep(.11,.31,a) * (1.-smoothstep(.86,.986,a));
   float joint = 1.-smoothstep(.017,.045+pixel,abs(fract((p.x+p.y)*1.91)-.5));
   vec3 cap = mix(vec3(.842,.661,.464),vec3(.359,.233,.174),joint);
-  laid = mix(laid,cap*(.91+.15*grit),edging*.87);
+  laid = mix(laid,cap*(1.07+.12*grit),edging*.94);
   // Grass tucks under individual cobbles, most visibly at a loose corner.
   a *= 1. - margin * (1.-face) * .53 * nearby;
-  diffuseColor.rgb = mix(vec3(.566,.389,.26),laid,nearby) * (.96 + .08*diffuseColor.g);
+  vec3 average = mix(vec3(.411,.269,.174),vec3(.573,.416,.315),cloud);
+  diffuseColor.rgb = mix(average,laid,courses) * (.96 + .08*diffuseColor.g);
 `;
 
 // A continuous bed with irregular chips, replacing the obvious rows of identical stones.
 // Both ground colour and chips fade to their average before they can shimmer at distance.
 const earth = /* glsl */ `
-  vec2 sites = vRoadGrid * 3.;
+  vec2 sites = vRoadGrid * 4.6;
   vec2 cell = floor(sites);
   float rng = roadSeed(cell);
   vec2 pebble = fract(sites) - .5 - (vec2(roadSeed(cell+1.76), roadSeed(cell+9.11))-.5)*.58;
   pebble.x += pebble.y * (roadSeed(cell+3.28)-.5);
-  float d = length(pebble*vec2(.85,1.27)) - (.032+.096*rng);
+  float d = length(pebble*vec2(.85,1.27)) - (.026+.087*rng);
   float aa = min(.16, max(.01,pixel*1.5));
-  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.54,.86,rng)*nearby;
+  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.66,.95,rng)*nearby;
   vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
@@ -92,7 +99,7 @@ const earth = /* glsl */ `
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.12,.075,.038)*smoothstep(.72,.96,grit)*nearby;
   a *= 1. - margin * (.12 + .27 * smoothstep(.43,.92,grit)) * nearby;
-  diffuseColor.rgb = mix(clay, vec3(.42,.234,.113) * (1.-pebble.y*3.5),chip);
+  diffuseColor.rgb = mix(clay, vec3(.444,.255,.126) * (1.-pebble.y*2.7),chip*.83);
 `;
 
 const catalogEdge = /* glsl */ `

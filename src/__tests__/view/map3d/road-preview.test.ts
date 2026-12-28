@@ -152,3 +152,15 @@ it('varies stone shoulders within the plot while preserving the bridge end and w
     expect(core[i]![1]).toBeLessThan(1);
   }
 });
+
+it('filters masonry courses before row staggering and independently of fine grain', () => {
+  const mat = new THREE.MeshLambertMaterial();
+  softenRoadEdge(mat, true, 'garden');
+  const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  const code = shader.fragmentShader;
+  expect(code.indexOf('dFdx(course)')).toBeGreaterThan(0);
+  expect(code.indexOf('dFdx(course)')).toBeLessThan(code.indexOf('mod(floor(course.y)'));
+  expect(code).toContain('mix(average,laid,courses)');
+  mat.dispose();
+});

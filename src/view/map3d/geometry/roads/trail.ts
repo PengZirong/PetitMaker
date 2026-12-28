@@ -57,7 +57,7 @@ export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean, paved 
     for (let j = 1; j < intervals; j++) {
       const pt = offset(p, v, r + j * run / intervals);
       outer.push(pt);
-      const shoulder = paved ? .103 + .156 * seed(pt) ** 2 : .18 + .21 * seed(pt) ** 2;
+      const shoulder = paved ? .157 + .143 * seed(pt) ** 2 : .18 + .21 * seed(pt) ** 2;
       core.push(offset(pt, [-v[1], v[0]], shoulder));
     }
   }

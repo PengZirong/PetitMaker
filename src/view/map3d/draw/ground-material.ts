@@ -40,7 +40,7 @@ float up = abs(normalize(cross(dFdx(p), dFdy(p))).y);
 vec2 soil = mat2(.819,.574,-.574,.819) * p.xz;
 float landPatch = meadowNoise(soil * .58);
 float grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
-float fleck = meadowNoise(soil * vec2(19.0,9.5) + vec2(grain * 1.7,landPatch));
+float fleck = meadowNoise(soil * vec2(23.0,12.5) + vec2(grain * 1.7,landPatch));
 float crisp = .036 + .16 * (1.0 - fine);
 float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
 if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
@@ -50,7 +50,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn *= 1.0 + .095 * (grain - .5) * detail;
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
   float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
-  lawn += fine * (vec3(.083,.092,.019) * tips - vec3(.037,.070,.009) * shade);
+  lawn += fine * (vec3(.067,.074,.018) * tips - vec3(.031,.057,.007) * shade);
   lawn = mix(lawn, vec3(.246,.337,.076), damp * .31);
   float depth = max(0., vBank.x - p.y);
   float fringe = meadowNoise(vec2((p.x+p.z)*17. + grain*1.36, p.y*2.3));
@@ -104,11 +104,11 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
     + seedHead * vec3(.15,.126,.022), fieldScale);
   float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
   float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
-  lawn += fieldScale * tussock * (vec3(.072,.044,.006) + vec3(.155,.137,.034)*straw);
+  lawn += fieldScale * tussock * (vec3(.059,.031,.006) + vec3(.135,.112,.031)*straw);
   // Dry flowering patches. The grass under each patch is left visible.
   float tuftEdge = meadow + .31*(hollow-.5) + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
-  float pastureGold = smoothstep(.899,.984,tuftEdge) * top * (1.-damp) * uLand.y;
-  lawn = mix(lawn,vec3(.635,.566,.062)*(.76+.37*grain),pastureGold*.57);
+  float pastureGold = smoothstep(.904,1.04,tuftEdge) * top * (1.-damp) * uLand.y;
+  lawn = mix(lawn,vec3(.635,.566,.062)*(.76+.37*grain),pastureGold*(.33+.18*detail));
   // Continue low meadow silhouettes with tiny groups of seed heads.
   // Averages disappear into the pasture colour at whole-island scale.
   vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;

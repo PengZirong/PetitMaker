@@ -49,6 +49,7 @@ export async function video(page,base,angle,metadata,fixed=false){
    },{angle:shot,t,az,orbit})
    const {image,...pose}=frame
    frames.push(pose)
+   if(fixed && i===0)writeFileSync(base+'-first.png',Buffer.from(image.split(',')[1],'base64'))
    if(!encoder.stdin.write(Buffer.from(image.split(',')[1],'base64')))await once(encoder.stdin,'drain')
    if(i%fps===0)console.log(base,t,'s')
   }
