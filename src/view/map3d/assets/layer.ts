@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
 import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
+import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
 import { detailedModel, structuralGroup } from './craft';
 import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
 import type { createLoader, Replacement } from './gltf';
@@ -13,6 +14,8 @@ const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?ur
 export class AssetLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
   private materials = new Map<Surface, THREE.Material>();
+  private flowerShadows = new FlowerShadows();
+  private petals?: THREE.Material;
   private atlas?: THREE.DataTexture;
   private detailed = new Map<string, THREE.BufferGeometry | null>();
   private replacements = new Map<string, Replacement | null>();
@@ -58,7 +61,8 @@ export class AssetLayer {
    * the LOD so a close shot need not rebuild every building across the island. */
   update(groups: ReadonlyMap<string, InstanceGroup>, distance: number, eye?: THREE.Vector3): void {
     for (const [key, group] of groups) {
-      if (!group.mesh.count || !structuralGroup(key)) continue;
+      const flower = gardenFlower(key);
+      if (!group.mesh.count || (!flower && !structuralGroup(key))) continue;
       let range = distance;
       if (eye && distance < 64) {
         let squared = Infinity;
@@ -68,18 +72,21 @@ export class AssetLayer {
         }
         if (Number.isFinite(squared)) range = Math.sqrt(squared);
       }
-      const replacement = range < 40 ? this.replacement(key, group.geo) : null;
+      const replacement = !flower && range < 40 ? this.replacement(key, group.geo) : null;
       let geometry = group.geo;
       if (replacement) geometry = replacement.geometry;
       else if (range < 27) {
-        if (!this.detailed.has(key)) this.detailed.set(key, detailedModel(key));
+        if (!this.detailed.has(key)) this.detailed.set(key, flower ? flowerGeometry(key) : detailedModel(key));
         geometry = this.detailed.get(key) ?? group.geo;
       } else if (range > 64 && key.startsWith('m:')) {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
-      group.mesh.material = replacement?.material ?? this.surface(key);
+      if (flower) this.flowerShadows.update(group.mesh, range < 27);
+      group.mesh.material = flower
+        ? range < 27 ? (this.petals ??= flowerMaterial(this.fade)) : this.originals.get(group)!
+        : replacement?.material ?? this.surface(key);
       if (group.mesh.geometry !== geometry) {
         group.mesh.geometry = geometry;
         group.boundsStale = true;
@@ -93,6 +100,7 @@ export class AssetLayer {
   dispose(): void {
     this.disposed = true;
     for (const [group, mat] of this.originals) {
+      this.flowerShadows.update(group.mesh,false);
       group.mesh.material = mat;
       group.mesh.geometry = group.geo;
       group.boundsStale = true;
@@ -102,6 +110,8 @@ export class AssetLayer {
     for (const mat of this.materials.values()) mat.dispose();
     for (const replacement of this.replacements.values()) replacement?.dispose();
     this.loader?.dispose();
+    this.flowerShadows.dispose();
+    this.petals?.dispose();
     this.atlas?.dispose();
     this.detailed.clear();
     this.materials.clear();

@@ -1,0 +1,62 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { groupModelGeometry } from '../../../view/map3d/models/build-model';
+import { loadModels } from '../../../view/map3d/models/registry';
+import { AssetLayer } from '../../../view/map3d/assets/layer';
+import { flowerGeometry, gardenFlower } from '../../../view/map3d/assets/flowers';
+
+it('keeps garden flowers rooted, deterministic and inside the original plot across LOD changes', async () => {
+  const ids = ['flower-rose','flower-violet','flower-daisy-yellow'];
+  await loadModels(ids);
+  expect(gardenFlower('m:flower-rose-blue')).toBe(true);
+  expect(gardenFlower('m:tree-apple')).toBe(false);
+  const layer = new AssetLayer({} as THREE.WebGLRenderer,createProximityFade(),() => {});
+  const mat = new THREE.MeshLambertMaterial();
+  const groups = new Map(ids.map(id => {
+    const key = 'm:'+id;
+    const geo = groupModelGeometry(key,'full')!;
+    const mesh = new THREE.InstancedMesh(geo,mat,1);
+    mesh.name = key;
+    return [key,{ geo,mesh,isModel: true,capacity: 1,instances: [],boundsStale: false }];
+  }));
+  layer.update(groups,10);
+  for (const [key,{geo,mesh}] of groups) {
+    for (const [mat, source] of [[mesh.material, THREE.ShaderLib.lambert],[mesh.customDepthMaterial!, THREE.ShaderLib.depth]] as const) {
+      const shader = { ...source, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      mat.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+      expect(shader.vertexShader).toContain('mat2 turn');
+      expect(shader.vertexShader).toContain('turn*transformed.xz');
+    }
+    const g = mesh.geometry;
+    expect(g).not.toBe(geo);
+    const second = flowerGeometry(key)!;
+    const pos = g.getAttribute('position');
+    expect(pos.array.every(Number.isFinite)).toBe(true);
+    expect(pos.array).toEqual(second.getAttribute('position').array);
+    expect(g.hasAttribute('aObjFade')).toBe(true);
+    expect(new Set(g.getAttribute('color').array).size).toBeGreaterThan(45);
+    g.computeBoundingBox();
+    geo.computeBoundingBox();
+    expect(g.boundingBox!.min.y).toBeCloseTo(geo.boundingBox!.min.y,3);
+    expect(g.boundingBox!.max.y).toBeCloseTo(geo.boundingBox!.max.y,3);
+    const radius = Array.from({length:pos.count},(_,i)=>Math.hypot(pos.getX(i),pos.getZ(i)));
+    expect(Math.max(...radius)).toBeLessThan(.50001);
+    second.dispose();
+  }
+  layer.update(groups,38);
+  for (const {geo,mesh} of groups.values()) {
+    expect(mesh.geometry).toBe(geo);
+    expect(mesh.material).toBe(mat);
+    expect(mesh.customDepthMaterial).toBeUndefined();
+  }
+  layer.update(groups,10);
+  layer.dispose();
+  for (const {geo,mesh} of groups.values()) {
+    expect(mesh.geometry).toBe(geo);
+    expect(mesh.material).toBe(mat);
+    expect(mesh.customDepthMaterial).toBeUndefined();
+    mesh.dispose();
+  }
+  mat.dispose();
+});
