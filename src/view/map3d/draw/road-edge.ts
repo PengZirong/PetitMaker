@@ -111,10 +111,19 @@ const earth = /* glsl */ `
   float d = max(length(axes), abs(axes.x+.69*axes.y)*.97) - (.034+.09*shape*shape);
   float aa = min(.16, max(.01,pixel*1.5));
   float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.69,.93,rng)*nearby;
-  vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
+  // Fine sand settles in the track and tiny curled leaves pick up
+  // light at its soft edge. Use an oblique basis independent of tiling.
+  vec2 gritUV = drift*vec2(15.7,24.2)+vec2(.43,.58)*grit;
+  float grainTint = roadSeed(floor(gritUV));
+  vec2 fleck = fract(gritUV)-.5;
+  fleck.x += fleck.y*(grainTint-.5);
+  float mote = (1.-smoothstep(.08,.327,length(fleck)))*smoothstep(.62,.88,grainTint);
+  float sifting = (mote-.035)*(1.-smoothstep(.026,.09,groundPixel));
+  vec3 clay = mix(vec3(.584,.312,.132),vec3(.775,.458,.194),cloud);
+  clay += vec3(.092,.074,.039)*sifting;
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
-  clay *= .985 + .042 * diffuseColor.g;
+  clay *= .994 + .016 * diffuseColor.g;
   // Keep the larger silt pockets and ruts readable at low resolution
   // without amplifying subpixel stones in the distance.
   float track = smoothstep(.29,.76,cloud + .29*silt);
@@ -126,6 +135,8 @@ const earth = /* glsl */ `
   // existing feather; full coverage remains fixed at each landing.
   a *= 1. - margin * (.075 + .23*smoothstep(.45,.91,grit)
     + .285*smoothstep(-.21,.38,silt)) * gritWeight;
+  float fringe = margin*smoothstep(.36,.82,grit+.26*silt);
+  clay = mix(clay,vec3(.357,.362,.073) + vec3(.302,.188,.049)*mote,fringe*.61);
   diffuseColor.rgb = mix(clay, mix(vec3(.386,.2,.094),vec3(.56,.359,.211),shape) * (1.-pebble.y*2.7),chip*.73);
 `;
 
