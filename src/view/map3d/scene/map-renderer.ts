@@ -239,7 +239,9 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** One idle frame at a time. Pointer motion continues at the normal display cadence. */
   private animateWater(): void {
     this.stopWater();
-    if (!this.original.length || (!this.terrain.waterAnimated && !this.vegetation?.animated && !this.assets?.animated && !(this.profile.particles && !this.lite && this.controls.getDistance() < 58)) || document.hidden || isMotionReduced()) return;
+    if (!this.original.length || document.hidden || isMotionReduced()) return;
+    const hasParticles = this.profile.particles && !this.lite && this.controls.getDistance() < 58;
+    if (!this.terrain.waterAnimated && !this.vegetation?.animated && !this.assets?.animated && !hasParticles) return;
     this.waterTimer = window.setTimeout(() => {
       this.waterTimer = undefined;
       this.frames.keepOpen(1);

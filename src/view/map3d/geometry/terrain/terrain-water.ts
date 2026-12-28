@@ -39,7 +39,8 @@ export interface FallSheet {
  *  flat, upright face of water FALL_PROUD out along `out`, in front of the cliff under the lip, which
  *  shows through it, joined to the lip by a strip of that width and closed at the ends `drop.ends` names. */
 function cascade(
-  m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number], drop: { landing: number; top: number; ends: readonly [boolean, boolean] }, curved = false,
+  m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number],
+  drop: { landing: number; top: number; ends: readonly [boolean, boolean] }, curved = false,
 ): void {
   const [b1, b2] = edge;
   const { landing, top } = drop;
