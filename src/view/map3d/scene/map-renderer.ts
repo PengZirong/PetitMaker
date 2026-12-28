@@ -203,6 +203,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       this.stopMotionWatch();
       for (const restore of this.original.splice(0)) restore();
     }
+    this.roads.setPreview(enabled);
     this.terrain.setPreview(enabled, this.streamTime);
     this.recastShadows();
     this.requestRender();
