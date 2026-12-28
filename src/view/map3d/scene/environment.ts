@@ -78,7 +78,11 @@ function softenLambert(): void {
       float visibility = ( directLight.visible && receiveShadow ) ? ${lit} : 1.0;
       // Recover the narrow shadow cores lost to the wide map-space PCF
       // kernel. Full sun and fully occluded surfaces keep their end values.
-      // Sharpen the terminator without sharpening distant texture detail.
+      #ifdef HQ_TURF
+        // Only break the penumbra. The fully lit and occluded endpoints
+        // remain exact, even on the sunlit side of a passing shadow.
+        visibility = clamp(visibility + 3.6*bladeShade*visibility*(1.-visibility),0.,1.);
+      #endif
       visibility = mix(visibility, smoothstep(.12, .97, visibility), .68);
       directLight.color *= mix(vec3(.044,.087,.164),vec3(1.),visibility);
     }

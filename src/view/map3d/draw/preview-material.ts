@@ -61,7 +61,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>',
       '#include <common>\nuniform vec2 uSceneStyle;');
     if (surface === 'ground') {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      shader.fragmentShader = '#define HQ_TURF\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
         float upness = max(0.,inverseTransformDirection(normal,viewMatrix).y);
         vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
         float shadeCloud = smoothstep(.51,.86, meadowNoise(skyUV));
@@ -79,7 +79,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       else bindWater(mat, shader, surface === 'fall');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n{\n' + body + '\n}');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (surface === 'ground' ? 'float bladeShade = 0.;\n' : '') + '{\n' + body + '\n}');
     }
     if (surface === 'object' || surface === 'ground') {
       shader.fragmentShader = '#define HQ_SUN\n' + shader.fragmentShader.replace('#include <opaque_fragment>', wrap + '\n#include <opaque_fragment>');

@@ -59,6 +59,10 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float grass = 1.0 - smoothstep(lip - feather, lip + feather, depth);
   float top = smoothstep(.36, .88, up);
   float turf = max(top, grass * uLand.x);
+  // Use the same tilted blade marks for both pigment and partial occlusion.
+  // Leave the cliff, submerged bed and sandy side of the shore undisturbed.
+  bladeShade = top * (1.-damp) * detail *
+    (.64*(grain-.5) + .44*(tips-shade)*fine + .15*(landPatch-.5));
   lawn *= 1.0 - .208 * smoothstep(.108, .29, depth) * (1.0 - top) * uLand.x;
   // A dark root seam and a warm lip lead into gently tilted sediment, continuous around a turn.
   float line = p.y * 2.3 + .27 * landPatch + .09 * grain + dot(p.xz, vec2(.055,-.073));
@@ -99,6 +103,10 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
   float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
   lawn += fieldScale * tussock * (vec3(.072,.044,.006) + vec3(.155,.137,.034)*straw);
+  // Dry flowering patches. The grass under each patch is left visible.
+  float tuftEdge = meadow + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
+  float pastureGold = smoothstep(.899,.984,tuftEdge) * top * (1.-damp) * uLand.y;
+  lawn = mix(lawn,vec3(.635,.566,.062)*(.76+.37*grain),pastureGold*.67);
   // Continue low meadow silhouettes with tiny groups of seed heads.
   // Averages disappear into the pasture colour at whole-island scale.
   vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;
