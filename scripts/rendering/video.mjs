@@ -21,7 +21,7 @@ export async function video(page,base,angle,metadata){
   })
   // Calibrated shots pivot on the terrain. applyCameraAngle would reintroduce
   // the whole-map target height and jump on the very first frame.
-  const orbit=metadata.view==='player'?await page.evaluate(()=>{
+  const orbit=['player','pier','surf','courtyard','river'].includes(metadata.view)?await page.evaluate(()=>{
     const {camera,controls}=liveScene().cam
     return {eye:camera.position.clone().sub(controls.target).toArray(),pivot:controls.target.toArray()}
   }):null

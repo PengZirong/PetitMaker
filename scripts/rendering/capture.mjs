@@ -6,6 +6,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
+const details={
+  pier:{map:'D',tx:-51,tz:69,azimuth:155,pitch:25,fov:32,distance:17},
+  surf:{map:'D',tx:-19,tz:68,azimuth:135,pitch:42,fov:32,distance:16},
+}
 const dir = process.env.SCENES || '/tmp/scenes'
 const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
@@ -64,8 +68,11 @@ for(const map of maps){
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
  for(const view of views.split(',')){
- const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][['courtyard','river','player'].includes(view)?'medium':view]
- const lens=view==='player'?lenses[map]:null
+ const detail=details[view]
+ if(detail&&map!==detail.map)throw Error('Wrong map for '+view)
+ const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][detail||['courtyard','river','player'].includes(view)?'medium':view]
+ const lens=view==='player'?lenses[map]:detail
+ if(detail)Object.assign(angle,{tx:detail.tx,tz:detail.tz})
  if(lens)angle.az=lens.azimuth
  if(view==='river')angle.az=-37.5
  if(!angle) throw Error('Missing camera '+view)
@@ -149,7 +156,7 @@ for(const map of maps){
  })
  if(errors.length)throw Error(errors.join('\n'))
  }
- if(['courtyard','river','player'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))
+ if(lens||['courtyard','river'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))
  }
 }
 }finally{await browser.close()}
