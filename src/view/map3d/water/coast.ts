@@ -374,5 +374,23 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       diffuseColor.rgb = mix(diffuseColor.rgb,shellTint,keep*mask);
     }
   }
+  // The translucent sheet can expose the deep blue floor just beyond
+  // the rolled slope. Project the sea-plane pattern down the eye ray,
+  // so the cell walls meet on the sand, submerged toe and floor even
+  // in an oblique orbit. Only the last few centimetres above sea level
+  // participate. Do not project onto dry sand, piles or the inland bed.
+  if (uTideFlags.x > .5 && beach > -.22 && beach < 1.54 &&
+      vGridW.y <= ${(SEA_Y+.085).toFixed(3)} && vGridW.y >= ${(SEA_FLOOR-.001).toFixed(3)} &&
+      (sandShare > .0 || abs(vGridW.y - ${SEA_FLOOR.toFixed(3)}) < .001)) {
+    vec3 eye = cameraPosition-vGridW;
+    float lift = ${SEA_Y.toFixed(3)}-vGridW.y;
+    vec2 plane = vGridW.xz+eye.xz*(max(lift,0.)/max(eye.y,.38));
+    float footprint = coastDistance(plane);
+    float wet = smoothstep(-.22,.03,beach)*(1.-smoothstep(.9,1.54,beach));
+    wet *= smoothstep(-.085,-.008,lift)*(1.-smoothstep(.59,.92,footprint));
+    float net = coastFroth(plane,uStreamTime*uTideFlags.y,coastPixel);
+    vec3 shoal = mix(vec3(.091,.235,.171),vec3(.072,.369,.288),smoothstep(.23,.73,footprint));
+    diffuseColor.rgb = mix(diffuseColor.rgb,mix(shoal,vec3(.91,1.,.945),.91*net),wet);
+  }
 }
 `;

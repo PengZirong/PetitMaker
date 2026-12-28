@@ -218,7 +218,7 @@ if (uWaterFlags.x > .5) {
     // cells offshore. Reveal its matching wet foam through the last
     // fraction of a cell, then regain opacity before the deep shelf.
     float crossing = nearBeach+.052*grad.x+.039*grad.y;
-    toeCover = mix(1.,.21+.79*smoothstep(.32,.69,crossing),sea);
+    toeCover = mix(1.,.12+.88*smoothstep(.42,.79,crossing),sea);
     // Carry the wave front around a promontory, letting the retreating
     // film follow the underlying slope instead of cutting a straight line.
     vec2 trace = vec2(.74,.48);
@@ -289,6 +289,9 @@ if (uWaterFlags.x > .5) {
         surf *= 1.-.73*rim*(1.-threads);
         surf = max(surf,rim*(threads+.105*lapping));
         surf = max(surf,collar*(.88+.27*lace));
+        // Use precisely the same cells as the exposed sand at contact.
+        // Ease back into the larger breakers beyond the submerged toe.
+        surf = mix(max(.91*recoil,collar),surf,smoothstep(.41,.92,nearBeach));
       }
       // A distinct offshore breaker, separated from the foam and the
       // refracted grid on the bottom by an unbroken strip of teal.
