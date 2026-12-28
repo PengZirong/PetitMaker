@@ -16,6 +16,12 @@ export class AssetLayer {
   private materials = new Map<Surface, THREE.Material>();
   private flowerShadows = new FlowerShadows();
   private petals?: THREE.Material;
+  private breeze = { value: new THREE.Vector2() };
+  animated = false;
+
+  setBreeze(time: number, enabled: boolean): void {
+    this.breeze.value.set(time, Number(enabled));
+  }
   private atlas?: THREE.DataTexture;
   private detailed = new Map<string, THREE.BufferGeometry | null>();
   private replacements = new Map<string, Replacement | null>();
@@ -51,7 +57,7 @@ export class AssetLayer {
     let mat = this.materials.get(finish);
     if (!mat) {
       this.atlas ??= finishAtlas();
-      mat = finishMaterial(this.fade, this.atlas, finish);
+      mat = finishMaterial(this.fade, this.atlas, finish, this.breeze);
       this.materials.set(finish, mat);
     }
     return mat;
@@ -86,6 +92,7 @@ export class AssetLayer {
     // very long lenses. Lite never supplies an eye inside this range.
     const lensScale = THREE.MathUtils.clamp(Math.tan(fov * Math.PI / 360) / Math.tan(55 * Math.PI / 360), .69, 1.18);
     let recast = false;
+    this.animated = false;
     for (const [key, group] of groups) {
       const flower = gardenFlower(key);
       if (!group.mesh.count || (!flower && !structuralGroup(key))) continue;
@@ -114,9 +121,10 @@ export class AssetLayer {
         this.keepCatalogPick(group);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
+      if (this.breeze.value.y && range < 27 && (flower || key === 'm:decoration-green-street-patio-umbrella')) this.animated = true;
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
       group.mesh.material = flower
-        ? range < 27 ? (this.petals ??= flowerMaterial(this.fade)) : this.originals.get(group)!
+        ? range < 27 ? (this.petals ??= flowerMaterial(this.fade, this.breeze)) : this.originals.get(group)!
         : replacement?.material ?? this.surface(key);
       if (group.mesh.geometry !== geometry) {
         recast ||= group.mesh.castShadow;

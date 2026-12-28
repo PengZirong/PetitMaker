@@ -52,7 +52,7 @@ export function surfaceOf(key: string): Surface {
   return finishOf(key);
 }
 
-export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Surface) {
+export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Surface, breeze = { value: new THREE.Vector2() }) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const compile = mat.onBeforeCompile;
@@ -62,8 +62,11 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
     s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
     s.uniforms.uFinish = { value: surfaces.indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
+    s.uniforms.uAssetWind = breeze;
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
+      uniform vec2 uAssetWind;
+      uniform float uFinish;
       varying vec3 vLocalPart;
       varying vec3 vFacing;
       varying float vPatina;
@@ -72,6 +75,12 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
       vPatina = fract(dot(instanceMatrix[3].xz,vec2(.692,.318)));
+      if (uFinish == 6.) {
+        // Wind travels across the valance, with the mast, finial and ribs fixed.
+        float rim = smoothstep(.75,1.19,length(vLocalPart.xz))*smoothstep(1.1,1.9,vLocalPart.y);
+        float yaw = dot(instanceMatrix[3].xz,vec2(.48,.32))+uAssetWind.x*1.72;
+        transformed.y += rim*uAssetWind.y*.029*sin(yaw+dot(vLocalPart.xz,vec2(2.,1.3)));
+      }
     `);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -111,6 +120,16 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         float cap = smoothstep(.14,.26,c.r);
         diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
         ground = smoothstep(.01,.22,vLocalPart.y);
+      }
+      if (uFinish == 6. && c.g > c.r && vLocalPart.y > 1.35) {
+        float reach = length(vLocalPart.xz);
+        float wedge = atan(vLocalPart.z,vLocalPart.x)*1.27324;
+        float cord = abs(fract(wedge+.5)-.5)*reach;
+        float aa = max(.004,fwidth(reach));
+        float stitch = 1.-smoothstep(.008,.019+aa,cord);
+        float piping = 1.-smoothstep(.012,.032+aa,abs(reach-1.168));
+        diffuseColor.rgb *= mix(vec3(.76,.86,.89),vec3(1.2,1.08,.81),vPatina);
+        diffuseColor.rgb += vec3(.112,.102,.056)*min(1.,stitch+.83*piping);
       }
       if (uFinish == 7.) {
         // Keep the original joined fence geometry and available picking

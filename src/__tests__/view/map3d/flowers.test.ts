@@ -21,6 +21,10 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
     return [key,{ geo,mesh,isModel: true,capacity: 1,instances: [],boundsStale: false }];
   }));
   layer.update(groups,10);
+  expect(layer.animated).toBe(false);
+  layer.setBreeze(2, true);
+  layer.update(groups,10);
+  expect(layer.animated).toBe(true);
   for (const [key,{geo,mesh}] of groups) {
     for (const [mat, source] of [[mesh.material, THREE.ShaderLib.lambert],[mesh.customDepthMaterial!, THREE.ShaderLib.depth]] as const) {
       const shader = { ...source, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
@@ -45,12 +49,15 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
     second.dispose();
   }
   layer.update(groups,38);
+  expect(layer.animated).toBe(false);
   for (const {geo,mesh} of groups.values()) {
     expect(mesh.geometry).toBe(geo);
     expect(mesh.material).toBe(mat);
     expect(mesh.customDepthMaterial).toBeUndefined();
   }
+  layer.setBreeze(5, false);
   layer.update(groups,10);
+  expect(layer.animated).toBe(false);
   layer.dispose();
   for (const {geo,mesh} of groups.values()) {
     expect(mesh.geometry).toBe(geo);

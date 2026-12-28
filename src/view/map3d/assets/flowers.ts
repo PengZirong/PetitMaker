@@ -91,7 +91,7 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   return geo;
 }
 
-export function flowerMaterial(fade: ProximityFade): THREE.MeshLambertMaterial {
+export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.Vector2() }): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat,fade);
   const compile = mat.onBeforeCompile;
@@ -99,7 +99,15 @@ export function flowerMaterial(fade: ProximityFade): THREE.MeshLambertMaterial {
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat,shader,renderer);
     shader.fragmentShader = '#define HQ_SUN\n'+shader.fragmentShader;
-    shader.vertexShader = poseFlower(shader.vertexShader).replace('#include <beginnormal_vertex>', `
+    shader.uniforms.uAssetWind = breeze;
+    // Bend the whole stem continuously. The lower leaves and origin stay put.
+    shader.vertexShader = 'uniform vec2 uAssetWind;\n' + poseFlower(shader.vertexShader)
+      .replace('#include <project_vertex>', `
+        float gust = sin(dot(instanceMatrix[3].xz,vec2(.48,.32))+uAssetWind.x*1.72);
+        float shelter = clamp((.5-length(transformed.xz))/.065,0.,1.);
+        transformed.xz += vec2(.052,.024)*shelter*gust*pow(clamp(transformed.y,0.,1.),2.)*uAssetWind.y;
+        #include <project_vertex>
+      `).replace('#include <beginnormal_vertex>', `
       #include <beginnormal_vertex>
       objectNormal.xz = turn*objectNormal.xz;
       vColor.rgb *= vec3(.90+.20*plot,.97+.06*plot,1.06-.12*plot);
