@@ -28,19 +28,24 @@ const field = /* glsl */ `
 // Two stones across a cell. Jitter only the internal joints, so a trimmed exterior along
 // a cell boundary still ends on whole stones. The signed distance gives a rounded bevel.
 const garden = /* glsl */ `
-  vec2 course = vRoadGrid * 2.;
+  // Differentiate long courses from cross joints at the scale of the
+  // garden. Keep native source UVs and stagger successive rows.
+  vec2 course = vRoadGrid * vec2(1.72,2.36);
+  course.y += .039*sin(course.x*2.51) + .054*(cloud-.5);
+  course.x += .37*mod(floor(course.y),2.);
   vec2 seam = fract(vRoadGrid);
   vec2 warp = 4. * seam * (1.-seam);
   vec2 row = vec2(roadNoise(vec2(course.y-.5,4.)),roadNoise(vec2(course.x-.5,7.)));
   vec2 shift = (row-.5)*.6 + .048 * sin(course.yx*5.);
   // Keep edge stones intact, but offset interior joints across cell lines.
   // Otherwise long avenues expose an unbroken checkerboard at every junction.
-  course += mix(warp, vec2(.86), .5*smoothstep(.06,1.,a)) * shift;
+  // Do not let a post-stagger Y shift split rows across a single stone.
+  course.x += mix(warp.x, .86, .5*smoothstep(.06,1.,a)) * shift.x;
   vec2 stone = floor(course);
   float hue = roadSeed(stone);
   float wear = roadSeed(stone + 3.15);
   vec2 q = fract(course) - .5;
-  float radius = .124 + .186 * wear;
+  float radius = .105 + .162 * wear;
   vec2 e = abs(q) - (.47-radius);
   float d = length(max(e,0.)) + min(max(e.x,e.y),0.) - radius;
   d += (grit-.5) * .054;

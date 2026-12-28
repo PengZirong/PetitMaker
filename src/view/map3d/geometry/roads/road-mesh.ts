@@ -245,13 +245,14 @@ export function buildRoadTrimMeshes(
       pts.map(([px, pz]) => [px + dx, pz + dz] as Pt);
     const meet = spec !== original && !off && !read.frame;
     if (meet) landings ??= new RoadLandings(state, origin);
-    // Only the HQ stock trail has a new contour. Its single unbanded finish
+    // Both HQ paths use joined outlines. The single unbanded finish
     // needs the matching core, not the cached square band-window triangulation.
-    const trail = meet && region.material === 'path-rustic-dirt' && spec?.layers.length === 0;
+    const paved = region.material === 'path-garden-stone';
+    const trail = meet && (paved || region.material === 'path-rustic-dirt') && spec?.layers.length === 0;
     const cores: Pt[][] = [];
     for (const ring of region.rings) {
       if (trail) {
-        const rounded = trailOutline(place(ring.points(0)), p => landings!.coverage(p, y) > 0);
+        const rounded = trailOutline(place(ring.points(0)), p => landings!.coverage(p, y) > 0, paved);
         if (rounded) {
           pushFeatherRing(m, rounded.outer, rounded.core, y, col, landings);
           cores.push(rounded.core);

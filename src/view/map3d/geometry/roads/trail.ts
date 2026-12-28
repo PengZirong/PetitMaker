@@ -10,7 +10,7 @@ const seed = (p: Pt) => hashInts01(Math.round(p[0] * 32), Math.round(p[1] * 32))
 /** Work on the joined boundary, including holes. A bend can borrow almost a full
  * cell from a straight run, but two opposing bends must share a short side. Keep
  * the original mesher for player-authored cuts and sampled curves. */
-export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean): { outer: Pt[]; core: Pt[] } | undefined {
+export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean, paved = false): { outer: Pt[]; core: Pt[] } | undefined {
   // An inside junction is a fan of coincident vertices before the first inset.
   const unique = points.filter((p, i) => length(p, points[(i + 1) % points.length]!) > 1e-6);
   if (unique.some((p, i) => {
@@ -26,7 +26,8 @@ export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean): { out
     if (!convex[i]) return 0;
     const before = (i + n - 1) % n, after = (i + 1) % n;
     const allowance = (j: number) => length(p, corners[j]!) * (convex[j] ? .48 : .93);
-    return Math.min(atLanding(p) ? .25 : .74 + .18 * seed(p), allowance(before), allowance(after));
+    const bend = paved ? .254 + .126 * seed(p) : .74 + .18 * seed(p);
+    return Math.min(atLanding(p) ? (paved ? .088 : .25) : bend, allowance(before), allowance(after));
   });
 
   const outer: Pt[] = [], core: Pt[] = [];
@@ -39,6 +40,7 @@ export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean): { out
     // Interior lies left of travel. On a re-entrant bend the grass is
     // rounded into the path, never filling the neighbouring unpaved cell.
     const width = r ? Math.min(r * .84, .21 + .105 * seed(p)) : .29 + .105 * seed(p);
+    const inset = paved ? Math.min(width, .148 + .087 * seed(p)) : width;
     const steps = r ? 7 : 5;
     for (let j = 0; j <= steps; j++) {
       const theta = Math.PI * .5 * j / steps;
@@ -46,7 +48,7 @@ export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean): { out
       const normal: Pt = [-u[1] * c - v[1] * s, u[0] * c + v[0] * s];
       const swell = 2 * c * s;
       outer.push(offset(centre, normal, r ? -r : .041));
-      core.push(offset(centre, normal, width - r + (r ? -.025 : .043) * swell));
+      core.push(offset(centre, normal, inset - r + (r ? -.025 : .043) * swell));
     }
     // Vary the inward reach, leaving the outside on its grid edge. Short
     // paired rings also prevent a single tuft stretching down a whole block.
@@ -55,7 +57,8 @@ export function trailOutline(points: Pt[], atLanding: (p: Pt) => boolean): { out
     for (let j = 1; j < intervals; j++) {
       const pt = offset(p, v, r + j * run / intervals);
       outer.push(pt);
-      core.push(offset(pt, [-v[1], v[0]], .18 + .21 * seed(pt) ** 2));
+      const shoulder = paved ? .103 + .156 * seed(pt) ** 2 : .18 + .21 * seed(pt) ** 2;
+      core.push(offset(pt, [-v[1], v[0]], shoulder));
     }
   }
   return { outer, core };

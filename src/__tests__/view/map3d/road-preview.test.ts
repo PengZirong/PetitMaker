@@ -138,3 +138,17 @@ it('replaces the full square core only for HQ trail bends and keeps the stock ti
   expect(edge.some(p => p.x < 6 && p.y > 6)).toBe(false);
   expect(Math.min(...edge.map(p => p.x + 1 - p.y))).toBeGreaterThan(.22);
 });
+
+it('varies stone shoulders within the plot while preserving the bridge end and winding', () => {
+  const strip: Pt[] = [[0,0],[5,0],[5,1],[0,1]];
+  const {outer,core} = trailOutline(strip, p => p[0] === 0, true)!;
+  const end = outer.filter(([x]) => x === 0).map(p => p[1]);
+  expect(Math.max(...end) - Math.min(...end)).toBeGreaterThan(.8);
+  for (let i=0;i<outer.length;i++) {
+    const j = (i+1)%outer.length;
+    expect(area2(outer[i]!,outer[j]!,core[j]!)).toBeGreaterThan(0);
+    expect(area2(outer[i]!,core[j]!,core[i]!)).toBeGreaterThan(0);
+    expect(core[i]![1]).toBeGreaterThan(0);
+    expect(core[i]![1]).toBeLessThan(1);
+  }
+});
