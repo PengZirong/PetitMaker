@@ -93,7 +93,14 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       float ground = smoothstep(-.025,.29,vLocalPart.y);
       // Deck timbers sit below their local origin, so ground-level occlusion applied
       // to the entire bridge would turn even the exposed cut faces dark brown.
-      if (logDeck) ground = smoothstep(-.32,-.075,vLocalPart.y);
+      if (logDeck) {
+        ground = smoothstep(-.32,-.075,vLocalPart.y);
+        // Cross-cut wood has no longitudinal striations. Shape the round barrel
+        // toward a warm top highlight without flattening the lit cut ends.
+        grain *= vFacing.z > .98 ? .0 : .25;
+        if (vFacing.z < .6 && vLocalPart.y < .29)
+          diffuseColor.rgb *= mix(.72,1.06,smoothstep(.15,.96,vFacing.y));
+      }
       if (fence) {
         float cap = smoothstep(.14,.26,c.r);
         diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
@@ -107,7 +114,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
       outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
-      if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .18;
+      if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .12;
       if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
       #include <opaque_fragment>
     `);

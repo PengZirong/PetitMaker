@@ -9,13 +9,19 @@ function tile(left: number, right: number): ModelPart['mesh'] {
   const edge = [[0, 0], [1, 0], [1, .83], [.9, .94], [.72, .99], [.28, .99], [.1, .94], [0, .83]] as const;
   const vertices: Point[] = [], triangles: Point[] = [];
   const n = edge.length;
-  for (const thickness of [.34, -.18]) {
-    for (const [x, y] of edge) vertices.push([left + (right - left) * x, y, thickness + .15 * y]);
+  // A narrow sloping rim catches skylight along the curved drip edge, leaving
+  // the vertical clay below it darker. The top still fits the original tile's height.
+  for (const [thickness, inset] of [[.34, .048], [.21, 0], [-.18, 0]] as const) {
+    for (const [x, y] of edge) {
+      vertices.push([left + (right - left) * (inset + x * (1 - 2 * inset)), y * (1 - .45 * inset), thickness + .15 * y]);
+    }
   }
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    triangles.push([i, i + n, j], [j, i + n, j + n]);
-    if (i > 0 && i < n - 1) triangles.push([0, i, j], [n, j + n, i + n]);
+    for (const r of [0, n]) {
+      triangles.push([r + i, r + i + n, r + j], [r + j, r + i + n, r + j + n]);
+    }
+    if (i > 0 && i < n - 1) triangles.push([0, i, j], [2*n, j + 2*n, i + 2*n]);
   }
   return { vertices, triangles };
 }
@@ -87,32 +93,41 @@ export function benchSlats(parts: ModelPart[]): void {
   }
 }
 
-/** The authored bridge rests at Y=0 with the logs underfoot. Only the four bank posts
- * project above the deck. Their X radii already receive the span's instance scale. */
+/** The span stretches along X only. A six-cell crossing has roughly one-third-cell
+ * logs. Split the deck into 16 pitches and reserve the last 5% on each bank for
+ * the stakes. Their low lashings connect to the two longitudinal support cords. */
 export function plankBridge(parts: ModelPart[]): void {
-  const timber = ['#e5ad5b', '#dfa857', '#efba65', '#e7b761', '#e2ac51'];
-  const caps: ModelPart[] = [];
-  for (const p of parts) {
-    if (p.shape !== 'cylinder') continue;
-    if (p.rotX === 90) {
-      // The end logs sit partly over dry turf. Lift the two pairs at each
-      // landing above the span clearance and taper back to the water run.
-      const [x, y, z] = p.pos;
-      p.pos = [x, y + (Math.abs(x) > .42 ? .089 : Math.abs(x) > .34 ? .047 : 0), z];
-      const i = Math.round(x * 13) + 6;
-      if (p.size[1] > .8) p.color = timber[(i * 3 + Math.floor(i / 5)) % timber.length]!;
-      else p.color = p.size[1] < .01 ? '#ffdc77' : '#976439';
-      continue;
+  const timber = ['#dfaa54', '#d99f4b', '#e8b45c', '#e3ae53', '#dda249'];
+  const count = 16, pitch = .9 / count;
+  // Only replace the catalog's crosswise cylinders. Keep the authored under-deck cords.
+  const supports = parts.filter(p => p.shape !== 'cylinder' || p.rotX !== 90);
+  const deck: ModelPart[] = [];
+  for (let i = 0; i < count; i++) {
+    const x = (i - (count - 1) / 2) * pitch;
+    const step = Math.min(i, count - i - 1);
+    // Bring the landings above the turf, then ease the run down over the water.
+    const y = -.061 + ([.121, .084, .044, .014][step] ?? 0);
+    const color = timber[(i * 3 + Math.floor(i / 5)) % timber.length]!;
+    const log = (start: number, length: number, width: number, height: number, tint: string): ModelPart =>
+      ({ shape: 'cylinder', pos: [x, y, start], size: [width, length, height], color: tint, rotX: 90, seg: 12 });
+    deck.push(log(-.445, .89, pitch * .978, .174, color));
+    for (const sign of [-1, 1]) {
+      deck.push(log(sign * .448 - .004, .008, pitch * .901, .159, '#ffda6b'),
+        log(sign * .342 - .012, .024, pitch, .184, '#94612e'));
     }
-    // Broad, round stakes and low rope collars. Never edit shared catalog tuples.
+  }
+  for (const p of supports) {
+    if (p.shape !== 'cylinder') continue;
     const [x, y, z] = p.pos;
     const collar = y > 0;
-    p.pos = [x, collar ? .036 : y, Math.sign(z) * .405];
-    p.size = collar ? [.042, .031, .174] : [.036, p.size[1] - .006, .153];
-    p.color = collar ? '#865022' : '#d8a453';
-    if (!collar) caps.push({
-      shape: 'cylinder', pos: [x, .194, Math.sign(z) * .405], size: [.033, .006, .14], color: '#ffda7a', seg: 12,
-    });
+    const edge = Math.sign(z) * .35;
+    p.pos = [x, collar ? .036 : y, edge];
+    p.size = collar ? [.042, .031, .196] : [.036, p.size[1] - .006, .173];
+    p.color = collar ? '#865022' : '#cb9043';
+    if (!collar) {
+      deck.push({ shape: 'cylinder', pos: [x, .194, edge], size: [.033, .006, .161], color: '#e8bf6c', seg: 12 },
+        box([Math.sign(x) * .457, .042, edge], [.044, .018, .035], '#805023'));
+    }
   }
-  parts.push(...caps);
+  parts.splice(0, parts.length, ...supports, ...deck);
 }
