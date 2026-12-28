@@ -65,6 +65,21 @@ export function cottageTrim(parts: ModelPart[]): void {
         box([s * .141, 2.673, -1.485 + side * .126], [.033, .26, .032], '#695238'));
     }
   }
+  // Recessed fascia, pale return and short corbels under each eave.
+  // Stay within the two original roof lips and porch footprint.
+  for (const side of [-1,1]) {
+    parts.push(box([side*1.548,1.865,.5],[.109,.057,3.915],'#173e3a'),
+      box([side*1.571,1.833,.5],[.127,.034,3.929],'#edcc99'));
+    for (let j=0;j<8;j++) {
+      const z = -1.335+j*.512;
+      parts.push(box([side*1.501,1.727,z],[.18,.11,.085],'#835331'),
+        box([side*1.53,1.795,z],[.202,.047,.115],'#eab973'));
+    }
+    const x = side*.94;
+    parts.push(box([x,1.791,-1.121],[.35,.066,.306],'#744425'),
+      box([x,1.727,-1.134],[.295,.062,.275],'#ffd997'),
+      box([x,.36,-1.112],[.342,.059,.319],'#e8bc7c'));
+  }
   // A shallow drip moulding catches light below the glass. Use the same
   // opening as the original door so neither the pane nor handle is covered.
   parts.push(box([0, .147, -1.376], [1.436, .028, .078], '#ddbe97'),

@@ -96,7 +96,9 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   // hollows stay attached to world space as the camera pitches forward.
   float fieldScale = (.24 + .76*smoothstep(.024,.116,footprint + .031*(landPatch-.5))) * top * (1.-damp) * uLand.y;
   vec2 pasture = soil * .117;
-  float meadow = meadowNoise(pasture + .17 * landPatch);
+  float hollow = meadowNoise(soil*.064+vec2(6.13,8.7));
+  float meadow = meadowNoise(pasture + .17 * landPatch + .54*hollow);
+  lawn *= mix(vec3(.87,.94,1.06),vec3(1.09,1.02,.91),hollow*fieldScale+.5*(1.-fieldScale));
   float seedHead = smoothstep(.68,.92,grain) * smoothstep(.39,.68,meadow);
   lawn = mix(lawn, lawn * mix(vec3(.56,.72,.97),vec3(1.46,1.15,.83),smoothstep(.17,.82,meadow))
     + seedHead * vec3(.15,.126,.022), fieldScale);
@@ -104,9 +106,9 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
   lawn += fieldScale * tussock * (vec3(.072,.044,.006) + vec3(.155,.137,.034)*straw);
   // Dry flowering patches. The grass under each patch is left visible.
-  float tuftEdge = meadow + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
+  float tuftEdge = meadow + .31*(hollow-.5) + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
   float pastureGold = smoothstep(.899,.984,tuftEdge) * top * (1.-damp) * uLand.y;
-  lawn = mix(lawn,vec3(.635,.566,.062)*(.76+.37*grain),pastureGold*.67);
+  lawn = mix(lawn,vec3(.635,.566,.062)*(.76+.37*grain),pastureGold*.57);
   // Continue low meadow silhouettes with tiny groups of seed heads.
   // Averages disappear into the pasture colour at whole-island scale.
   vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;

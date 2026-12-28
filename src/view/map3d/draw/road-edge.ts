@@ -30,7 +30,7 @@ const field = /* glsl */ `
 const garden = /* glsl */ `
   // Differentiate long courses from cross joints at the scale of the
   // garden. Keep native source UVs and stagger successive rows.
-  vec2 course = vRoadGrid * vec2(1.72,2.36);
+  vec2 course = vRoadGrid * vec2(1.98,2.92);
   course.y += .039*sin(course.x*2.51) + .054*(cloud-.5);
   course.x += .37*mod(floor(course.y),2.);
   vec2 seam = fract(vRoadGrid);
@@ -62,6 +62,12 @@ const garden = /* glsl */ `
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
   sand *= .67 + .28 * cloud;
   vec3 laid = mix(sand,rock,face);
+  // Pale cap stones run around the joined boundary only. Alpha is
+  // already one at a bridge or doorstep, so no crosswise stop appears.
+  float edging = smoothstep(.18,.42,a) * (1.-smoothstep(.78,.94,a));
+  float joint = 1.-smoothstep(.017,.045+pixel,abs(fract((p.x+p.y)*1.91)-.5));
+  vec3 cap = mix(vec3(.842,.661,.464),vec3(.359,.233,.174),joint);
+  laid = mix(laid,cap*(.91+.15*grit),edging*.87);
   // Grass tucks under individual cobbles, most visibly at a loose corner.
   a *= 1. - margin * (1.-face) * .53 * nearby;
   diffuseColor.rgb = mix(vec3(.566,.389,.26),laid,nearby) * (.96 + .08*diffuseColor.g);
