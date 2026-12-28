@@ -20,7 +20,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v2';
+  mat.customProgramCacheKey = () => 'vegetation-v3';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader;
@@ -55,10 +55,13 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       uniform sampler2D uLeafPaint;
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
-      float powdered = smoothstep(.04,.74,inverseTransformDirection(normal,viewMatrix).y);
+      float bloom = step(.5, -vLeafPaint.z);
+      float deposit = inverseTransformDirection(normal,viewMatrix).y + .27 * (paintLight - 1.0);
+      float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
       outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
         vFoliage * uSnowDust * powdered);
-      outgoingLight *= mix(1.0, paintLight, vLeafPaint.z * (1.0 - .68 * uSnowDust * powdered));
+      outgoingLight *= mix(1.0, paintLight, max(0.0, vLeafPaint.z) * (1.0 - .68 * uSnowDust * powdered));
+      outgoingLight += .25 * bloom * diffuseColor.rgb;
       float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim + (gl_FrontFacing ? .0 : .12));

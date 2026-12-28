@@ -15,7 +15,7 @@ const tile = 8;
 
 function groundShape(kind: Kind): THREE.BufferGeometry {
   const g = new PlantShape();
-  const deep = new THREE.Color('#478637'), light = new THREE.Color('#c6dd61');
+  const deep = new THREE.Color('#4e9638'), light = new THREE.Color('#d5e876');
   if (kind === 'shrub') {
     for (let i = 0; i < 3; i++) g.tuft(radial(i * 2.1, 0.096, 0.094 + i * 0.025), new THREE.Vector3(0.14, 0.17, 0.14),
       [new THREE.Color('#286445'), light], [6, 4], [0.025]);
@@ -27,15 +27,23 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
     g.leaf(new THREE.Vector3(-0.12, 0.023, -0.08), radial(-0.4, 0.14, 0), 0.058,
       [new THREE.Color('#b38639'), new THREE.Color('#f6bf52')], [0]);
   } else {
-    for (let i = 0; i < 7; i++) {
+    // Four low, curved leaves carry the silhouette. Shorter blades around the
+    // base break up clumps without repeating a ring of identical spikes.
+    for (let i = 0; i < 4; i++) {
       const a = i * 2.4;
-      g.leaf(radial(a, i * 0.013, 0), radial(a, 0.057 + 0.012 * i, 0.205 - 0.017 * i), 0.033, [deep, light], [0.047]);
+      g.oval(radial(a, 0.025, 0), radial(a, 0.09 + i * 0.022, 0.19 - i * 0.031),
+        0.047, [deep, light], 0.042);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = i * 2.4 + 0.82;
+      g.leaf(radial(a, 0.105, 0), radial(a, 0.072, 0.12 - i * 0.012), 0.044, [deep, light], [0.025]);
     }
     if (kind === 'flowers') for (let i = 0; i < 3; i++) {
-      const head = radial(i * 2.09, 0.092, 0.18 + i * 0.036);
-      g.leaf(new THREE.Vector3(), head, 0.02, [deep, deep], [0.036]);
-      for (let j = 0; j < 5; j++) g.leaf(head, radial(1.257 * j, 0.078, 0.046), 0.037,
-      [new THREE.Color('#ffbb2e'), new THREE.Color(i === 0 ? '#ffe032' : '#fffce6')], [0.04, 0.036]);
+      const head = radial(i * 2.09, 0.113, 0.19 + i * 0.054);
+      const petal = new THREE.Color(i === 0 ? '#ffe032' : i === 1 ? '#ffbb97' : '#fffce6');
+      g.leaf(new THREE.Vector3(), head, 0.021, [deep, deep], [0.038]);
+      for (let j = 0; j < 5; j++) g.leaf(head, radial(1.257 * j, 0.096, 0.032), 0.054,
+        [new THREE.Color('#ffbb2e'), petal], [0.045, 0.036]);
     }
   }
   const geometry = g.geometry();
@@ -43,7 +51,7 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
   return geometry;
 }
 
-/** A patch lies inside the central 0.68 cells of a terrain tile. Skip cuts and half-grid
+/** A patch lies inside the central 0.94 cells of a terrain tile. Skip cuts and half-grid
  * footprints, and require grass in every macro cell straddled by this terrain tile. */
 export function grassHeight(state: GridState, blocked: Uint8Array, x: number, z: number): number | null {
   if (blocked[z * state.template.width + x]) return null;
@@ -97,17 +105,19 @@ export class Meadow {
     const m = new THREE.Matrix4();
     for (let z = Math.max(1, cz - radius); z < Math.min(height, cz + radius); z++) {
       for (let x = Math.max(1, cx - radius); x < Math.min(width, cx + radius); x++) {
-        const patch = hashInts01(seed, x >> 2, z >> 2);
-        if (hashInts01(seed + 1, x, z) > (near ? 0.3 : 0.12) + 0.41 * patch) continue;
+        const patch = hashInts01(seed, x >> 2, z >> 2) * 0.56
+          + hashInts01(seed + 7, (x + 1) >> 1, (z - 1) >> 1) * 0.44;
+        if (hashInts01(seed + 1, x, z) > (near ? 0.36 : 0.18) + 0.61 * patch) continue;
         const y = grassHeight(state, this.blocked, x, z);
         if (y === null) continue;
         const p = hashInts01(seed + 2, x, z);
-        const kind = p < 0.025 ? 'shrub' : p < 0.11 ? 'flowers' : p < 0.18 ? 'litter' : 'grass';
+        const flowers = hashInts01(seed + 8, x >> 1, z >> 1) > 0.74 ? 0.43 : 0.096;
+        const kind = p < 0.018 ? 'shrub' : p < flowers ? 'flowers' : p > 0.962 ? 'litter' : 'grass';
         const mesh = this.batch(kind);
-        const scale = 0.66 + 0.34 * hashInts01(seed + 3, x, z);
+        const scale = 0.63 + 0.47 * hashInts01(seed + 3, x, z);
         m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);
         m.elements[15] = 1;
-        const jitter = kind === 'shrub' ? 0.06 : 0.105;
+        const jitter = kind === 'shrub' ? 0.06 : 0.205;
         m.setPosition(x - width / 2 + jitter * (hashInts01(seed + 5, x, z) * 2 - 1), y,
           z - height / 2 + jitter * (hashInts01(seed + 6, x, z) * 2 - 1));
         mesh.setMatrixAt(mesh.count++, m);

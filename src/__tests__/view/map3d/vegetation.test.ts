@@ -75,13 +75,20 @@ it('preserves pink Hexia flowers and orange Tafa flowers at every camera scale',
       const g = crown(id, box, detail)!;
       const color = g.getAttribute('color'), bend = g.getAttribute('aFlex');
       const sum = new THREE.Vector3();
+      const mask = g.getAttribute('aLeafPaint');
+      let pink = 0, stamens = 0;
       for (let i = 0; i < color.count; i++) {
-        if (bend.getX(i) > 0) sum.add(new THREE.Vector3().fromBufferAttribute(color, i));
+        if (mask.getZ(i) < 0) {
+          const [r, green, b] = new THREE.Vector3().fromBufferAttribute(color, i).toArray();
+          if (r > b && b > green) pink++;
+          if (r > green && green > b) stamens++;
+        } else if (bend.getX(i) > 0) sum.add(new THREE.Vector3().fromBufferAttribute(color, i));
       }
       const [r, green, b] = sum.toArray();
       if (id === 'tree-peach') {
-        expect(r).toBeGreaterThan(b);
-        expect(b).toBeGreaterThan(green);
+        expect(green).toBeGreaterThan(r);
+        expect(pink).toBeGreaterThan(0);
+        expect(stamens).toBeGreaterThan(0);
       } else if (id === 'tree-apple') {
         expect(green).toBeGreaterThan(r);
         expect(green).toBeGreaterThan(b);
@@ -135,4 +142,46 @@ it('paints fan-leaf fans with finite local coordinates and a mipmapped tile', as
   expect(g.index!.count / 3).toBeLessThan(2000);
   g.dispose();
   texture.dispose();
+});
+
+it('restores the same crown after layer changes and releases cached LODs on teardown', async () => {
+  const { writeInstance, writeMatrix } = await import('../../../view/map3d/layers/object-layer');
+  const scene = new THREE.Scene();
+  const layer = new VegetationLayer(scene, createProximityFade(), { value: 0 });
+  const state = makeState();
+  const geo = new THREE.BoxGeometry(2, 4, 2).translate(0, 2, 0);
+  const material = new THREE.MeshLambertMaterial();
+  const mesh: THREE.InstancedMesh = new THREE.InstancedMesh(geo, material, 1);
+  mesh.name = 'm:tree-ginkgo';
+  const inst = { x: 4, y: 2, z: -3, rotationY: Math.PI / 2, scaleX: 1, scaleY: 1, scaleZ: 1,
+    color: [1, 1, 1] as const };
+  const group = { geo, mesh, isModel: true, capacity: 1, instances: [inst], boundsStale: false };
+  const groups = new Map([[mesh.name, group]]);
+  writeInstance(group, 0, inst);
+  const canonical = mesh.instanceMatrix.array.slice();
+  const update = (distance: number) => layer.update(state, groups, new THREE.Vector3(), distance,
+    { trees: true, wind: false, grass: false });
+  update(20);
+  const variant = mesh.instanceMatrix.array.slice();
+  const medium = mesh.geometry;
+  writeMatrix(group, 0, new THREE.Matrix4().makeScale(0, 0, 0));
+  update(20);
+  expect(mesh.instanceMatrix.array[5]).toBe(0);
+  writeInstance(group, 0, inst);
+  update(20);
+  expect(mesh.instanceMatrix.array).toEqual(variant);
+  let released = 0;
+  medium.addEventListener('dispose', () => released++);
+  update(10);
+  expect(mesh.geometry).not.toBe(medium);
+  mesh.geometry.addEventListener('dispose', () => released++);
+  update(20);
+  expect(mesh.geometry).toBe(medium);
+  layer.dispose();
+  expect(mesh.instanceMatrix.array).toEqual(canonical);
+  expect(mesh.geometry).toBe(geo);
+  expect(released).toBe(2);
+  mesh.dispose();
+  geo.dispose();
+  material.dispose();
 });

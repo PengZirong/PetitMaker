@@ -8,7 +8,7 @@ type Species = [shade: string, sun: string, bark: string, fruit?: string];
 const palettes: Record<string, Species> = {
   'tree-apple': ['#236249', '#a8cf48', '#755039', '#da573e'],
   'tree-fir': ['#24513f', '#70a64b', '#805437'],
-  'tree-peach': ['#a94f7c', '#ffd4de', '#886039'],
+  'tree-peach': ['#39593a', '#9dbf52', '#886039'],
   'tree-plum': ['#2d5937', '#86ac54', '#755039', '#806180'],
   'tree-ginkgo': ['#b45d25', '#ffe565', '#a7916a'],
   'tree-mango': ['#2d5937', '#89b854', '#886039', '#e3af42'],
@@ -28,7 +28,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
   if (!palette) return null;
   const shade = new THREE.Color(palette[0]), sun = new THREE.Color(palette[1]);
   const wood = new THREE.Color(palette[2]).lerp(new THREE.Color('#736153'), 0.3);
-  const flowering = id === 'tree-peach' || id === 'tree-flame';
+  const peach = id === 'tree-peach';
   const fan = id === 'tree-ginkgo' || id === 'tree-flame';
   const pine = id === 'tree-fir';
   const g = new PlantShape();
@@ -42,7 +42,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       g.branch(new THREE.Vector3(0, 0.4, 0), root, [0.144, 0.033], wood);
     }
   }
-  const tiers = pine || !detail ? 4 : fan ? 8 : 7;
+  const tiers = pine || !detail ? 4 : fan ? 7 : peach ? 10 : 7;
   for (let i = 0; i < tiers; i++) {
     const phase = i * 2.39996 + seedHash01(seed, 1);
     const layer = i / (tiers - 1);
@@ -50,25 +50,50 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     const size = seedHash01(seed, i);
     // Ginkgo has fan-shaped clusters on lateral forks. Its lowest branches should
     // leave small windows onto the trunk when seen from a low courtyard camera.
-    const spread = pine ? 1.38 - layer * 0.8 : top ? 0.98 : fan ? 0.69 + 0.21 * size : 0.78 + 0.23 * size;
-    const h = pine ? 1.64 + 1.95 * layer : 1.86 + 1.63 * layer + 0.19 * (size - 0.5);
-    const offset = pine ? 0.065 : top ? 0.2 : (fan ? 1.07 : 0.9) - layer * 0.39;
+    const spread = pine ? 1.38 - layer * 0.8 : fan ? (top ? 0.77 : 0.57 + 0.13 * size)
+      : peach ? 0.52 + 0.25 * size : top ? 0.98 : 0.78 + 0.23 * size;
+    const h = pine ? 1.64 + 1.95 * layer : 1.78 + 1.74 * layer + 0.19 * (size - 0.5);
+    const offset = pine ? 0.065 : top ? 0.2 : (fan ? 1.18 : peach ? 1.06 : 0.9) - layer * 0.39;
     const center = radial(phase, offset, h);
     const low = shade.clone().lerp(sun, 0.1 * layer);
     const high = shade.clone().lerp(sun, 0.62 + 0.38 * layer);
+    if ((fan || peach) && top) {
+      g.branch(new THREE.Vector3(-0.11, 2.56, 0), center, [0.066, 0.03], wood);
+    }
     if (!pine && detail && !top) {
       const joint = new THREE.Vector3(0.046, 0.93 + i * 0.089, 0);
       const elbow = radial(phase + 0.15, offset * 0.59, h - 0.5);
       g.branch(joint, elbow, [0.12, 0.077], wood, 6);
       g.branch(elbow, center, [0.084, 0.046], wood, 6);
     }
-    const sides = [6, 8, 10, 14][detail]!, bands = [3, 4, 5, 7][detail]!;
-    const height = pine ? 0.86 : fan ? 0.45 + size * 0.12 : 0.65 + 0.16 * seedHash01(seed, i + 6);
+    const sides = (fan || peach ? [6, 7, 8, 12] : [6, 8, 10, 14])[detail]!;
+    const bands = (fan || peach ? [3, 4, 4, 6] : [3, 4, 5, 7])[detail]!;
+    const height = pine ? 0.86 : fan ? 0.28 + size * 0.06 : (peach ? 0.43 : 0.65) + 0.16 * seedHash01(seed, i + 6);
     const taper = pine ? -0.54 : fan ? -0.26 : -0.14;
     g.tuft(center, new THREE.Vector3(spread, height, spread * 0.96),
       [low, high], [sides, bands], [0.023 * h, taper, detail ? 1 : 0]);
     // Small sprays of overlapping rounded leaves follow the direction of each branch.
-    const sprays = [0, 2, 6, 11][detail]!;
+    if (fan && detail) {
+      // Open, offset skirts. Each successive row sits a little higher and folds
+      // over the roots of the one below, exposing the notches around the outline.
+      const rows = detail === 1 ? 1 : detail;
+      for (let row = 0; row < rows; row++) {
+        const count = (detail === 1 ? 5 : detail === 2 ? 11 : 15) - row * 5;
+        const tier = row / rows;
+        const lift = height * (0.24 + 0.80 * tier);
+        const radius = spread * (0.73 - 0.86 * tier);
+        for (let k = 0; k < count; k++) {
+          const n = 43 * i + 17 * row + k;
+          const a = phase + row * 1.33 + 2 * Math.PI * k / count + 0.12 * seedHash01(seed, n);
+          const length = 0.39 + 0.14 * seedHash01(seed, n + 8);
+          const anchor = radial(a, radius, lift + length * 0.08).add(center);
+          const slope = -0.17 + 0.07 * tier + 0.09 * (seedHash01(seed, n + 9) - 0.5);
+          const warm = low.clone().lerp(sun, 0.52 + 0.34 * seedHash01(seed, n + 2) + tier * 0.18);
+          g.fan(anchor, radial(a, length, slope), length * 0.46, [low, warm], 0.026 * h);
+        }
+      }
+    }
+    const sprays = fan ? 0 : (peach ? [0, 1, 3, 7] : [0, 2, 6, 11])[detail]!;
     for (let k = 0; k < sprays; k++) {
       const a = phase + k * 2.39996;
       const y = seedHash01(seed + i, k) * 1.18 - 0.23;
@@ -79,15 +104,27 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const length = 0.23 + 0.11 * seedHash01(seed + i, k);
       for (let j = -1; j <= 1; j++) {
         const axis = radial(a + j * 0.66, length * (j ? 0.81 : 1),
-          (pine ? -0.16 : fan ? -0.088 : y * 0.08 - 0.04) - j * 0.039);
+          (pine ? -0.16 : y * 0.08 - 0.04) - j * 0.039);
         g.oval(anchor, axis, length * (pine ? 0.25 : 0.37), [color, tip], 0.025 * h);
       }
     }
-    if (flowering && detail >= 2) {
-      const petal = new THREE.Color(id === 'tree-peach' ? '#ffe5e8' : '#ffe08b');
+    if (peach) {
+      // Reserve some flowers for the top of the tree and fan the rest outwards.
+      const count = [1, 2, 3, 5][detail]!;
+      for (let b = 0; b < count; b++) {
+        const a = phase + (b % 2 ? 1 : -1) * b * 1.16;
+        const y = b === 2 || b === 4 ? 0.82 : 0.16 + 0.32 * seedHash01(seed + i, b);
+        const r = Math.sqrt(1 - y * y);
+        const normal = radial(a, r, y + 0.3).normalize();
+        const anchor = radial(a, spread * r * (1 + y * taper), y * height)
+          .add(center).addScaledVector(normal, 0.076);
+        g.blossom(anchor, normal, a, 0.255 + 0.068 * seedHash01(seed + b, i + 4), 0.022 * h);
+      }
+    } else if (id === 'tree-flame' && detail >= 2) {
+      const petal = new THREE.Color('#ffe08b');
       const blossom = radial(phase, spread * 1.01, 0.106).add(center);
       for (let p = 0; p < 5; p++) {
-        g.oval(blossom, radial(p * 1.257, 0.124, 0.06), 0.054, [high, petal], 0.025 * h);
+        g.oval(blossom, radial(p * 1.257, 0.14, 0.055), 0.068, [high, petal], 0.025 * h);
       }
     }
     if (palette[3] && detail && i < 5) {
