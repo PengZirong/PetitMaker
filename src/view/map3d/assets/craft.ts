@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mossyRock } from './moss';
 import { pier } from './pier';
 import { patioUmbrella, lounger } from './parasol';
 import { benchSlats, cottageRoof, cottageTrim, lampTrim, plankBridge } from './joinery';
@@ -53,11 +54,12 @@ function house(parts: ModelPart[]): void {
 
 /** Detail variants are exclusive to the scene. No writes to the catalog sidecars. */
 export function detailedModel(key: string): THREE.BufferGeometry | null {
-  if (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|')) return null;
+  if (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-stone-garden-mossy-rock$|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|')) return null;
   const [, id, tier] = key.split(':');
   const spec = getSpec(id!);
   if (!spec) return null;
-  const source = id === 'building-myhouse' ? cottageRoof(spec.parts) : spec.parts;
+  const source = id === 'decoration-stone-garden-mossy-rock' ? mossyRock()
+    : id === 'building-myhouse' ? cottageRoof(spec.parts) : spec.parts;
   const parts = source.map(part => {
     // The station has long flush deck markings. Avoid generating rounded
     // geometry for each stripe and for the slabs replaced by the pier.

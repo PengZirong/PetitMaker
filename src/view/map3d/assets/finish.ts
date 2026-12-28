@@ -39,10 +39,11 @@ export function finishOf(key: string): Finish {
 }
 
 // These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier'] as const;
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
+  if (key === 'm:decoration-stone-garden-mossy-rock') return 'moss';
   if (key === 'm:facility-station') return 'pier';
   if (key === 'm:furniture-sunflower-lounger') return 'lounger';
   if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
@@ -75,6 +76,16 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
       vPatina = fract(dot(instanceMatrix[3].xz,vec2(.692,.318)));
+      if (uFinish == 10.) {
+        // A stable lean and a different balance of the two slabs, with both
+        // feet still planted. No variation exceeds the catalog envelope.
+        float slab = smoothstep(-.18,.19,position.x);
+        float lift = mix(vPatina,1.-vPatina,slab);
+        transformed.y *= .66 + .34*lift;
+        transformed.x *= .84 + .16*fract(vPatina*3.1);
+        transformed.z *= .82 + .10*lift;
+        transformed.z += .13*position.y*(vPatina-.5);
+      }
       if (uFinish == 6.) {
         // Wind travels across the valance, with the mast, finial and ribs fixed.
         float rim = smoothstep(.75,1.19,length(vLocalPart.xz))*smoothstep(1.1,1.9,vLocalPart.y);
@@ -145,9 +156,16 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         diffuseColor.rgb *= mix(vec3(.98,.9,.84),vec3(1.04,1.09,1.16),vPatina);
       }
       if (uFinish == 9.) {
-        grain = c.r > c.b ? detail.r * .26 : .0;
+        // Restrict fibres to the deck. The station vehicle and painted
+        // steel trim should never pick up the grain of the boards below.
+        grain = c.r > c.b && vLocalPart.y < 1.08 ? detail.r * .125 : .0;
         // Distant LOD retains the original smooth slab. Keep it wood coloured.
         if (c.r > .75 && c.g > .51 && c.b < .025) diffuseColor.rgb = vec3(.51,.22,.12);
+      }
+      if (uFinish == 10.) {
+        grain = detail.g*.25;
+        if (c.g > c.r) diffuseColor.rgb *= mix(vec3(.85,.97,.79),vec3(1.29,1.18,.94),vPatina);
+        else diffuseColor.rgb *= mix(vec3(.88,.91,1.05),vec3(1.08,1.04,.93),vPatina);
       }
       if (glassPane) {
         float glint = smoothstep(.90,.985,cos(8. * (craftUV.x + .54 * craftUV.y)));
@@ -176,6 +194,12 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
           outgoingLight += c * vec3(.20,.123,.064)*(.28+apron*vFacing.y);
         }
       #endif
+      if (uFinish == 9.) {
+        // Sky reflection on the rolled steel edges, cool water bounce on
+        // the shadowed faces under the deck. Leave the painted wood matte.
+        if (c.b > c.r*1.3) outgoingLight += vec3(.024,.058,.117)*(.72+.8*sheen);
+        outgoingLight += vec3(.014,.039,.052)*(1.-smoothstep(.1,.86,vLocalPart.y));
+      }
       if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .12;
       if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
       #include <opaque_fragment>

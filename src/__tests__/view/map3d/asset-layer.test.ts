@@ -76,7 +76,7 @@ it('reads an embedded GLB triangle, retaining its UVs, normals and authored cont
 });
 
 it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes', async () => {
-  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp', 'decoration-green-street-patio-umbrella', 'furniture-sunflower-lounger'];
+  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp', 'decoration-green-street-patio-umbrella', 'furniture-sunflower-lounger', 'decoration-stone-garden-mossy-rock'];
   await loadModels(ids);
   for (const id of ids) {
     const key = 'm:' + id;
@@ -133,6 +133,8 @@ it('routes canvas and hedge instances to distinct non-negative shader branches',
   for (const [key, expected] of [
     ['m:decoration-green-street-patio-umbrella', 6],
     ['m:decoration-hedge-fence|N', 7],
+    ['m:facility-station', 9],
+    ['m:decoration-stone-garden-mossy-rock', 10],
   ] as const) {
     const mat = finishMaterial(createProximityFade(), atlas, surfaceOf(key));
     const shader = {
