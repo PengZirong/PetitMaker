@@ -132,3 +132,24 @@ node scripts/rendering/asset-board.mjs "$R"
 ```
 
 每轮共十二张 1920×1080 固定图，四段转镜各十二帧、四段固定录像各八帧。住宅和沿岸从 R23 开始配对，桩脚与碎浪从 R19 开始。静帧核对对象数、地图、尺寸、时钟、相机和质量选项，视频核对每一帧的姿态和投影。视频是逐帧采样，性能需另以相同样本数和尺寸测试。
+
+### R28 起的补充构图
+
+第一行按官网 R2 的位置关系调整屋角，第二行对照玩家 P7 的门阶。海湾对照 P11，坡道对照 P12。R28 最初两次试拍的 frontage 右屋角被裁、jetty 坡道方向相反，保留作取舍记录。成组使用 approach、entry、inlet、ramp。两个系列均保留既有主机位分数。R28 补拍在 24ed6c60 上进行，与 cfe2d518 的 src 目录相同。
+
+```sh
+root=artifacts/visual-regression
+WIDTH=768 HEIGHT=432 SAMPLES=1 VIDEO_SECONDS=4 VIDEO_FPS=8 MOVIE_VIEW=player SWEEP=0 node scripts/rendering/capture.mjs "$root/slowB29" BD study
+STUDY=1 node scripts/rendering/field-board.mjs "$root" 29 28
+```
+
+表头的夕照是第二列。两列日景逐项核对版本间场景、时间、图幅、对象数和投影，晴天与夕照使用同一镜头。另拍屋前、海湾、栈桥口的 Classic 静帧。R29 起在标定菜单的近景镜头中可选这四种视角。预设保留当前关注点，存档中房屋和岸边的取景中心由脚本给出。
+
+### 扩展存档
+
+```sh
+node_modules/.bin/vite-node scripts/rendering/scenes.mts /tmp/scenes
+EXTRA_SCENES=1 node_modules/.bin/vite-node scripts/rendering/scenes.mts /tmp/orchard
+```
+
+从第一组读取 E、F，从第二组读取 G、H。合用时将这四份存档及两份 views.json 中对应的四项合并到 SCENES 指向的目录。扩展测试固定为 1280 × 720、medium。上版用 MODES=hq，本版用 MODES=classic,hq。各自运行对应版本的开发服务及 capture.mjs，随后使用 EXTRA_SCENES=1 调用 field-board.mjs。扩展组不改变 A 至 D 的任何权重。
