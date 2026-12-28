@@ -3,7 +3,7 @@ export const effects = {
   bevel: ['地形圆角', 'Bevel'], turf: ['草皮', 'Turf'], texture: ['地形纹理', 'Terrain texture'],
   grass: ['草丛', 'Grass'], trees: ['树木增强', 'Trees'], wind: ['风动', 'Wind'],
   water: ['水体增强', 'Water'], waves: ['动态水面', 'Waves'], falls: ['瀑布特效', 'Falls'],
-  reflection: ['环境反射', 'Reflection'], ao: ['环境遮蔽', 'Occlusion'], contact: ['接触阴影', 'Contact'],
+  arrows: ['流向标记', 'Flow arrows'], reflection: ['环境反射', 'Reflection'], ao: ['环境遮蔽', 'Occlusion'], contact: ['接触阴影', 'Contact'],
   sky: ['天空', 'Sky'], fog: ['雾效', 'Haze'], particles: ['粒子', 'Particles'],
   grade: ['色彩分级', 'Grade'], bloom: ['辉光', 'Bloom'], post: ['后处理', 'Post'],
 } as const;

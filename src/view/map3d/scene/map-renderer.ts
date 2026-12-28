@@ -492,6 +492,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
    *  here so on-screen and captured frames share one pipeline. */
   private renderFrame(): void {
     if (this.contextLost) return;
+    this.arrows.group.visible = !this.original.length || this.profile.arrows;
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
