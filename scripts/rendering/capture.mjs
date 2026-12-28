@@ -19,11 +19,15 @@ await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
  const response=await route.fetch()
  await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene;\n'})
 })
-page.setDefaultTimeout(150000)
+page.setDefaultTimeout(240000)
+const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
+await page.addInitScript(tour=>{
+ localStorage.setItem('petit-planet-tour-seen',String(tour))
+ localStorage.setItem('petit-planet-map-start','flat')
+},tour)
 await page.goto(process.env.EDITOR_URL || 'http://localhost:5173',{waitUntil:'domcontentloaded'})
 console.log('navigated')
-await page.getByRole('button',{name:'Skip',exact:true}).dispatchEvent('click',{}, {timeout:120000})
-await page.getByTestId('start-choice-go').dispatchEvent('click',{}, {timeout:120000})
+await page.locator('#root canvas').first().waitFor({state:'attached'})
 await page.waitForTimeout(900)
 console.log('booted')
 await page.evaluate(async()=>{
@@ -51,7 +55,7 @@ for(const map of maps){
  await page.waitForFunction(()=>window.liveScene?.()?.running)
  console.log('scene ready',map)
  await page.waitForTimeout(1500)
- if(!process.env.UI)await page.evaluate(()=>{
+ if(!process.env.LIVE)await page.evaluate(()=>{
    const s=liveScene()
    cancelAnimationFrame(s.raf)
    s.raf=0
@@ -61,7 +65,7 @@ for(const map of maps){
  for(const view of views.split(',')){
  const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view==='courtyard'?'medium':view]
  if(!angle) throw Error('Missing camera '+view)
- await page.evaluate(angle=>{const s=liveScene();s.skipIntroAndRender();s.applyCameraAngle(angle)},angle)
+ await page.evaluate(angle=>{const s=liveScene();if(s.cam.introActive)s.skipIntroAndRender();s.applyCameraAngle(angle);s.cam.keepAboveGround()},angle)
  if(view==='courtyard')await page.evaluate(async()=>{
    const {courtyardLens}=await import('/src/state/display/preview-camera.ts')
    if(!liveScene().calibrate(courtyardLens))throw Error('Calibration rejected')
