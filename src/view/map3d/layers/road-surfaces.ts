@@ -14,7 +14,7 @@ import { iconArt } from '../../../assets/icon-urls';
 import { roadTileCanvas } from '../../shared/road/tile-texture';
 import { roadMaterialTexture } from '../../shared/road/material-texture';
 import { buildRoadTrimMeshes, RoadTrimCache, type RoadTrimPart } from '../geometry/roads/road-mesh';
-import { softenRoadEdge } from '../draw/road-edge';
+import { roadFinish, softenRoadEdge } from '../draw/road-edge';
 import { toGeometry } from '../draw/mesh-upload';
 
 /** What the road surfaces read from the scene that holds them. */
@@ -71,15 +71,13 @@ export class RoadSurfaces3D {
   }
 
   private preview = false;
-  // Scale only the catalog cobbles. Custom patterns keep their exact user-selected repeats.
-  private gardenStone = new Map<THREE.Texture, number>();
+  private finishes = new Map<THREE.Material, ReturnType<typeof roadFinish>>();
 
   setPreview(enabled: boolean): void {
     if (this.preview === enabled || this.host.paint) return;
     this.preview = enabled;
-    for (const [map, repeat] of this.gardenStone) map.repeat.setScalar(repeat * (enabled ? 2.19 : 1));
     for (const mat of [this.material, ...this.tileMats.values()]) {
-      softenRoadEdge(mat, enabled);
+      softenRoadEdge(mat, enabled, this.finishes.get(mat));
       mat.needsUpdate = true;
     }
   }
@@ -118,7 +116,7 @@ export class RoadSurfaces3D {
     for (const geo of this.geometries) geo.dispose();
     this.geometries = [];
     this.meshes = [];
-    this.gardenStone.clear();
+    this.finishes.clear();
     this.material.dispose();
     for (const d of this.disposables) d.dispose();
   }
@@ -148,7 +146,9 @@ export class RoadSurfaces3D {
     if (hit) return hit;
     const mat = this.material.clone();
     mat.color.setRGB(1, 1, 1);
-    softenRoadEdge(mat, this.preview);
+    const finish = roadFinish(part.material, part.pattern);
+    if (finish) this.finishes.set(mat, finish);
+    softenRoadEdge(mat, this.preview, finish);
     if (canvas) {
       const tex = new THREE.CanvasTexture(canvas);
       if (part.pattern) roadMaterialTexture(part.pattern, () => {
@@ -165,10 +165,6 @@ export class RoadSurfaces3D {
       // here the texture is ours alone, so it is one property rather than a term in the geometry.
       tex.flipY = false;
       tex.repeat.setScalar(1 / roadPatternRepeat(part.pattern));
-      if (part.material === 'path-garden-stone' && !part.pattern) {
-        this.gardenStone.set(tex, tex.repeat.x);
-        if (this.preview) tex.repeat.multiplyScalar(2.19);
-      }
       tex.colorSpace = THREE.SRGBColorSpace;
       // A ground plane is seen at glancing angles almost everywhere; without this the tiling
       // pattern aliases into a shimmer well before the horizon.

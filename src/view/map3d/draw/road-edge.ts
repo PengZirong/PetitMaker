@@ -1,32 +1,114 @@
 import type { Material } from 'three';
+import type { RoadMaterialPattern } from '../../../config/catalog/road-material';
 
-/** Break up only the transparent strip of a road. Both ends of the feather retain their
- * original opacity, and tile coordinates and the logical silhouette stay unchanged. */
-const edge = /* glsl */ `
-{
-  float a = diffuseColor.a;
-  vec2 p = vRoadPoint;
-  float detail = 1.0 - smoothstep(.02, .09, length(fwidth(p)));
-  float wave = sin(p.x * 29.0 + sin(p.y * 18.0)) * cos(p.y * 31.0 - sin(p.x * 13.0));
-  float margin = 4.0 * a * (1.0 - a);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32,.215,.101), margin * .43);
-  diffuseColor.a = smoothstep(.04,1.0,a + margin * (.29 * wave * detail - .14));
+type Finish = 'garden' | 'earth';
+
+/** Match only the catalog's own stock image at its native scale. User patterns and prints
+ * on top of those roads still retain their material, sampling, transparency and orientation. */
+export function roadFinish(id: string, pattern?: RoadMaterialPattern): Finish | undefined {
+  if (typeof pattern !== 'object' || pattern.kind !== 'image' || pattern.image !== id) return;
+  if (id === 'path-garden-stone' && pattern.repeat === 2.5) return 'garden';
+  if (id === 'path-rustic-dirt' && pattern.repeat === 2) return 'earth';
 }
+
+const field = /* glsl */ `
+  float roadSeed(vec2 cell) {
+    vec3 q = fract(cell.xyx * vec3(.1031,.1030,.0973));
+    q += dot(q,q.yzx + 33.33);
+    return fract((q.x+q.y)*q.z);
+  }
+  float roadNoise(vec2 p) {
+    vec2 cell = floor(p), t = fract(p);
+    t *= t * (3. - 2.*t);
+    return mix(mix(roadSeed(cell),roadSeed(cell+vec2(1,0)),t.x),
+               mix(roadSeed(cell+vec2(0,1)),roadSeed(cell+vec2(1)),t.x),t.y);
+  }
 `;
 
-/** Ease the road's interpolated feather at both the transparent edge and opaque interior. */
-export function softenRoadEdge(material: Material, preview = false): void {
+// Two stones across a cell. Jitter only the internal joints, so a trimmed exterior along
+// a cell boundary still ends on whole stones. The signed distance gives a rounded bevel.
+const garden = /* glsl */ `
+  vec2 course = vRoadGrid * 2.;
+  vec2 seam = fract(vRoadGrid);
+  vec2 warp = 4. * seam * (1.-seam);
+  vec2 row = vec2(roadNoise(vec2(course.y-.5,4.)),roadNoise(vec2(course.x-.5,7.)));
+  vec2 shift = (row-.5)*.6 + .048 * sin(course.yx*5.);
+  course += warp * shift;
+  vec2 stone = floor(course);
+  float hue = roadSeed(stone);
+  float wear = roadSeed(stone + 3.15);
+  vec2 q = fract(course) - .5;
+  float radius = .20 + .18 * wear;
+  vec2 e = abs(q) - (.47-radius);
+  float d = length(max(e,0.)) + min(max(e.x,e.y),0.) - radius;
+  d += (grit-.5) * .054;
+  float aa = min(.16, max(.008, pixel));
+  float face = 1.-smoothstep(-aa,aa,d);
+  float rim = smoothstep(-.124,-.012,d);
+  vec3 rock = mix(vec3(.438,.273,.188),vec3(.713,.525,.379),hue);
+  rock = mix(rock,vec3(.488,.368,.294),.27 * wear);
+  float light = clamp(-q.x - q.y, -.61, .61);
+  rock *= 1.+.07*light + rim*(.47*light-.1) + .12*(grit-.5);
+  vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
+  vec3 laid = mix(sand,rock,face);
+  diffuseColor.rgb = mix(vec3(.566,.389,.26),laid,nearby) * (.96 + .08*diffuseColor.g);
+`;
+
+// A continuous bed with irregular chips, replacing the obvious rows of identical stones.
+// Both ground colour and chips fade to their average before they can shimmer at distance.
+const earth = /* glsl */ `
+  vec2 sites = vRoadGrid * 3.;
+  vec2 cell = floor(sites);
+  float rng = roadSeed(cell);
+  vec2 pebble = fract(sites) - .5 - (vec2(roadSeed(cell+1.76), roadSeed(cell+9.11))-.5)*.58;
+  float d = length(pebble*vec2(.85,1.27)) - (.032+.096*rng);
+  float aa = min(.16, max(.01,pixel*1.5));
+  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.54,.86,rng)*nearby;
+  vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
+  clay *= 1. + .16*(grit-.5)*nearby;
+  diffuseColor.rgb = mix(clay, vec3(.42,.234,.113) * (1.-pebble.y*3.5),chip);
+`;
+
+const catalogEdge = /* glsl */ `
+  // Keep the original coverage at the perimeter and centre. Let small tufts overlap
+  // the intervening mortar, using the underlying terrain itself for the foliage colour.
+  float tuft = (roadNoise(p*17.)-.5)*nearby;
+  float recess = 1.-smoothstep(.25,.88,a);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.29,.175,.071),recess*.62);
+  diffuseColor.a = smoothstep(.075, .99, a + margin * (.68*tuft + .36*(cloud-.5) - .19));
+`;
+
+const edge = /* glsl */ `
+  float wave = sin(p.x * 29.0 + sin(p.y * 18.0)) * cos(p.y * 31.0 - sin(p.x * 13.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32,.215,.101), margin * .43);
+  diffuseColor.a = smoothstep(.04,1.0,a + margin * (.29 * wave * nearby - .14));
+`;
+
+/** A continuous field in map coordinates, independent of the camera and of mesh batching. */
+export function softenRoadEdge(material: Material, preview = false, finish?: Finish): void {
   material.onBeforeCompile = (shader) => {
     if (preview) {
+      const varyings = 'varying vec2 vRoadPoint;\n' + (finish ? 'varying vec2 vRoadGrid;\n' : '');
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vRoadPoint;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadPoint = (modelMatrix * vec4(transformed, 1.)).xz;');
-      shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoadPoint;');
+        .replace('#include <common>', '#include <common>\n' + varyings)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadPoint = (modelMatrix * vec4(transformed, 1.)).xz;\n' + (finish ? 'vRoadGrid = uv;' : ''));
+      shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + (finish ? field : ''));
     }
+    const fragment = /* glsl */ `
+    {
+      float a = diffuseColor.a;
+      vec2 p = vRoadPoint;
+      float pixel = length(fwidth(p));
+      float nearby = 1.-smoothstep(.02,.09,pixel);
+      float margin = 4.*a*(1.-a);
+      ${finish ? 'float grit = roadNoise(p*8.); float cloud = roadNoise(p*1.24);' : ''}
+      ${finish ? (finish === 'garden' ? garden : earth) + catalogEdge : edge}
+    }
+    `;
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
-      '#include <color_fragment>\n' + (preview ? edge : 'diffuseColor.a = smoothstep( 0.0, 1.0, diffuseColor.a );'),
+      '#include <color_fragment>\n' + (preview ? fragment : 'diffuseColor.a = smoothstep( 0.0, 1.0, diffuseColor.a );'),
     );
   };
-  material.customProgramCacheKey = () => preview ? 'road-edge-ground' : 'road-edge';
+  material.customProgramCacheKey = () => preview ? 'road-edge-ground-' + (finish ?? 'plain') : 'road-edge';
 }

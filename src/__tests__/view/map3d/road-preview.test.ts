@@ -1,0 +1,42 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { roadFinish, softenRoadEdge } from '../../../view/map3d/draw/road-edge';
+
+it('restricts garden and trail finishes to their stock road material and native repeat', () => {
+  const image = 'path-garden-stone';
+  expect(roadFinish(image, { kind: 'image', image, repeat: 2.5 })).toBe('garden');
+  expect(roadFinish('path-rustic-dirt', { kind: 'image', image: 'path-rustic-dirt', repeat: 2 })).toBe('earth');
+  expect(roadFinish(image, { kind: 'image', image, repeat: 3 })).toBeUndefined();
+  expect(roadFinish(image, { kind: 'image', image: 'personal', repeat: 2.5 })).toBeUndefined();
+  expect(roadFinish('personal', { kind: 'image', image, repeat: 2.5 })).toBeUndefined();
+  expect(roadFinish(image, { kind: 'vector', paths: [], repeat: 2.5 })).toBeUndefined();
+  expect(roadFinish(image)).toBeUndefined();
+});
+
+it('keeps the Classic shader and texture transform intact across catalog finish changes', () => {
+  const texture = new THREE.Texture();
+  texture.repeat.setScalar(.4);
+  const mat = new THREE.MeshLambertMaterial({ map: texture });
+  function source() {
+    const shader = { ...THREE.ShaderLib.lambert };
+    mat.onBeforeCompile(shader as Parameters<typeof mat.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+    return [mat.customProgramCacheKey(), shader.vertexShader, shader.fragmentShader];
+  }
+  softenRoadEdge(mat);
+  const classic = source();
+  softenRoadEdge(mat, true, 'garden');
+  const garden = source();
+  expect(garden[1]).toContain('vRoadGrid = uv');
+  expect(garden[2]).toContain('vec2 course');
+  softenRoadEdge(mat, true, 'earth');
+  const earth = source();
+  expect(earth[0]).not.toBe(garden[0]);
+  expect(earth[2]).toContain('vec2 pebble');
+  softenRoadEdge(mat, true);
+  expect(source()[2]).not.toContain('vRoadGrid');
+  softenRoadEdge(mat, false, 'garden');
+  expect(source()).toEqual(classic);
+  expect(texture.repeat.toArray()).toEqual([.4, .4]);
+  mat.dispose();
+  texture.dispose();
+});
