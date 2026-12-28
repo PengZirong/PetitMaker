@@ -501,7 +501,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.flushTerrainDirty();
     this.objectDirty.flush();
     this.floating?.update(this.instances.groups, this.profile.wind && this.profile.trees && !isMotionReduced());
-    this.contacts?.setBreeze(this.streamTime.value, this.profile.wind && this.profile.trees && !isMotionReduced());
+    this.contacts?.setBreeze(this.streamTime.value, !this.lite && this.profile.wind && this.profile.trees && !isMotionReduced());
     this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
       this.profile.environment === 'night');
     this.assets?.setBreeze(this.streamTime.value, this.profile.wind && !this.lite && !isMotionReduced());

@@ -34,11 +34,13 @@ export class ContactLayer {
           // as leaf tips and shoots. Only the light fringe moves.
           vec2 origin = instanceMatrix[3].xz;
           float phase = dot(origin,vec2(.48,.32)) + uBreeze.x*1.72;
-          vGust = sin(phase);
+          // Match the second harmonic of the wind that rolls the leaf
+          // normals. Opposite edges of the crown lean at different rates.
+          vGust = sin(phase) + .33*sin(1.92*phase+coord.x*1.43+coord.y*2.1);
           bool tree = footprint == 11.;
           float height = tree ? 2.48 : .53;
           world.xz -= vec2(-.94,.23)*height/1.23;
-          world.xz += vec2(.8,.31)*vGust*(tree ? .079 : .027);
+          world.xz += vec2(.8,.31)*vGust*(tree ? .103 : .049);
         }
         gl_Position = projectionMatrix * modelViewMatrix * world;
       }`,
@@ -100,10 +102,14 @@ export class ContactLayer {
         if (shape >= 11.) {
           // A few broken lobes at the edge of the crown catch ground
           // that falls between texels of the static directional map.
-          vec2 q = coord + .026*vGust*vec2(1.,-.7);
-          float spots = sin(q.x*13. + q.y*7. + vGust*.19) * cos(q.y*14. - q.x*3.);
-          float rim = 1.-smoothstep(.44,.94,length(q)+.091*spots);
-          strength = rim * (shape == 11. ? .146 : .224) * (.74 + .26*spots);
+          // Preserve the static core from the sun map. Light between
+          // the clusters opens up in the outer half of the footprint.
+          vec2 q = coord - .037*vGust*vec2(1.,-.48);
+          float spots = sin(q.x*13. + q.y*7. - vGust*.32) * cos(q.y*14. - q.x*3. + vGust*.26);
+          float radius = length(q);
+          float rim = 1.-smoothstep(.52,.95,radius+.15*spots);
+          float gap = smoothstep(.23,.57,radius)*smoothstep(-.65,.49,spots);
+          strength = rim * (shape == 11. ? .274 : .32) * (1.-.82*gap) * (.46+.54*smoothstep(.12,.48,radius));
         }
         vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
         if (shape == 4.) ink = vec3(1.,.48,.056);

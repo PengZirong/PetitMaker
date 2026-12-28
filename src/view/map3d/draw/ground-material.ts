@@ -1,3 +1,4 @@
+import { GROUND_SLAB_Y, WATER_RECESS } from '../geometry/coords';
 import { Vector2, type Material } from 'three';
 
 export interface TerrainOptions {
@@ -57,7 +58,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float wash = vBank.y + detail * (.49*(grain-.5)+.43*(landPatch-.5)+.17*(fleck-.5)*fine);
   float rush = smoothstep(.49,.78,wash) * (1.-smoothstep(.84,1.11,wash));
   lawn = mix(lawn, vec3(.263,.304,.079), damp * .48);
-  lawn += vec3(.148,.064,.014) * rush * detail;
+  lawn += vec3(.053,.023,.007) * rush * detail * (.37+.63*grain);
   float depth = max(0., vBank.x - p.y);
   vec3 earth = lawn;
   float top = smoothstep(.36, .88, up);
@@ -98,7 +99,15 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
     // Dappled fringe of wild straw at the waterline, varied along the bank.
     float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
     lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.14+.51*(1.-top)));
-    lawn *= 1.-vec3(.30,.39,.28)*smoothstep(.73,1.08,wash)*(1.-top)*detail;
+    // vBank.y is a proximity mask, not the height of the rolled face.
+    // The overhang and buried toe have independent UV weights. Follow
+    // the water plane to keep the lower turf damp through every bend.
+    float sub = (${GROUND_SLAB_Y} - p.y) / ${WATER_RECESS};
+    float heel = smoothstep(.17,.48,vBank.y) * (1.-top) * detail;
+    float wetEdge = sub + (fringe-.5)*.39 + (grain-.5)*.33 + (landPatch-.5)*.38;
+    vec3 roots = mix(vec3(.238,.122,.042),vec3(.329,.245,.081),fringe);
+    lawn = mix(lawn,roots,heel*smoothstep(.26,.79,wetEdge)*.84);
+    lawn *= 1.-vec3(.47,.48,.29)*smoothstep(.53,1.07,wetEdge)*heel;
     // Tiny blades along the adjoining terrace climb the exposed rock face.
     float landing = vBank.y < 0. ? -vBank.y : (vBank.x >= 1. ? .08 : .0);
     float rootLine = p.y - landing + (.5-fringe)*.092 + (.5-grain)*.037;
