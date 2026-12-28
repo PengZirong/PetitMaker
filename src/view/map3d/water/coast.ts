@@ -149,8 +149,8 @@ export class CoastField {
           vec2 shape = q*vec2(10.8,8.5) + vec2(.8,-1.6)*t;
           shape += 1.04*sin(shape.yx*.72+vec2(t,-.6*t));
           float air = cos(shape.x)+sin(shape.y)+.39*cos(shape.x*1.7+shape.y);
-          float aa = min(.49,footprint*4.1);
-          float net = 1.-smoothstep(.048,.325+aa,abs(air));
+          float aa = min(.42,footprint*3.6);
+          float net = 1.-smoothstep(.116,.452+aa,abs(air));
           return net*(1.-smoothstep(.046,.15,footprint));
         }
         uniform vec2 uCoastSize;
@@ -276,10 +276,10 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float lip = 1.-smoothstep(.038,.185+coastPixel,abs(drift+2.24));
     float apron = smoothstep(.45,.93,edge.g);
     float slope = 1. - smoothstep(${SEA_Y.toFixed(3)}, ${GROUND_SLAB_Y.toFixed(3)},vGridW.y);
-    vec3 dampSand = vec3(.417,.164,.074)*(1.+.36*eddy+.158*sandGrain);
-    vec3 wading = vec3(.279,.362,.184)*(1.+.21*eddy);
-    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.91);
-    diffuseColor.rgb += vec3(.081,.062,.038)*lip*apron*sandShare;
+    vec3 dampSand = vec3(.277,.109,.069)*(1.+.31*eddy+.137*sandGrain);
+    vec3 wading = vec3(.151,.217,.141)*(1.+.21*eddy);
+    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.974);
+    diffuseColor.rgb += vec3(.055,.039,.027)*lip*apron*sandShare;
     float waterFilm = smoothstep(-.62,.52,tide+.61*eddy+.13*sandGrain);
     diffuseColor.rgb = mix(diffuseColor.rgb,wading,max(slope,waterFilm*.53)*apron*sandShare);
 
@@ -295,26 +295,32 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     // A convex corner in the centre-sampled distance field can be
     // classified as open water even on flat, dry land. Clamp the film
     // to the curved mesh and carry the toe whitewater up the slope.
-    contact = mix(min(contact,.025),.406*slope,smoothstep(.0,.38,slope));
+    // Compress the run-up over the crest without flattening its entire
+    // plateau to a single phase. The wash wraps both sides of a cone.
+    contact -= .63*max(0.,contact-.025);
+    contact = mix(contact,.406*slope,smoothstep(.0,.38,slope));
     // A second, lower front spills along the visible side of a sand
     // spit. Let it bend back toward wetter sand on the exposed face.
     float edgeWrap = smoothstep(.0,.42,slope)*(.32+.68*shoal);
     float flow = contact - runup + .173*sandGrain + .088*eddy - .074*edgeWrap;
     // The run-up widens along a sloping face. Break the rim where
     // retracing threads expose sand instead of a flat white corner.
-    float spread = .036+.085*slope+.077*shoal;
-    float rimFoam = 1.-smoothstep(spread,.233+spread+coastPixel,abs(flow));
+    float spread = .068+.089*slope+.069*shoal;
+    float rimFoam = 1.-smoothstep(spread,.273+spread+coastPixel,abs(flow));
     float branch = 1.-smoothstep(.016,.089+coastPixel,abs(flow-.09-split));
     float spume = smoothstep(.24,.78,meadowNoise(9.6*s+vec2(eddy,flow)));
-    float foamEdge = max(rimFoam*(.53+.38*spume),branch*(.23+.73*spume));
-    float film = max(smoothstep(-.15,.37,flow),slope)*apron*sandShare*uTideFlags.x;
+    float foamEdge = max(rimFoam*(.27+.57*spume),branch*(.23+.67*spume));
+    float film = max(smoothstep(-.27,.32,flow),slope)*apron*sandShare*uTideFlags.x;
     float exposure = smoothstep(.08,.42,beach-tide)*smoothstep(.06,.65,film);
     foamEdge *= 1.-.48*exposure*(1.-spume);
     float turn = exposure;
     if (film > .0) {
       float dryEdge = foamEdge;
       float backwash = coastFroth(s,washTime,coastPixel);
-      float cells = backwash*(.64+.36*spume)*smoothstep(.0,.42,film);
+      // The same perforated sheet crosses from wet sand into the sea.
+      // Leave darker windows behind the advancing front at headlands.
+      float cells = backwash*(.78+.22*spume)*smoothstep(.0,.28,film);
+      float windows = (1.-backwash)*smoothstep(.04,.46,film);
       float curl = 1.-smoothstep(.017,.167+coastPixel,
         abs(slope-.58-.23*sin(2.4*washTime+3.2*s.x-2.1*s.y)-.36*sandGrain));
       float lipFoam = smoothstep(.17,.82,slope+.28*sandGrain)*(.26+.43*spume);
@@ -324,6 +330,7 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       // the filtered shelf and the raw waterline diverge most.
       float shoulder = 1.-smoothstep(.025,.16+coastPixel,abs(slope-.19-.24*sandGrain));
       foamEdge = max(foamEdge,shoal*shoulder*(.56+.42*spume));
+      foamEdge *= 1.-windows*(.82-.17*spume);
       if (beach > -.1 && beach < 1.18) {
         float collar = cobbleWash(s,washTime,coastPixel);
         foamEdge = max(foamEdge,collar*(.91+.24*spume));
@@ -331,7 +338,7 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       foamEdge = mix(dryEdge,foamEdge,smoothstep(0.,.12,film));
     }
     // Keep a warm patch on the dry crest, even in profile.
-    vec3 swashTint = mix(vec3(.164,.384,.252),vec3(.096,.491,.379),slope);
+    vec3 swashTint = mix(vec3(.105,.207,.154),vec3(.046,.289,.247),slope);
     swashTint *= .89+.27*spume+.09*eddy;
     diffuseColor.rgb = mix(diffuseColor.rgb,swashTint,film*(.87-.11*turn));
     diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.89,.982,.922),
@@ -339,8 +346,8 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     // Reflect skylight up the steep, shaded face in albedo space so
     // the last white ripples reach the toe under varying illumination.
     float toe = smoothstep(.67,.98,slope)*film;
-    diffuseColor.rgb *= 1.+vec3(.34,.51,.55)*film*edgeWrap;
-    diffuseColor.rgb += vec3(.33,.47,.43)*toe*(.58+.42*spume);
+    diffuseColor.rgb *= 1.+vec3(.18,.25,.27)*film*edgeWrap;
+    diffuseColor.rgb += vec3(.13,.21,.23)*toe*(.48+.52*spume);
 
     // Submerged triangles meet the opaque sea floor underneath the
     // translucent shelf. Fade their foam and albedo before they intersect.

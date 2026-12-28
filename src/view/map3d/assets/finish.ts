@@ -64,18 +64,23 @@ const wake = /* glsl */ `
         vec2 p = vLocalPart.xz;
         float phase = uAssetWind.x * 1.68 + 2.27 * p.x;
         float swell = sin(phase + p.y*8.);
-        float chop = sin(p.x*36. + p.y*28. - phase*1.31);
+        float chop = sin(p.x*23. + p.y*18. - phase*1.31);
         float edge;
         float band;
+        float openness = 0.;
         if (vFacing.z < -1.5) {
-          // Two wakes meet in a shallow scallop below each span. Keep
-          // a narrow return thread between posts as the foam subsides.
+          // The wave splits at each bearing. Its broad curling lip
+          // encloses dark gaps over the water in the lee of the pier.
           float x = abs(p.x);
           float dx = min(abs(x-3.82),min(abs(x-5.86),abs(x-1.69)));
           float span = smoothstep(.18,1.045,dx);
-          float arc = 5.917 - .208*span + .038*swell + .017*chop;
+          float arc = 5.988 - .176*span + .062*swell + .024*chop;
           edge = abs(p.y-arc);
-          band = mix(.072,.024,span) * (1.+.33*swell+.24*chop);
+          band = mix(.296,.183,span) * (1.+.16*swell+.105*chop);
+          band *= smoothstep(1.36,1.71,x)*(1.-smoothstep(5.93,6.22,x));
+          float air = sin(p.x*12.8-p.y*9.2+phase+.62*chop);
+          openness = smoothstep(.41,.86,.61*air+.55*chop+.14*swell)
+            * (1.-smoothstep(.46,.94,edge/max(.02,band)));
         } else {
           // A rounded collar follows the wet timber face. Allow a
           // little more width on the inside pair of smaller carriers.
@@ -83,12 +88,12 @@ const wake = /* glsl */ `
           edge = length(max(delta,0.)) + min(max(delta.x,delta.y),0.) - .068;
           band = .078 + .016*swell + .012*chop;
         }
-        float crest = 1.-smoothstep(band-.017,band+.017,edge);
-        float trail = 1.-smoothstep(.007,.026,abs(edge-band-.041-.013*swell));
-        float foam = max(crest,trail*smoothstep(-.55,.59,chop+swell));
-        if (foam < .14) discard;
-        vec3 froth = mix(vec3(.39,.81,.80),vec3(.87,1.,.96),.53+.24*chop+.21*swell);
-        diffuseColor.rgb = mix(vec3(.07,.29,.29),froth,foam);
+        float crest = 1.-smoothstep(band*.46,band+.018,edge);
+        float trail = 1.-smoothstep(.007,.031,abs(edge-band-.055-.021*swell));
+        float foam = max(crest*(1.-openness),trail*smoothstep(-.55,.59,chop+swell));
+        if (foam < .13 || band < .01) discard;
+        vec3 froth = mix(vec3(.14,.31,.47),vec3(.47,.72,.92),.52+.21*chop+.23*swell);
+        diffuseColor.rgb = mix(vec3(.016,.082,.155),froth,foam);
       }
 `;
 
@@ -141,6 +146,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
           float cz = x > 5. ? (z > 4. ? 5.62 : floor((z+.63)/3.+.5)*3.-.63) : x > 2.7 ? 5.68 : 5.67;
           vFacing = vec3((vec2(x,z)-vec2(cx,cz)) * (x > 5. ? 1. : 1.19), -1.);
         }
+        if (position.y > .012) vLocalPart.xz = position.xz;
         vLocalPart.y = transformed.y;
       }
       if (uFinish == 10.) {
@@ -295,11 +301,14 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         }
       #endif
       if (uFinish == 9.) {
-        if (vFacing.z < -.5) outgoingLight = c * vec3(.96,1.08,1.09);
-        // Sky reflection on the rolled steel edges, cool water bounce on
-        // the shadowed faces under the deck. Leave the painted wood matte.
-        if (c.b > c.r*1.3) outgoingLight += vec3(.024,.058,.117)*(.72+.8*sheen);
-        outgoingLight += vec3(.014,.039,.052)*(1.-smoothstep(.1,.86,vLocalPart.y));
+        if (vFacing.z < -.5) {
+          outgoingLight = c;
+        } else {
+          // Sky reflection on the rolled steel edges, cool water bounce on
+          // the shadowed faces under the deck. Leave the painted wood matte.
+          if (c.b > c.r*1.3) outgoingLight += vec3(.024,.058,.117)*(.72+.8*sheen);
+          outgoingLight += vec3(.014,.039,.052)*(1.-smoothstep(.1,.86,vLocalPart.y));
+        }
       }
       ${finish === 'villa' ? `
       // Recess shading in the villa's own coordinates. Keep the front
