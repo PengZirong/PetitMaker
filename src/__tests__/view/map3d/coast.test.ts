@@ -76,10 +76,18 @@ it('preserves water depth, lighting and open-sea samples across the HQ frame sea
   const frame = scene.children.find(m => m instanceof THREE.Mesh &&
     m.material.customProgramCacheKey().includes('sea-edge') && m.geometry.hasAttribute('aWaterField')) as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   const time = { value: 0 };
+  const original = frame.geometry;
   for (const enabled of [false, true, false, true]) {
     layer.setPreview(enabled,time);
     layer.flush();
     const inner = scene.children.find(m => m instanceof THREE.Mesh && m.material === layer.wetMat) as THREE.Mesh;
+    expect(frame.geometry === original).toBe(!enabled);
+    if (enabled) {
+      const p = frame.geometry.getAttribute('position');
+      const xs = new Set<number>();
+      for (let i = 0; i < p.count; i++) if (p.getZ(i) === 4) xs.add(p.getX(i));
+      for (let x = -4; x <= 4; x++) expect(xs.has(x)).toBe(true);
+    }
     expect(frame.receiveShadow).toBe(inner.receiveShadow);
     expect(frame.material.depthWrite).toBe(enabled && layer.wetMat.depthWrite);
     expect(frame.material.alphaTest).toBe(enabled ? 1 / 255 : 0);

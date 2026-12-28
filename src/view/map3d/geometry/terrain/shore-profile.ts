@@ -63,6 +63,40 @@ function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number
   }
 }
 
+// At an inside bend only one quadrant is wet. A short turf overhang
+// bridges its two banks; the river mesh and the editable corner stay put.
+// Each directed loop visits a corner once, at the start of the outgoing edge.
+function bend(r: Region, at: Along, seed: number, color: Rgb): void {
+  const reach = .325 + .115 * seed;
+  const wet = (s: number, out: number) => {
+    const [x, , z] = at(s, out, 0);
+    return r.riverbed.submergedAt(x, z);
+  };
+  if (wet(-.04,.04) || wet(.04,-.04) || wet(-.04,-.04)) return;
+  // Leave hand-cut corners alone, including narrow diagonal channels.
+  for (const d of [.025, reach]) {
+    if (!wet(d,.017) || !wet(.017,d) || wet(-.017,d) || wet(d,-.017)) return;
+  }
+  const edge = (t: number) => {
+    const angle = Math.PI * .5 * t;
+    const s = reach * (1 - Math.cos(angle)), out = reach * (1 - Math.sin(angle));
+    return [at(s, out, GROUND_SLAB_Y - .011 * Math.sin(Math.PI*t)),
+      at(s + .058*(1-t), out + .058*t, SEA_Y - .019)] as const;
+  };
+  const root = at(0,0,GROUND_SLAB_Y);
+  let prev = edge(0);
+  for (let i = 1; i <= 5; i++) {
+    const next = edge(i/5);
+    const mesh = r.ground, k = mesh.positions.length / 3;
+    mesh.positions.push(...root, ...prev[0], ...next[0]);
+    mesh.colors.push(...color, ...color, ...color);
+    mesh.index.push(k,k+1,k+2);
+    quad(mesh, [prev[0], next[0], next[1], prev[1]], color);
+    prev = next;
+  }
+  tuft(r.ground,at,.131,seed);
+}
+
 /** The directed segment has water on its left. Preserve both the exact top
  * contour and original bottom. The preview pulls only the intervening bank
  * out into the water by at most .14 cells. Picking still uses surfaceAt. */
@@ -104,6 +138,7 @@ export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb
   if (!sea && length > .085) fringe(mesh, at, length, seed, color);
   // Do not scatter on fine manually trimmed slivers or over their ends.
   if (length < .36) return;
+  if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);
   if (seed < .42) {
     pebble(mesh, at, length * .43, .64 + seed * .84, sample(seed, 1));
     if (length > .47 && seed < .21) pebble(mesh, at, length * .77, .42 + seed * .86, sample(seed, 2));

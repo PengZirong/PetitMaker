@@ -164,10 +164,16 @@ export class TerrainLayer3D {
         const frame = this.outerWater, mat = frame.material;
         const { depthWrite, alphaTest } = mat;
         const receiveShadow = frame.receiveShadow;
+        const original = frame.geometry;
+        const aligned = toGeometry(buildSeaFrame(this.host.meshState(), true).water, 'preview sea frame');
+        waterField(aligned);
+        frame.geometry = aligned;
         frame.receiveShadow = true;
         mat.depthWrite = this.wetMat.depthWrite;
         mat.alphaTest = 1 / 255;
         this.restore.push(previewMaterial(mat, 'water', time), () => {
+          frame.geometry = original;
+          aligned.dispose();
           frame.receiveShadow = receiveShadow;
           mat.depthWrite = depthWrite;
           mat.alphaTest = alphaTest;

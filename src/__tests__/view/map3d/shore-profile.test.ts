@@ -49,3 +49,21 @@ describe('preview shore profile', () => {
     expect(buildChunkTerrain(state,0,0,true).ground).toEqual(ground);
   });
 });
+
+it('adds overhanging turf at a right-angle river bend without rounding the editable water polygon', () => {
+  const state = makeState(12,12);
+  setTerrain(state,6,6,TerrainType.Water,0);
+  const classic = buildChunkTerrain(state,0,0);
+  const preview = buildChunkTerrain(state,0,0,true);
+  expect(preview.water).toEqual(classic.water);
+  const pos = preview.ground.positions;
+  const bends = new Set<string>();
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i]!, y = pos[i+1]!, z = pos[i+2]!;
+    if (y > .068 && y < .077 && Math.abs(x)<.45 && Math.abs(z)<.45) {
+      bends.add(Math.sign(x)+','+Math.sign(z));
+      expect(surfaceAt(state,x,z)?.kind).toBe('water');
+    }
+  }
+  expect(bends.size).toBe(4);
+});

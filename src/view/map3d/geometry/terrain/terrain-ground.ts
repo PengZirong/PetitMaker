@@ -21,7 +21,7 @@ const GROUND_BOTTOM = -0.4; // shoreline skirt depth — gives the coast undergr
 const SEA_FLOOR = -0.28;    // opaque deep-sea floor → the sea reads as having volume/thickness
 
 /** Four sea strips complete the reference grid without adding cells to the saved map. */
-export function buildSeaFrame(state: GridState): Pick<TerrainMeshes, 'ground' | 'water'> {
+export function buildSeaFrame(state: GridState, matchGrid = false): Pick<TerrainMeshes, 'ground' | 'water'> {
   const { width, height } = state.template;
   const frame = mapFrame(state.template);
   const ground = emptyMesh(), water = emptyMesh();
@@ -33,7 +33,16 @@ export function buildSeaFrame(state: GridState): Pick<TerrainMeshes, 'ground' | 
   const strip = (x0: number, y0: number, x1: number, y1: number): void => {
     if (x1 <= x0 || y1 <= y0) return;
     const l = x0 + origin.x, r = x1 + origin.x, t = y0 + origin.z, b = y1 + origin.z;
-    quad(water, [[l, SEA_Y, t], [l, SEA_Y, b], [r, SEA_Y, b], [r, SEA_Y, t]], wc);
+    // In preview, avoid T-junctions where one long triangle abuts hundreds
+    // of separately rasterized sea cells. Only split parallel to the seam.
+    const horizontal = y1 === 0 || y0 === height;
+    const across = matchGrid && horizontal ? x1-x0 : 1;
+    const down = matchGrid && !horizontal ? y1-y0 : 1;
+    for (let row = 0; row < down; row++) for (let col = 0; col < across; col++) {
+      const a = l+col, c = across === 1 ? r : a+1;
+      const z = t+row, end = down === 1 ? b : z+1;
+      quad(water, [[a, SEA_Y, z], [a, SEA_Y, end], [c, SEA_Y, end], [c, SEA_Y, z]], wc);
+    }
     quad(ground, [[l, SEA_FLOOR, b], [l, SEA_FLOOR, t], [r, SEA_FLOOR, t], [r, SEA_FLOOR, b]], DEEP_WATER);
   };
   strip(left, top, right, 0);
