@@ -19,6 +19,7 @@ import type { Rect } from '../../../core/grid/rect';
 import { viewportRect } from '../../../platform/device/viewport/viewport-space';
 import { animConfig, easeOutCubic } from '../../shared/motion/anim-config';
 import { ZOOM_STEP, TURN_RAD_PER_PX, TURN_STEP_PX } from '../../shared/viewport/view-constants';
+import type { PreviewCamera } from '../../../state/display/preview-camera';
 import { introStartOffset, reportedCameraAngle } from './camera-pose';
 import { mapCenterOffset } from '../geometry/coords';
 import { makeCamera, makeControls, frameBounds, closestDistance, type MapBounds } from './controls';
@@ -142,8 +143,11 @@ export class SceneCamera {
     return Math.atan2(this.introTo.x - this.introTarget.x, this.introTo.z - this.introTarget.z);
   }
 
+  private bounds?: MapBounds;
+
   /** Frames `bounds` as the resting view, which also sets the controls' dolly range. */
   frame(bounds: MapBounds): void {
+    this.bounds = bounds;
     frameBounds(this.camera, this.controls, bounds);
   }
 
@@ -239,6 +243,58 @@ export class SceneCamera {
     this.controls.target.copy(tgt);
     this.controls.update();
     this.host.requestRender();
+  }
+
+  private beforeCalibration?: { fov: number; position: THREE.Vector3; target: THREE.Vector3 };
+
+  /** Calibration is independent of shading. Preserve azimuth and aim at the terrain under the pivot.
+   * Keep Fit and dolly limits consistent with the changed vertical field of view. */
+  calibrate(lens: PreviewCamera | null): boolean {
+    if (!lens && !this.beforeCalibration) return false;
+    this.landIntro();
+    const { camera, controls } = this;
+    const fov = lens?.fov ?? this.beforeCalibration!.fov;
+    const position = camera.position.clone(), target = controls.target.clone();
+    if (lens) {
+      const offset = new THREE.Spherical().setFromVector3(position.sub(target));
+      offset.phi = Math.PI / 2 - lens.pitch * Math.PI / 180;
+      offset.radius = lens.distance;
+      target.y = this.host.groundAt(target.x, target.z);
+      position.setFromSpherical(offset).add(target);
+    } else {
+      position.copy(this.beforeCalibration!.position);
+      target.copy(this.beforeCalibration!.target);
+    }
+    const prior = { fov: camera.fov, position: camera.position.clone(), target: controls.target.clone() };
+    const changeLens = (value: number): void => {
+      camera.fov = value;
+      camera.updateProjectionMatrix();
+      if (this.bounds) {
+        frameBounds(camera, controls, this.bounds);
+        this.introTo.copy(camera.position);
+        this.introTarget.copy(controls.target);
+      }
+    };
+    changeLens(fov);
+    const d = position.distanceTo(target);
+    if (lens && (d < controls.minDistance || d > controls.maxDistance)) {
+      changeLens(prior.fov);
+      controls.target.copy(prior.target);
+      camera.position.copy(prior.position);
+      controls.update();
+      return false;
+    }
+    this.beforeCalibration = lens ? this.beforeCalibration ?? prior : undefined;
+    this.framed = false;
+    this.camTween = null;
+    this.cancelGlides();
+    this.lift = { phi: 0, radius: 0 };
+    controls.target.copy(target);
+    camera.position.copy(position);
+    controls.update();
+    this.host.viewportChanged();
+    this.host.requestRender();
+    return true;
   }
 
   /** Takes `other`'s pose exactly, as a scene over the same template drawn in its place: the same

@@ -101,3 +101,24 @@ export function setupShadows(scene: THREE.Scene, sun: THREE.DirectionalLight, b:
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
 }
+
+/** Per-scene lighting so a simultaneous export keeps its own original sky and fill. */
+export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight): () => void {
+  const background = scene.background, fog = scene.fog;
+  const tint = sun.color.clone(), intensity = sun.intensity;
+  const sky = gradientTexture('#73c5ef', '#fff1cc');
+  const bounce = new THREE.HemisphereLight(0xc4e5ff, 0xffc783, .36);
+  scene.background = sky;
+  if (fog instanceof THREE.Fog) scene.fog = new THREE.Fog(0xcce6e3, fog.near * .72, fog.far * .9);
+  scene.add(bounce);
+  sun.color.setHex(0xffebc5);
+  sun.intensity = 2.54;
+  return () => {
+    scene.remove(bounce);
+    scene.background = background;
+    scene.fog = fog;
+    sun.color.copy(tint);
+    sun.intensity = intensity;
+    sky.dispose();
+  };
+}

@@ -19,7 +19,7 @@ import { waterInLine } from '../geometry/terrain/chunk-dirty';
 import { dirtyChunksFor } from '../../shared/terrain/chunk-dirty';
 import { visibilityView } from '../geometry/terrain/visibility-view';
 import { pickSurface, surfaceHeightAt } from '../geometry/terrain/pick';
-import { isMotionReduced } from '../../../platform/channels/motion-state';
+import { onReducedMotionChange, isMotionReduced } from '../../../platform/channels/motion-state';
 import { OverlayLayer3D } from '../layers/overlay-layer';
 import type { AnnotationLayer3DOpts } from '../layers/annotation-layer';
 import type { AnnotationsState } from '../../../core/model/annotation/annotations';
@@ -33,6 +33,7 @@ import type { EventBus } from '../../../core/commands/event-bus';
 import type { EditorEvents } from '../../../state/editing/events';
 import { leaseModelCaches } from '../models/cache-lease';
 import { loadMapModels } from '../models/registry';
+import type { PreviewCamera } from '../../../state/display/preview-camera';
 import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
 import { fenceJoins } from '../../../state/objects/fence-joins';
 import { islandBounds } from '../camera/controls';
@@ -54,7 +55,8 @@ import { StagedArrival, arrivalSteps, stagedWithoutTerrain } from '../../shared/
 import { RoadSurfaces3D } from '../layers/road-surfaces';
 import { TerrainLayer3D } from '../layers/terrain-layer';
 import { WaterfallArrows } from '../layers/waterfall-arrows';
-import { HORIZON, addLights, setupShadows, skyBackground } from './environment';
+import { previewMaterial } from '../draw/preview-material';
+import { HORIZON, previewDaylight, addLights, setupShadows, skyBackground } from './environment';
 import { Presenter } from './presenter';
 import { DirtyFlags, FrameLoop, MOVE_WINDOW_FRAMES, listenAll } from '../../shared/viewport/frame-loop';
 import { ELEVATION_MAX, TERRAIN_GRID } from '../../../core/game/profile';
@@ -165,8 +167,44 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private boxWatch: ResizeObserver | null = null;
   private disposed = false;
   onPerformanceLimit: (() => void) | null = null;
+  private readonly streamTime = { value: 0 };
+  private readonly original: (() => void)[] = [];
+  private waterTimer: number | undefined;
+  private stopMotionWatch: () => void = () => {};
+  private stopWater = (): void => {
+    if (this.waterTimer !== undefined) window.clearTimeout(this.waterTimer);
+    this.waterTimer = undefined;
+  };
+
+  /** One idle frame at a time. Pointer motion continues at the normal display cadence. */
+  private animateWater(): void {
+    this.stopWater();
+    if (!this.original.length || !this.terrain.hasWater || document.hidden || isMotionReduced()) return;
+    this.waterTimer = window.setTimeout(() => {
+      this.waterTimer = undefined;
+      this.frames.keepOpen(1);
+      this.scheduleFrame();
+    }, this.lite ? 66 : 32);
+  }
+
+  setHighQuality(enabled: boolean): void {
+    if (enabled === !!this.original.length) return;
+    this.stopWater();
+    if (enabled) {
+      this.original.push(previewDaylight(this.scene, this.sun),
+        previewMaterial(this.sharedMat, 'object', this.streamTime),
+        previewMaterial(this.modelMat, 'object', this.streamTime));
+      this.stopMotionWatch = onReducedMotionChange(this.requestRender);
+    } else {
+      this.stopMotionWatch();
+      for (const restore of this.original.splice(0)) restore();
+    }
+    this.terrain.setPreview(enabled, this.streamTime);
+    this.requestRender();
+  }
+
   private onVisibility = (): void => {
-    if (document.hidden) { this.frameBudget.reset(); cancelAnimationFrame(this.raf); this.raf = 0; }
+    if (document.hidden) { this.stopWater(); this.frameBudget.reset(); cancelAnimationFrame(this.raf); this.raf = 0; }
     else this.requestRender();
   };
   private contextLost = false;
@@ -184,6 +222,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private onContextLost = (e: Event): void => {
     e.preventDefault();
     this.contextLost = true;
+    this.stopWater();
     cancelAnimationFrame(this.raf);
     this.raf = 0;
   };
@@ -351,7 +390,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
 
     // The host box changes without the window (the assistant's dock takes a strip of it); the window
     // listener stays for page-zoom steps, which redefine the css px the box is measured in.
-    if (IS_LITE) document.addEventListener('visibilitychange', this.onVisibility);
+    document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('resize', this.onResize);
     if (typeof ResizeObserver === 'function') {
       this.boxWatch = new ResizeObserver(this.onResize);
@@ -442,6 +481,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.renderer.domElement.style.display = on ? '' : 'none';
   }
 
+  calibrate(lens: PreviewCamera | null): boolean {
+    return !this.sceneViews?.owns() && this.cam.calibrate(lens);
+  }
+
   /** Pose the camera at a CameraAngle without capturing (`SceneCamera.applyCameraAngle`). */
   applyCameraAngle(angle: CameraAngle): void {
     this.cam.applyCameraAngle(angle);
@@ -502,6 +545,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private loop = (now: number): void => {
     this.raf = 0;
     if (!this.running || this.contextLost) return;
+    if (this.original.length && !isMotionReduced()) this.streamTime.value = now * .001;
     if (!this.frames.advance(now)) return;
     if (this.sceneViews?.owns()) {
       // The scene views pose the camera themselves; the orbit controls rest until the free view is back.
@@ -537,6 +581,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     }
     this.previousFrameContinuous = this.frames.isOpen;
     if (this.frames.isOpen) this.scheduleFrame();
+    else this.animateWater();
   };
 
   private buildTerrain(state: GridState): void {
@@ -782,6 +827,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Halt the render loop while this view is hidden (the canvas stays alive with the scene's
    *  geometry, textures and programs); resume() restarts it. No-ops after destroy(). */
   pause(): void {
+    this.stopWater();
     this.arrival.land();
     this.frameBudget.reset();
     this.previousFrameContinuous = false;
@@ -859,7 +905,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
   }
 
   destroy(): void {
-    if (IS_LITE) document.removeEventListener('visibilitychange', this.onVisibility);
+    this.stopWater();
+    this.stopMotionWatch();
+    for (const restore of this.original.splice(0)) restore();
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.disposed = true;
     this.running = false;
     this.arrival.drop();

@@ -9,6 +9,7 @@
  */
 import type { GridState } from '../../../core/model/types';
 import { useEditorStore } from '../../../state/store';
+import type { PreviewCamera } from '../../../state/display/preview-camera';
 import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
 import type { ScreenBox } from '../../../tools/pointer/runtime';
 import type { MapRenderer3D } from './map-renderer';
@@ -62,4 +63,9 @@ export function set3DCamera(angle: CameraAngle): void {
   if (s) { s.applyCameraAngle(angle); return; }
   const state = useEditorStore.getState().gridState;
   if (state) parkCamera(state, 'view3d', angle);
+}
+
+/** Only the live map's free orbit can accept a measured pose. */
+export function calibrate3D(lens: PreviewCamera | null): boolean {
+  return liveMatchingScene()?.calibrate(lens) ?? false;
 }

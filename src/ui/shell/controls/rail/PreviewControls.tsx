@@ -1,0 +1,81 @@
+import { useState, type CSSProperties } from 'react';
+import { useLocale } from '../../../../i18n/context';
+import { useEditorStore } from '../../../../state/store';
+import { fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
+import { calibrate3D } from '../../../../view/map3d/scene/renderer-registry';
+import { INK } from '../../../design/tokens';
+import { RAIL } from '../../units';
+
+const plate: CSSProperties = {
+  pointerEvents: 'auto', background: '#fff9e4', borderRadius: 20, color: INK,
+  boxShadow: '0 3px 12px #4c381e30', padding: 4, fontSize: 13, fontWeight: 700,
+};
+const button: CSSProperties = {
+  border: 0, borderRadius: 16, padding: '6px 10px', color: 'inherit', font: 'inherit',
+  background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', minHeight: 32,
+};
+const selected = { ...button, background: '#ffda80' };
+const fields = [
+  ['side', '正方形边长（格）', 'Square side (cells)', 4],
+  ['near', '近边宽度（px）', 'Near width (px)', 556],
+  ['far', '远边宽度（px）', 'Far width (px)', 424],
+  ['rise', '两边垂直间距（px）', 'Row separation (px)', 328],
+  ['height', '原图高度（px）', 'Image height (px)', 1080],
+] as const;
+
+/** Independent controls keep the lens fixed during a visual comparison. */
+export function PreviewControls({ free }: { free: boolean }) {
+  const zh = useLocale() === 'zh';
+  const high = useEditorStore(s => s.highQualityPreview);
+  const setHigh = useEditorStore(s => s.setHighQualityPreview);
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState('');
+  const title = zh ? '相机标定' : 'Calibrate camera';
+  const apply = (lens: PreviewCamera | null) => {
+    if (!calibrate3D(lens)) {
+      setStatus(zh ? '请等待自由相机就绪，或检查距离与还原状态。' : 'Check free camera, distance or saved pose.');
+    } else setStatus(lens
+      ? 'FOV ' + lens.fov.toFixed(1) + '° · ' + (zh ? '俯角 ' : 'Pitch ') + lens.pitch.toFixed(1) + '° · ' + lens.distance.toFixed(1) + (zh ? ' 格' : ' cells')
+      : zh ? '已还原镜头' : 'Camera restored');
+  };
+  return (
+    <div style={{ position: 'absolute', right: 'calc(100% + 8px)', top: (RAIL.button - 40) / 2, display: 'flex', gap: 5 }}>
+      <div style={{ ...plate, display: 'flex' }} role="group" aria-label={zh ? '3D 预览画质' : '3D preview quality'}>
+        <button type="button" style={!high ? selected : button} aria-pressed={!high} onClick={() => setHigh(false)}>{zh ? '原版' : 'Classic'}</button>
+        <button type="button" data-testid="preview-hq" style={high ? selected : button} aria-pressed={high} onClick={() => setHigh(true)}>{zh ? '高品质' : 'HQ'}</button>
+      </div>
+      {free && <button type="button" aria-label={title} title={title} aria-expanded={open}
+        style={{ ...button, ...plate, padding: '0 10px' }} onClick={() => setOpen(!open)}>{zh ? '标定' : 'Lens'}</button>}
+      {open && free && <form aria-label={title} onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === 'Escape') setOpen(false);
+      }} onSubmit={e => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        const [side, near, far, rise, height] = fields.map(([key]) => Number(data.get(key)));
+        const lens = fitSquare(side!, near!, far!, rise!, height!);
+        if (lens) apply(lens);
+        else setStatus(zh ? '测量值无效，请检查近远边及画面范围。' : 'Invalid dimensions or lens out of range.');
+      }} style={{ ...plate, position: 'absolute', right: 0, bottom: 'calc(100% + 8px)', padding: 14,
+        width: 'min(260px, 64vw)', maxHeight: 'min(44vh, 380px)', overflowY: 'auto', boxSizing: 'border-box' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <strong>{title}</strong>
+          <button type="button" style={button} aria-label={zh ? '关闭' : 'Close'} onClick={() => setOpen(false)}>×</button>
+        </div>
+        <p style={{ fontWeight: 500, margin: '2px 0 10px', lineHeight: 1.45 }}>{zh
+          ? '在未裁剪的参考图中，选中心对准镜头、近远边水平的平地正方形。下方为示例值。'
+          : 'Measure a centred, level square with horizontal edges in an uncropped frame. Example values below.'}</p>
+        {fields.map(([key, cn, en, value]) => <label key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+          {zh ? cn : en}
+          <input type="number" min="0.01" step="any" required name={key} defaultValue={value}
+            style={{ width: 68, font: 'inherit', color: INK, background: '#fff', border: '1px solid #e2d6b7', borderRadius: 8, padding: 5 }} />
+        </label>)}
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 9 }}>
+          <button type="submit" style={selected}>{zh ? '应用标定' : 'Apply'}</button>
+          <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
+        </div>
+        <div role="status" style={{ fontSize: 12, marginTop: 6 }}>{status}</div>
+      </form>}
+    </div>
+  );
+}

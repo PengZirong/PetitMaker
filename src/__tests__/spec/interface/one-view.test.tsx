@@ -69,6 +69,7 @@ const stage = vi.hoisted(() => {
     destroy(): void { this.destroyed = true; this.running = false; }
     setShown(): void {}
     setSceneLens(): void {}
+    setHighQuality(...args: unknown[]): void { this.told.set('setHighQuality', args); }
     rebakeAnnotationText(): void {}
     setSceneView(...args: unknown[]): void { this.told.set('setSceneView', args); }
     setLayerVisibility(...args: unknown[]): void { this.told.set('setLayerVisibility', args); }
@@ -258,6 +259,12 @@ describe('a touch phone with a large map', () => {
     expect(stage.scenes).toHaveLength(2);
     const s = store();
     expect(scene.told.get('setSelectionMarks')).toEqual([selectionMarks(map, s.selection, { showNumbers: layerNumbersDrawn(s), picked: s.pickedCell, frame: null })]);
+    expect(scene.told.get('setHighQuality')).toEqual([false]);
+    act(() => { store().setHighQualityPreview(true); });
+    expect(scene.told.get('setHighQuality')).toEqual([true]);
+    act(() => { store().setHighQualityPreview(false); });
+    expect(scene.told.get('setHighQuality')).toEqual([false]);
+    expect(lastScene()).toBe(scene);
     expect(scene.told.get('setLayerVisibility')).toEqual([{ 2: false }]);
     expect(scene.told.get('setPassiveOverlays')).toEqual([expect.objectContaining({ grid: 'terrain' })]);
     expect(scene.told.get('setAnnotations')?.[0]).toBe(map.annotations);

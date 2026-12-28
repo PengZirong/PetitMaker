@@ -12,6 +12,7 @@ import { buildChunkTerrain } from '../geometry/terrain/terrain-geometry';
 import { buildSeaFrame } from '../geometry/terrain/terrain-ground';
 import { chunkNumberQuads } from '../geometry/terrain/passive-geometry';
 import type { MeshData } from '../geometry/types';
+import { previewMaterial } from '../draw/preview-material';
 import { WATER_OPACITY } from '../draw/palette';
 import { softenSeaEdge } from '../draw/sea-edge';
 import { toGeometry } from '../draw/mesh-upload';
@@ -22,6 +23,7 @@ import { addGridOverlay, addLabelFade, type GridUniforms } from '../draw/grid-dr
 interface TerrainChunk {
   meshes: THREE.Mesh[];
   geometries: THREE.BufferGeometry[];
+  wet: boolean;
   numbers: { mesh: THREE.Mesh; tex: THREE.CanvasTexture } | null;
 }
 
@@ -45,6 +47,10 @@ export class TerrainLayer3D {
   /** Chunk keys an edit dirtied; `flush` remeshes them. */
   readonly dirty = new Set<string>();
   private readonly chunks = new Map<string, TerrainChunk>();
+  private readonly seaMaterials: [THREE.Material, boolean][] = [];
+  private readonly restore: (() => void)[] = [];
+  private fallMat: THREE.MeshLambertMaterial | null = null;
+  private wetChunks = 0;
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(private readonly host: TerrainChunksHost) {
@@ -71,6 +77,7 @@ export class TerrainLayer3D {
       const material = baseMaterial.clone();
       addGridOverlay(material, this.host.gridUniforms, baseMaterial === this.wetMat ? WATER_RANK : 0);
       softenSeaEdge(material, state.template);
+      this.seaMaterials.push([material, baseMaterial === this.wetMat]);
       const geometry = toGeometry(data, 'sea frame');
       this.disposables.push(geometry, material);
       const mesh = new THREE.Mesh(geometry, material);
@@ -79,6 +86,28 @@ export class TerrainLayer3D {
       if (baseMaterial === this.opaqueMat) mesh.renderOrder = -1;
       this.host.scene.add(mesh);
     }
+  }
+
+  get hasWater(): boolean {
+    return this.wetChunks > 0 || this.seaMaterials.some(([, wet]) => wet);
+  }
+
+  setPreview(enabled: boolean, time: THREE.IUniform<number>): void {
+    if (enabled === !!this.fallMat) return;
+    if (enabled) {
+      this.fallMat = this.wetMat.clone();
+      addGridOverlay(this.fallMat, this.host.gridUniforms, WATER_RANK);
+      this.restore.push(previewMaterial(this.fallMat, 'fall', time),
+        previewMaterial(this.opaqueMat, 'ground', time), previewMaterial(this.wetMat, 'water', time));
+      for (const [mat, wet] of this.seaMaterials) if (wet) this.restore.push(previewMaterial(mat, 'water', time));
+    } else this.releasePreview();
+    this.dirtyAll(this.host.meshState().template);
+  }
+
+  private releasePreview(): void {
+    for (const stop of this.restore.splice(0)) stop();
+    this.fallMat?.dispose();
+    this.fallMat = null;
   }
 
   dirtyAll(template: MapTemplate): void {
@@ -100,6 +129,7 @@ export class TerrainLayer3D {
   }
 
   dispose(): void {
+    this.releasePreview();
     for (const chunk of this.chunks.values()) {
       for (const geo of chunk.geometries) geo.dispose();
     }
@@ -123,10 +153,13 @@ export class TerrainLayer3D {
         prev.numbers.tex.dispose();
       }
       for (const geo of prev.geometries) geo.dispose();
+      if (prev.wet) this.wetChunks--;
       this.chunks.delete(key);
     }
-    const { solid, ground, water, fall, under } = buildChunkTerrain(this.host.meshState(), cx, cy);
-    const entry: TerrainChunk = { meshes: [], geometries: [], numbers: null };
+    const { solid, ground, water, fall, under } = buildChunkTerrain(this.host.meshState(), cx, cy, !!this.fallMat);
+    const wet = water.positions.length + fall.positions.length > 0;
+    if (wet) this.wetChunks++;
+    const entry: TerrainChunk = { wet, meshes: [], geometries: [], numbers: null };
     const addOpaque = (data: MeshData) => {
       if (!data.positions.length) return;
       const geo = toGeometry(data, import.meta.env.DEV ? `terrain chunk ${cx},${cy}` : '');
@@ -157,7 +190,7 @@ export class TerrainLayer3D {
     if (fall.positions.length) {
       // Waterfalls' sheets, apart from the still water so a ghost can lift them alone.
       const geo = toGeometry(fall, import.meta.env.DEV ? `waterfall chunk ${cx},${cy}` : '');
-      const mesh = new THREE.Mesh(geo, this.wetMat);
+      const mesh = new THREE.Mesh(geo, this.fallMat ?? this.wetMat);
       scene.add(mesh);
       entry.meshes.push(mesh);
       entry.geometries.push(geo);

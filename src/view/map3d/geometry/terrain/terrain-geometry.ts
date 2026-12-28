@@ -25,13 +25,13 @@ import { emitLand, emitSea } from './terrain-ground';
  *  through GridState (never sibling meshes), so a chunk meshes identically
  *  whether built alone or as part of the whole map — the editor rebuilds only
  *  dirty chunks after an edit. Out-of-map chunks are empty. */
-export function buildChunkTerrain(state: GridState, cx: number, cy: number): TerrainMeshes {
+export function buildChunkTerrain(state: GridState, cx: number, cy: number, rounded = false): TerrainMeshes {
   const { width, height } = state.template;
   const { x0, y0, x1, y1 } = bucketSpan(cx, cy, width, height);
   if (cx < 0 || cy < 0 || x0 >= width || y0 >= height) {
     return { solid: emptyMesh(), ground: emptyMesh(), water: emptyMesh(), fall: emptyMesh(), under: emptyMesh() };
   }
-  return buildRegion(state, x0, y0, x1, y1);
+  return buildRegion(state, x0, y0, x1, y1, rounded);
 }
 
 /** What every emitter of one region writes into and reads beside the cell. */
@@ -41,6 +41,7 @@ export interface Region {
   riverbed: ReturnType<typeof groundWaterSurfaces>;
   /** Whether water gets the ground under it: off for a ghost, which draws over the ground standing there. */
   beds: boolean;
+  rounded?: boolean;
   solid: MeshData; ground: MeshData; water: MeshData; fall: MeshData; under: MeshData;
 }
 
@@ -68,8 +69,9 @@ function emitBlocks(r: Region, t: TerrainCell, at: CellAt): void {
   else if (t.type === TerrainType.Water) emitWater(r, t, at);
 }
 
-function buildRegion(state: GridState, rx0: number, ry0: number, rx1: number, ry1: number): TerrainMeshes {
+function buildRegion(state: GridState, rx0: number, ry0: number, rx1: number, ry1: number, rounded: boolean): TerrainMeshes {
   const r = newRegion(state);
+  r.rounded = rounded;
   for (let y = ry0; y < ry1; y++) {
     for (let x = rx0; x < rx1; x++) {
       const cell = getCell(state.cells, x, y);

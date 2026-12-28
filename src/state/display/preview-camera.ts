@@ -1,0 +1,17 @@
+/** Pinhole calibration for a level square of known side in cells. The lens points at
+ * its centre, near and far edges horizontal. Pixel measurements use the uncropped frame. */
+export interface PreviewCamera { fov: number; pitch: number; distance: number }
+
+export function fitSquare(side: number, near: number, far: number, rise: number, height: number): PreviewCamera | null {
+  if (![side, near, far, rise, height].every(v => Number.isFinite(v) && v > 0) || near <= far || rise > height) return null;
+  // Projected row widths are focal * side / (distance +/- half depth).
+  const sine = 2 * rise / (near + far);
+  if (sine >= 1) return null;
+  const pitch = Math.asin(sine);
+  const distance = .5 * side * Math.cos(pitch) * (near + far) / (near - far);
+  const focal = 2 * distance * near * far / (side * (near + far));
+  const fov = 2 * Math.atan(height / (2 * focal)) * 180 / Math.PI;
+  const degrees = pitch * 180 / Math.PI;
+  if (!Number.isFinite(distance) || fov < 16 || fov > 80 || degrees < 4 || degrees > 64) return null;
+  return { fov, pitch: degrees, distance };
+}
