@@ -62,6 +62,34 @@ describe('water preview', () => {
     foam.dispose();
   });
 
+  it('shares curved edges between jets and gives the landing a broken silhouette', () => {
+    const state = terrainOf(['M2 M2 M2 M2 M2', 'M2 W2 W2 W2 M2', 'M2 W2 W2 W2 M2', '. W0 W0 W0 .', '. W0 W0 W0 .']);
+    const sheets: FallSheet[] = [];
+    const { fall } = buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+    const forward = sheets.filter(s => s.out[1] === 1).sort((a,b) => a.a[0]-b.a[0]);
+    expect(forward.length).toBe(3);
+    const seam = Math.max(forward[0]!.a[0], forward[0]!.b[0]);
+    function boundary(sheet: FallSheet) {
+      const samples = new Set<string>();
+      for (let i=sheet.start; i<sheet.end; i++) {
+        if (fall.positions[i*3] === seam) samples.add(fall.positions.slice(i*3+1,i*3+3).join(','));
+      }
+      return samples;
+    }
+    expect(boundary(forward[0]!).size).toBeGreaterThan(5);
+    expect(boundary(forward[0]!)).toEqual(boundary(forward[1]!));
+    const middle = forward[1]!;
+    const contact = new Set<number>();
+    for (let i=middle.start; i<middle.end; i++) {
+      if (fall.positions[i*3+1] === middle.landing) contact.add(fall.positions[i*3+2]!);
+    }
+    expect(contact.size).toBeGreaterThan(2);
+    const geo = splashGeometry(sheets);
+    const drops = geo.getAttribute('aDrop');
+    expect(Array.from({length:drops.count},(_,i)=>drops.getW(i))).toContain(2);
+    geo.dispose();
+  });
+
   it('idles when water is culled, turns off spray independently and releases per-bucket buffers', () => {
     const state = valley(), scene = new THREE.Scene();
     const layer = new TerrainLayer3D({
