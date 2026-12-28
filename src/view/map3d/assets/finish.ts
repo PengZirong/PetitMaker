@@ -40,11 +40,12 @@ export function finishOf(key: string): Finish {
 }
 
 // These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa'] as const;
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
   if (key === 'm:decoration-stone-garden-mossy-rock') return 'moss';
+  if (key === 'm:furniture-park-bench') return 'bench';
   if (key === 'm:building-myhouse') return 'villa';
   if (key === 'm:facility-station') return 'pier';
   if (key === 'm:furniture-sunflower-lounger') return 'lounger';
@@ -219,6 +220,13 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         else diffuseColor.rgb *= mix(vec3(.82,.94,1.06),vec3(1.22,1.13,.85),vPatina);
         grain = detail.r * .033;
       }
+      if (uFinish == 12.) {
+        // The bench has longitudinal wood slats over a black iron frame.
+        bool slat = c.r > .22;
+        grain = slat ? detail.r*.28 : detail.g*.045;
+        if (slat) diffuseColor.rgb *= .91+.12*vPatina+.08*vFacing.y;
+        else diffuseColor.rgb += vec3(.014,.017,.021)*vFacing.y;
+      }
       if (uFinish == 8. && vLocalPart.y > .49) {
         // Keep the sunflower print, with a fine linen weave and slight
         // differences in the bleaching of the upholstery between seats.
@@ -291,7 +299,18 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
                          * (1.-smoothstep(.076,.144,local.y));
       float beneath = (1.-smoothstep(.10,.45,abs(local.y-1.99)))
                       * (1.-smoothstep(.2,.56,abs(local.z+1.056))) * (1.-vFacing.y);
-      outgoingLight *= 1. - .41*stack - .39*stepShadow - .24*beneath;
+      outgoingLight *= 1. - .59*stack - .53*stepShadow - .31*beneath;
+      float run = dot(vec2(abs(local.x)-.064,3.61-local.y),vec2(.688,.726));
+      if (glaze && abs(local.x) < 1.57 && local.y > 2.06) {
+        float seam = fract((run-.146)/.32);
+        float width = clamp(fwidth(run)*3.125,.018,.37);
+        outgoingLight *= .77+.23*smoothstep(.0,.17+width,seam);
+      }
+      if (local.z < -.89 && abs(local.x) < 1.25) {
+        float light = max(0.,1.-length((local-vec3(0.,2.8,-1.52))*vec3(1.46,1.25,1.9)));
+        float pool = max(0.,1.-length((local-vec3(0.,.1,-1.24))*vec3(.83,1.8,1.1)));
+        outgoingLight += vec3(.38,.204,.048)*light*light + vec3(.138,.069,.018)*pool;
+      }
       if (glassPane) {
         float shade = smoothstep(1.54,1.995,local.y);
         outgoingLight *= 1. - .29*shade;
@@ -299,7 +318,11 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       }
       ` : ''}
       if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .12;
-      if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
+      if (uFinish == 12. && c.r < .22) outgoingLight += vec3(.055,.063,.075)*sheen;
+      if (uFinish == 3. && c.r > .73 && c.g > .56) {
+        float core = 1.-smoothstep(.025,.112,abs(vLocalPart.y-1.95));
+        outgoingLight += c * (.51+.29*core);
+      }
       #include <opaque_fragment>
     `);
   };

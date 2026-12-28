@@ -25,6 +25,11 @@ it('keeps group transforms and original calibration through changes in distance 
   layer.update(groups, 12);
   for (const { mesh, geo } of groups.values()) {
     expect(mesh.geometry).not.toBe(geo);
+    if (mesh.name === 'm:furniture-park-bench') {
+      // Five slats, two exposed six-triangle stud heads per slat.
+      expect(mesh.geometry.getAttribute('position').count - geo.getAttribute('position').count).toBe(10 * 6 * 3);
+    }
+    if (mesh.name === 'm:building-myhouse') expect(mesh.geometry.getAttribute('position').count / 3).toBeLessThan(10500);
     expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(geo.getAttribute('position').count);
     mesh.geometry.computeBoundingBox();
     expect(mesh.geometry.boundingBox!.min.y).toBeCloseTo(geo.boundingBox!.min.y, 3);
@@ -134,6 +139,7 @@ it('isolates the animated pier cutout from the other catalog materials', () => {
     ['m:decoration-green-street-patio-umbrella', 6],
     ['m:decoration-hedge-fence|N', 7],
     ['m:facility-station', 9],
+    ['m:furniture-park-bench', 12],
     ['m:decoration-stone-garden-mossy-rock', 10],
   ] as const) {
     const mat = finishMaterial(createProximityFade(), atlas, surfaceOf(key));

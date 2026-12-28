@@ -14,11 +14,45 @@ export function structuralGroup(key: string): boolean {
   return /^(d:|m:(building-|bridge-|ramp-|facility-|furniture-|outdoor-|decoration-.*(?:lamp|fence|bench|rock|umbrella)))/.test(key);
 }
 
+/** Single-plane chamfer for the villa's repeated stones and mouldings.
+ * Three vertices at each corner give six faces, twelve bevels and eight
+ * corner facets (44 triangles, down from 108 on the rounded primitive). */
+function dressedBlock(part: ModelPart, radius: number): ModelPart {
+  const mesh: NonNullable<ModelPart['mesh']> = { vertices: [], triangles: [] };
+  const { vertices, triangles } = mesh;
+  const quad = (a: number, b: number, c: number, d: number) => triangles.push([a,b,c], [a,c,d]);
+  for (let corner = 0; corner < 8; corner++) {
+    for (let axis = 0; axis < 3; axis++) {
+      const coord = (k: number) => (corner & (1 << k) ? 1 : -1) * (.5 - (axis === k ? 0 : radius / part.size[k]!));
+      vertices.push([coord(0), coord(1) + .5, coord(2)]);
+      if (corner & (1 << axis)) continue;
+      const next = 3 * (corner + (1 << axis));
+      const b = (axis + 1) % 3, c = (axis + 2) % 3;
+      quad(3 * corner + b, 3 * corner + c, next + c, next + b);
+    }
+    triangles.push([3 * corner, 3 * corner + 1, 3 * corner + 2]);
+  }
+  for (let axis = 0; axis < 3; axis++) {
+    const u = 3 * (1 << ((axis + 1) % 3)), v = 3 * (1 << ((axis + 2) % 3));
+    for (const i of [axis, axis + 3 * (1 << axis)]) quad(i, i + u, i + u + v, i + v);
+  }
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const face of triangles) {
+    a.fromArray(vertices[face[0]]!);
+    b.fromArray(vertices[face[1]]!).sub(a);
+    c.fromArray(vertices[face[2]]!).sub(a);
+    a.y -= .5;
+    if (b.cross(c).dot(a) < 0) face.reverse();
+  }
+  return { ...part, shape: 'mesh', mesh };
+}
+
 /** A bevel in authored units. The original calibration bounds continue to own the placement. */
-function bevel(part: ModelPart): ModelPart {
+function bevel(part: ModelPart, dressed: boolean): ModelPart {
   const [w, h, d] = part.size;
   if (part.shape !== 'box' || part.rotX || part.rotZ || Math.min(w, h, d) < 0.065) return part;
   const r = Math.min(0.045, Math.min(w, h, d) * 0.21);
+  if (dressed) return dressedBlock(part, r);
   const shape = new RoundedBoxGeometry(w, h, d, 1, r);
   const p = shape.getAttribute('position');
   const mesh: NonNullable<ModelPart['mesh']> = { vertices: [], triangles: [] };
@@ -63,9 +97,9 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   const parts = source.map(part => {
     // The station has long flush deck markings. Avoid generating rounded
     // geometry for each stripe and for the slabs replaced by the pier.
-    if (id === 'facility-station') return { ...part };
+    if (id === 'facility-station' || id === 'furniture-park-bench') return { ...part };
     if (part.shape === 'cylinder' && id !== 'decoration-laneway-streetlamp') return { ...part, seg: Math.max(12, part.seg ?? 8) };
-    return { ...bevel(part) };
+    return { ...bevel(part, id === 'building-myhouse') };
   });
   if (id === 'furniture-sunflower-lounger') lounger(parts);
   if (id === 'facility-station') pier(parts);
@@ -76,12 +110,7 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (id === 'decoration-laneway-streetlamp') lampTrim(parts);
   if (id === 'bridge-plank') plankBridge(parts);
   if (id === 'decoration-green-street-patio-umbrella') patioUmbrella(parts);
-  if (id === 'furniture-park-bench') {
-    benchSlats(parts);
-    for (const x of [-0.55, 0.55]) for (const z of [-0.269, -0.13, 0.004, 0.138, 0.277]) {
-      parts.push({ shape: 'cylinder', pos: [x, 0.599, z], size: [0.031, 0.008, 0.031], color: '#815b34', seg: 6 });
-    }
-  }
+  if (id === 'furniture-park-bench') benchSlats(parts);
   const geo = buildModel({ ...spec, parts }, getCatalogItem(id!), 'full', Number(tier ?? 1), spec);
   ensureFadeRadius(geo);
   return geo;

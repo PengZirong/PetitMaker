@@ -12,8 +12,8 @@ function tile(left: number, right: number, upper: boolean): ModelPart['mesh'] {
   // Each pair shares a backing roof. Omit buried bottoms and back edges
   // so two short courses use fewer triangles than one old closed tile.
   for (const top of [true,false]) for (const [x,y] of edge) {
-    const slope = upper ? .566*y : .395+.595*y;
-    const thick = upper ? .31 + .17*y : .113 + .365*y;
+    const slope = upper ? .49*y : .348+.569*y;
+    const thick = upper ? .183 + .299*y : .086 + .396*y;
     vertices.push([left + (right-left)*x, slope, top ? thick : -.194+.12*y]);
   }
   for (let i=1; i<n; i++) {
@@ -25,9 +25,9 @@ function tile(left: number, right: number, upper: boolean): ModelPart['mesh'] {
 }
 
 export function cottageRoof(parts: ModelPart[]): ModelPart[] {
-  const palette = ['#49907c', '#61ab92', '#5ba28a', '#579880', '#68ad99'];
+  const palette = ['#408674', '#69b49b', '#58a08b', '#53977c', '#73b59d'];
   const courses = [true,false].map(upper => {
-    const joint = upper ? -.086 : .086;
+    const joint = upper ? -.044 : .044;
     return {
       narrow: [tile(-.39,.39,upper)],
       broad: [tile(-.385,joint-.009,upper),tile(joint+.009,.385,upper)],
@@ -35,13 +35,34 @@ export function cottageRoof(parts: ModelPart[]): ModelPart[] {
   });
   return parts.flatMap((p,i): ModelPart[] => {
     if (p.shape !== 'petal') return [p];
+    // Main roof anchors advance .4403 across and .4645 down per
+    // pair. Align both faces with that pitch and lift along its normal
+    // so the next course never slices through the overlap above it.
+    const main = Math.abs(p.rotY ?? 0) === 90;
+    const pitch = Math.atan2(.4403,.4645);
+    const pos: Point = main ? [p.pos[0] + Math.sign(p.pos[0])*.062*Math.cos(pitch),
+      p.pos[1] + .062*Math.sin(pitch), p.pos[2]] : p.pos;
     return courses.flatMap(({narrow,broad},row) => (p.size[0] < .6 ? narrow : broad).map((mesh,j) => ({
-      ...p, shape: 'mesh' as const, mesh, color: palette[(i*3+j+2*row+Math.floor(i/4))%palette.length]!,
+      ...p, pos, rotX: main ? -pitch*180/Math.PI : p.rotX, shape: 'mesh' as const, mesh, color: palette[(i*3+j+2*row+Math.floor(i/4))%palette.length]!,
     })));
   });
 }
 
 export function cottageTrim(parts: ModelPart[]): void {
+  // Edge mouldings and short sill returns carry the same warm band
+  // along the lower wing walls as on the front pillars.
+  for (const side of [-1, 1]) {
+    parts.push(box([side * 2.394, .932, .5], [.095, .055, 2.815], '#956844'),
+      box([side * 2.398, .383, .5], [.098, .058, 2.915], '#cfac84'));
+    for (let i = 0; i < 7; i++) {
+      parts.push(box([side * 2.432, .051, -.741 + i * .415], [.048, .32, .401],
+        i % 2 ? '#b38c73' : '#c19c7d'));
+    }
+    // Face trim on the recessed door casing and a small capital return.
+    parts.push(box([side*.661,.155,-.974], [.046,1.523,.077], '#8a573c'),
+      box([side*.669,.163,-1.012], [.023,1.506,.022], '#d6a575'),
+      box([side*.931,1.994,-1.109],[.441,.043,.401],'#deb480'));
+  }
   // Brass hanger and the lip of the lamp, tucked below the porch.
   parts.push(box([0,3.039,-1.485],[.114,.049,.106],'#b49357'),
     box([0,2.916,-1.485],[.393,.024,.345],'#85532b'),
@@ -134,23 +155,35 @@ export function cottageTrim(parts: ModelPart[]): void {
 
 export function lampTrim(parts: ModelPart[]): void {
   for (const p of parts) {
-    if (p.color === '#3f4c3e') p.color = '#534334';
-    if (p.color === '#4a5848') p.color = '#776047';
+    if (p.color === '#3f4c3e') p.color = '#413b33';
+    if (p.color === '#4a5848') p.color = '#736044';
     if (p.color === '#eee3b8') p.color = '#ffda81';
   }
   // Keep the thin bands at the foot and shade inside the existing hexagonal envelope.
   for (const [height, diameter] of [[.14, .425], [.545, .299], [1.807, .388], [2.166, .665]] as const) {
-    parts.push({ shape: 'cylinder', pos: [0, height, 0], size: [diameter, .022, diameter], color: '#bb8a43', seg: height > 1.8 ? 6 : 12 });
+    parts.push({ shape: 'cylinder', pos: [0, height, 0], size: [diameter, .022, diameter], color: '#bb8a43', seg: height > 1.8 ? 6 : 8 });
   }
 }
 
 export function benchSlats(parts: ModelPart[]): void {
-  const palette = ['#cc8c49', '#d99e5b', '#cf924d', '#da9b54', '#c9823d'];
+  const palette = ['#b7713e', '#c9854c', '#bc7947', '#ca8650', '#b06b39'];
+  // Only the domed heads are visible above the five slats. A shared
+  // six-sided fan replaces ten closed cylinders with buried undersides.
+  const stud: NonNullable<ModelPart['mesh']> = { vertices: [[0,1,0]], triangles: [] };
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    stud.vertices.push([.5*Math.cos(a),0,.5*Math.sin(a)]);
+    stud.triangles.push([0, (i+1)%6+1, i+1]);
+  }
   let slat = 0;
-  for (const p of parts) {
-    if (p.color === '#b87c49') p.color = palette[slat++ % palette.length]!;
-    if (p.color === '#71716e') p.color = '#665544';
-    if (p.color === '#626261') p.color = '#493929';
+  for (const p of [...parts]) {
+    if (p.color === '#b87c49') {
+      p.color = palette[slat++ % palette.length]!;
+      for (const x of [-.55,.55]) parts.push({ shape: 'mesh', mesh: stud, pos: [x, .6, p.pos[2]],
+        size: [.038, .007, .038], color: '#644128' });
+    }
+    if (p.color === '#71716e') p.color = '#3f3936';
+    if (p.color === '#626261' || p.color === '#8a8a8a') p.color = '#302f30';
   }
 }
 
