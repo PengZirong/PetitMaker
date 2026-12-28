@@ -1,0 +1,72 @@
+import { expect, it } from 'vitest';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { groupModelGeometry } from '../../../view/map3d/models/build-model';
+import { loadModels } from '../../../view/map3d/models/registry';
+import { AssetLayer } from '../../../view/map3d/assets/layer';
+import { fitReplacement } from '../../../view/map3d/assets/gltf';
+import { finishOf } from '../../../view/map3d/assets/finish';
+
+it('keeps group transforms and original calibration through changes in distance and quality', async () => {
+  const ids = ['building-myhouse', 'bridge-plank', 'furniture-park-bench', 'decoration-laneway-streetlamp'];
+  await loadModels(ids);
+  const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => {});
+  const mat = new THREE.MeshLambertMaterial();
+  const groups = new Map(ids.map(id => {
+    const key = 'm:' + id;
+    const geo = groupModelGeometry(key, 'full')!;
+    const mesh = new THREE.InstancedMesh(geo, mat, 1);
+    mesh.name = key;
+    return [key, { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false }];
+  }));
+  layer.update(groups, 12);
+  for (const { mesh, geo } of groups.values()) {
+    expect(mesh.geometry).not.toBe(geo);
+    expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(geo.getAttribute('position').count);
+    mesh.geometry.computeBoundingBox();
+    expect(mesh.geometry.boundingBox!.min.y).toBeCloseTo(geo.boundingBox!.min.y, 3);
+    expect(mesh.geometry.boundingBox!.max.y).toBeCloseTo(geo.boundingBox!.max.y, 2);
+    expect(mesh.geometry.hasAttribute('aObjFade')).toBe(true);
+    expect(mesh.material).not.toBe(mat);
+  }
+  expect(finishOf('m:bridge-plank')).toBe('timber');
+  expect(finishOf('m:decoration-laneway-streetlamp')).toBe('metal');
+  layer.update(groups, 91);
+  for (const { mesh } of groups.values()) expect(mesh.geometry.hasAttribute('aObjFade')).toBe(true);
+  layer.dispose();
+  for (const { mesh, geo } of groups.values()) {
+    expect(mesh.geometry).toBe(geo);
+    expect(mesh.material).toBe(mat);
+    mesh.dispose();
+  }
+  mat.dispose();
+});
+
+it('reads an embedded GLB triangle, retaining its UVs, normals and authored contact box', async () => {
+  const data = new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1]);
+  const json = JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 } }] }],
+    buffers: [{ byteLength: data.byteLength }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' },
+    ],
+  });
+  const header = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4));
+  const file = new ArrayBuffer(28 + header.length + data.byteLength);
+  new Uint32Array(file, 0, 5).set([0x46546c67, 2, file.byteLength, header.length, 0x4e4f534a]);
+  new Uint8Array(file, 20).set(header);
+  new Uint32Array(file, 20 + header.length, 2).set([data.byteLength, 0x004e4942]);
+  new Float32Array(file, 28 + header.length).set(data);
+  const gltf = await new GLTFLoader().parseAsync(file, '');
+  const bounds = new THREE.Box3(new THREE.Vector3(-2, -0.25, -1), new THREE.Vector3(2, 3, 1));
+  const asset = fitReplacement(gltf.scene, bounds, createProximityFade());
+  expect(asset.geometry.boundingBox?.equals(bounds)).toBe(true);
+  expect(asset.geometry.hasAttribute('normal')).toBe(true);
+  expect(asset.geometry.hasAttribute('uv')).toBe(true);
+  asset.dispose();
+  expect(() => fitReplacement(new THREE.Group(), bounds, createProximityFade())).toThrow('single static');
+});

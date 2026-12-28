@@ -1,0 +1,49 @@
+# 预览模型与资源管线
+
+## 模型归属与坐标
+
+原有目录在 `src/config/catalog`。每项的 `*.json` 决定占地、旋转和建造规则，`*.model.json` 描述底部居中的几何分件、色彩及标定。沿用 Y 轴向上、门面朝局部 −Z、每格一个世界单位。桥和坡道沿用单位跨度，由原实例矩阵拉伸。地面以下的桥脚允许负 Y。预览不改目录、存档、占地、楼层、步行碰撞或放置校验。
+
+`src/view/map3d/assets/layer.ts` 沿用 ObjectLayer3D 的实例槽和模型分组。模型更新后 WebGL 与射线拾取共用当前几何，槽号仍映射至原物件。预览退出时还原原几何和材质，销毁本场景的变体、材质、图集及外部模型，原始几何由项目共享缓存管理。树木交由 vegetation 模块处理。
+
+## 画质与范围
+
+- 距离低于 27 格时，按原模型完整包围盒标定近景部件。住宅加入窗棂、窗台和檐口，木桥加入扣钉，公园座椅加入固定件，部分立柱增加分段，较厚直立盒体倒角。
+- 中距保留原型结构。超过 64 格使用目录现有 lite 几何。近处由组内离相机最近的实例决定细节，同组实例仍只需一次绘制。全图远景跳过最近距离扫描。
+- 生成一张 128 × 128 RGBA8 循环图集，在 RGB 通道分别存木纹、砌体和釉面变化。按主法线投影，结合色相判别、实例明度和近地暗部。色相判别是近似值，个别屋顶可能归到墙面材质。
+- 以本分支 813 个目录模型文件为基准，812 个含 model3d，其中 275 项命中建筑、设施、家具等表面规则，42 项进入近景几何处理范围。按脚本生成的 A–F 地图分别有 2、4、0、4、12、54 种物品匹配表面规则。以上统计按 ID 去重，表示匹配范围，不代表逐件通过视觉验收。单独处理的地标平台和树木未计入这组数字。
+
+## 可选资产
+
+将自行创作或已获授权的文件命名为 `src/view/map3d/assets/library/<catalogId>.glb` 或同名 `.gltf`，重新构建。先记录作者、修改历史和授权范围，并保留许可证。当前没有附带外部替换模型。只对已有的普通结构模型生效，拼接围栏和地标平台保留特殊变形。
+
+1. 一个默认场景、一个静态网格、一个标准 PBR 材质，贴图打包进 GLB 或自包含 data URI。保留 UV 和法线，无骨架、形变、镜像或奇异缩放。按原始包围盒逐轴校正，因此应在导出前先匹配比例。
+2. 距离低于 40 格首次异步加载，优先 GLB，按组缓存成功或失败。加载中及失败时继续显示目录模型。失败后修正资源并重新进入预览。
+3. GLTFLoader 接入 MeshoptDecoder。若使用 KTX2，需随站点在 BASE_URL 下的 basis/ 部署匹配版本的 basis_transcoder.js 和 basis_transcoder.wasm，并保留 Basis Universal 的 Apache-2.0 许可及声明。当前未随包分发转码器。缺少转码器时回退到目录模型。压缩纹理及真实压缩资产的浏览器解码仍需专门样本验证。
+4. 回归命令为 `npx vitest run --project 'unit-*' src/__tests__/view/map3d/asset-layer.test.ts`。覆盖原生 GLB 字节解析、UV、法线、校准、错误输入、四类模型远近切换、原材质恢复。建议使用 B、E 和 A 的同机位近景观察屋檐、桥面及座椅接地。
+
+## 解码库许可
+
+Three.js 所附 meshoptimizer 解码器适用下列许可。
+
+MIT License
+
+Copyright (c) 2016-2022 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

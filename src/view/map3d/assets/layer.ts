@@ -1,0 +1,110 @@
+import * as THREE from 'three';
+import type { InstanceGroup } from '../layers/object-layer';
+import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
+import { groupModelGeometry } from '../models/build-model';
+import { detailedModel, structuralGroup } from './craft';
+import { finishAtlas, finishMaterial, finishOf, type Finish } from './finish';
+import type { createLoader, Replacement } from './gltf';
+
+const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?url', import: 'default' });
+
+/** Preview-owned variants. Original groups, including joined shapes, keep their placement and
+ * ownership. A missing, loading or failed external model continues to use the local catalog. */
+export class AssetLayer {
+  private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
+  private materials = new Map<Finish, THREE.Material>();
+  private atlas?: THREE.DataTexture;
+  private detailed = new Map<string, THREE.BufferGeometry | null>();
+  private replacements = new Map<string, Replacement | null>();
+  private loader?: ReturnType<typeof createLoader>;
+  private disposed = false;
+
+  constructor(private renderer: THREE.WebGLRenderer, private fade: ProximityFade, private invalidate: () => void) {}
+
+  private surface(key: string): THREE.Material {
+    const finish = finishOf(key);
+    let mat = this.materials.get(finish);
+    if (!mat) {
+      this.atlas ??= finishAtlas();
+      mat = finishMaterial(this.fade, this.atlas, finish);
+      this.materials.set(finish, mat);
+    }
+    return mat;
+  }
+
+  private replacement(key: string, geo: THREE.BufferGeometry): Replacement | null {
+    if (this.replacements.has(key)) return this.replacements.get(key) ?? null;
+    this.replacements.set(key, null);
+    if (!key.startsWith('m:') || key.includes('|')) return null;
+    const file = './library/' + key.split(':')[1];
+    const resolve = library[file + '.glb'] ?? library[file + '.gltf'];
+    if (!resolve) return null;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const bounds = geo.boundingBox!.clone();
+    Promise.all([import('./gltf'), resolve()]).then(async ([mod, url]) => {
+      if (this.disposed) return;
+      this.loader ??= mod.createLoader(this.renderer);
+      const asset = await this.loader.read(url, bounds, this.fade);
+      if (this.disposed) { asset.dispose(); return; }
+      this.replacements.set(key, asset);
+      this.invalidate();
+    }).catch((error: unknown) => {
+      if (!this.disposed) console.warn('Using catalog model for ' + key, error);
+    });
+    return null;
+  }
+
+  /** A single material and mesh serve each group. Its nearest visible-scale instance sets
+   * the LOD so a close shot need not rebuild every building across the island. */
+  update(groups: ReadonlyMap<string, InstanceGroup>, distance: number, eye?: THREE.Vector3): void {
+    for (const [key, group] of groups) {
+      if (!group.mesh.count || !structuralGroup(key)) continue;
+      let range = distance;
+      if (eye && distance < 64) {
+        let squared = Infinity;
+        for (const inst of group.instances) {
+          if (!inst) continue;
+          squared = Math.min(squared, (eye.x - inst.x) ** 2 + (eye.y - inst.y) ** 2 + (eye.z - inst.z) ** 2);
+        }
+        if (Number.isFinite(squared)) range = Math.sqrt(squared);
+      }
+      const replacement = range < 40 ? this.replacement(key, group.geo) : null;
+      let geometry = group.geo;
+      if (replacement) geometry = replacement.geometry;
+      else if (range < 27) {
+        if (!this.detailed.has(key)) this.detailed.set(key, detailedModel(key));
+        geometry = this.detailed.get(key) ?? group.geo;
+      } else if (range > 64 && key.startsWith('m:')) {
+        geometry = groupModelGeometry(key, 'lite') ?? group.geo;
+        ensureFadeRadius(geometry);
+      }
+      if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
+      group.mesh.material = replacement?.material ?? this.surface(key);
+      if (group.mesh.geometry !== geometry) {
+        group.mesh.geometry = geometry;
+        group.boundsStale = true;
+      }
+    }
+    for (const group of this.originals.keys()) {
+      if (groups.get(group.mesh.name) !== group) this.originals.delete(group);
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const [group, mat] of this.originals) {
+      group.mesh.material = mat;
+      group.mesh.geometry = group.geo;
+      group.boundsStale = true;
+    }
+    this.originals.clear();
+    for (const geo of this.detailed.values()) geo?.dispose();
+    for (const mat of this.materials.values()) mat.dispose();
+    for (const replacement of this.replacements.values()) replacement?.dispose();
+    this.loader?.dispose();
+    this.atlas?.dispose();
+    this.detailed.clear();
+    this.materials.clear();
+    this.replacements.clear();
+  }
+}

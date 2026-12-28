@@ -1,0 +1,87 @@
+import * as THREE from 'three';
+import { hashInts01 } from '../../../core/base/hash';
+import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
+
+/** Channel-packed, repeating finish atlas: grain, masonry, glaze. No network resources. */
+export function finishAtlas(): THREE.DataTexture {
+  const n = 128;
+  const data = new Uint8Array(n * n * 4);
+  const tau = Math.PI * 2;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n;
+    const grain = Math.sin(tau * (v * 12 + 0.34 * Math.sin(tau * u + Math.sin(tau * v * 3))));
+    const speck = hashInts01(x, y);
+    const course = Math.floor(v * 4);
+    const seam = y % 32 < 2 || (x + course * 32) % 64 < 2;
+    const glaze = (y % 32) / 32;
+    const i = (y * n + x) * 4;
+    data[i] = 127 + 86 * grain + 32 * (speck - 0.5);
+    data[i + 1] = seam ? 20 : 95 + 82 * speck;
+    data[i + 2] = glaze < 0.06 ? 5 : 85 + 108 * glaze;
+    data[i + 3] = 255;
+  }
+  const texture = new THREE.DataTexture(data, n, n);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export type Finish = 'house' | 'timber' | 'stone' | 'metal';
+
+export function finishOf(key: string): Finish {
+  if (/building-|facility-|^d:/.test(key)) return 'house';
+  if (/stone|rock|cobble|steps/.test(key)) return 'stone';
+  if (/iron|lamp/.test(key)) return 'metal';
+  return 'timber';
+}
+
+export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Finish) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  addProximityFade(mat, fade);
+  const compile = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => 'catalog-finish-v1';
+  mat.onBeforeCompile = (s, renderer) => {
+    compile.call(mat, s, renderer);
+    s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal'].indexOf(finish) };
+    s.uniforms.uAtlas = { value: texture };
+    s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
+      #include <common>
+      varying vec3 vLocalPart;
+      varying vec3 vFacing;
+      varying float vPatina;
+    `).replace('#include <begin_vertex>', /* glsl */ `
+      #include <begin_vertex>
+      vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+      vFacing = abs(normal);
+      vPatina = fract(dot(instanceMatrix[3].xz,vec2(.692,.318)));
+    `);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */ `
+      #include <common>
+      varying vec3 vLocalPart;
+      varying vec3 vFacing;
+      varying float vPatina;
+      uniform sampler2D uAtlas;
+      uniform float uFinish;
+    `).replace('#include <color_fragment>', /* glsl */ `
+      #include <color_fragment>
+      vec2 craftUV = vFacing.y > max(vFacing.x,vFacing.z) ? vLocalPart.xz :
+        vec2(vFacing.x > vFacing.z ? vLocalPart.z : vLocalPart.x, vLocalPart.y);
+      vec3 detail = texture2D(uAtlas, craftUV + vec2(vPatina,0.)).rgb - .5;
+      vec3 c = diffuseColor.rgb;
+      bool glaze = uFinish == .0 && c.g > c.r * 1.28 && c.b > c.r;
+      bool wood = uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
+      float grain = glaze ? detail.b * .36 : wood ? detail.r * .29 : uFinish == 3. ? .0 : detail.g * .18;
+      float ground = smoothstep(-.025,.29,vLocalPart.y);
+      diffuseColor.rgb *= (1. + grain) * mix(vec3(.70,.65,.64),vec3(1.),ground) * (.955 + .09*vPatina);
+    `).replace('#include <opaque_fragment>', /* glsl */ `
+      float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
+      outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
+      if (uFinish == 3. && c.r > .58 && c.g > .37) outgoingLight += c * .24;
+      #include <opaque_fragment>
+    `);
+  };
+  return mat;
+}
