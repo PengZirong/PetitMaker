@@ -66,3 +66,14 @@ it('keeps the stock soft shadow function behind the HQ sun branch on repeat inst
   expect(filterSun(filtered)).toBe(filtered);
   expect(filterSun('other shader')).toBe('other shader');
 });
+
+it('keeps cloud silhouettes out of a downward coastal lens and clears the distant pier', () => {
+  const camera = new PerspectiveCamera(37, 16/9), sky = new Texture();
+  camera.rotation.x = -24 * Math.PI / 180;
+  camera.updateMatrixWorld();
+  aimSky(sky, camera, 0);
+  expect((1 - sky.repeat.y - sky.offset.y) * 512).toBeGreaterThan(72);
+  expect(hazeRange(16,37)[1]).toBeGreaterThan(hazeRange(16)[1]);
+  expect(hazeRange(16,37)[0]).toBe(hazeRange(16)[0]);
+  expect(hazeRange(100,37)).toEqual(hazeRange(100));
+});

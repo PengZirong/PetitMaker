@@ -45,6 +45,12 @@ export class ContactLayer {
         float strength = shape < .5 ? .54*root : (shape < 1.5 ? .79*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
+        if (shape == 9.) {
+          // Four iron shoes at x=±.75, z≈±.26 on a two-seat park bench.
+          vec2 shoe = (edge-vec2(.622,.437))*vec2(6.8,3.6);
+          strength = .27*base + .52*(1.-smoothstep(.18,1.03,length(shoe)));
+        }
+        if (shape == 10.) strength = .36*root+.48*(1.-smoothstep(.08,.43,length(coord)));
         if (shape == 7.) {
           // Three pairs of feet under the actual lounger stretcher.
           vec2 foot = vec2(edge.x-.51,min(edge.y,abs(edge.y-.69)));
@@ -106,7 +112,10 @@ export class ContactLayer {
         const size = tree ? 1.51 : lamp ? 1.19 : .73;
         this.local.makeScale(bridge ? 1.32 : size, 1, bridge ? 2.68 : size);
       }
-      this.local.setPosition(this.center.x, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : 0) + .006, this.center.z);
+      // The paving overlay sits above the grass plane. Keep the small
+      // object contacts visible on either substrate, including at seams.
+      const lift = bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : stake || house ? ROAD_DECAL_LIFT : 0;
+      this.local.setPosition(this.center.x, lift + .006, this.center.z);
       for (let i = 0; i < group.mesh.count && mesh.count < mesh.instanceMatrix.count; i++) {
         group.mesh.getMatrixAt(i, this.world);
         if (this.world.elements[5] === 0 || this.eye.setFromMatrixPosition(this.world).distanceToSquared(focus) > 2304) continue;
@@ -133,7 +142,8 @@ export class ContactLayer {
           group.mesh.getMatrixAt(i, this.world);
         }
         const seat = key === 'm:furniture-sunflower-lounger';
-        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : seat ? 7 : stake ? 3 : pole && !lamp ? 8 : 0);
+        const pad = key === 'm:furniture-park-bench' ? 9 : key.startsWith('m:flower-') ? 10 : 3;
+        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : seat ? 7 : stake ? pad : pole && !lamp ? 8 : 0);
         this.world.multiply(this.local);
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.

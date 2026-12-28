@@ -131,10 +131,13 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float bladeC = length((q+vec2(.082,-.092))*vec2(1.08,1.96));
   float heads = min(min(bladeA,bladeB),bladeC);
   float blur = min(.15,footprint*.86);
-  float group = smoothstep(.47,.56,plot+.24*(meadow-.55)) * smoothstep(.012,.053,footprint);
+  // Let neighbouring plots share a patch instead of distributing triads
+  // uniformly into the distance, and dissolve small marks before aliasing.
+  float group = smoothstep(.51,.69,plot+.24*(meadow-.55)) * smoothstep(.012,.053,footprint);
+  group *= .28 + .72*smoothstep(.26,.66,meadow+.43*(landPatch-.5));
   float stems = 1.-smoothstep(.043,.142+blur,heads);
   float daisies = 1.-smoothstep(.012,.079+blur,heads);
-  float growth = top*(1.-damp)*group*(1.-smoothstep(.08,.23,footprint))*uLand.y;
+  float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
   lawn = mix(lawn,vec3(.064,.194,.022),stems*growth*.65);
   lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
   // Interrupted scallops of clover and cool spring growth. The same

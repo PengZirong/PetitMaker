@@ -207,3 +207,24 @@ it('uses projected size for the HQ lens and invalidates a changed shadow silhoue
   mesh.dispose();
   mat.dispose();
 });
+
+it('ships a self-contained vertex-coloured moss stone inside the editable catalog bounds', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const library = 'src/view/map3d/assets/library/';
+  expect(existsSync(library + 'furniture-park-bench.glb')).toBe(false);
+  const id = 'decoration-stone-garden-mossy-rock';
+  const bytes = readFileSync(library + id + '.glb');
+  const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+  await loadModels([id]);
+  const geo = groupModelGeometry('m:' + id, 'full')!;
+  geo.computeBoundingBox();
+  const bounds = geo.boundingBox!;
+  const asset = fitReplacement(gltf.scene, bounds, createProximityFade());
+  expect(asset.geometry.getAttribute('color').count).toBe(asset.geometry.getAttribute('position').count);
+  expect(asset.material.vertexColors).toBe(true);
+  expect(asset.material.map).toBeNull();
+  expect(asset.geometry.index!.count / 3).toBeLessThanOrEqual(400);
+  expect(asset.geometry.boundingBox!.min.distanceTo(bounds.min)).toBeLessThan(1e-5);
+  expect(asset.geometry.boundingBox!.max.distanceTo(bounds.max)).toBeLessThan(1e-5);
+  asset.dispose();
+});

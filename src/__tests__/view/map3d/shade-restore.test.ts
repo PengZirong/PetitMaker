@@ -54,7 +54,13 @@ it('uses the visible footprint for contacts, independently of scale and without 
   list.set('m:furniture-sunflower-lounger', group);
   contacts.update(list, new THREE.Vector3(), true);
   expect(footprints.count).toBe(7);
-  expect(footprints.geometry.getAttribute('footprint').getX(6)).toBe(3);
+  expect(footprints.geometry.getAttribute('footprint').getX(6)).toBe(7);
+  list.set('m:furniture-park-bench', group);
+  list.set('m:flower-rose', group);
+  contacts.update(list, new THREE.Vector3(), true);
+  expect(Array.from(footprints.geometry.getAttribute('footprint').array.slice(7,9))).toEqual([9,10]);
+  footprints.getMatrixAt(7, deck);
+  expect(deck.elements[13]).toBeGreaterThan(.02);
   contacts.update(list, new THREE.Vector3(), false);
   expect(footprints.count).toBe(0);
   contacts.dispose();

@@ -8,7 +8,10 @@ export const daylight = {
   focusStart: .855, minimumSpan: 50, span: 1.99,
 } as const;
 
-export function hazeRange(distance: number): [number, number] {
+export function hazeRange(distance: number, fov = 55): [number, number] {
   const near = Math.max(3, distance * daylight.focusStart);
-  return [near, near + Math.max(daylight.minimumSpan, daylight.span * distance)];
+  // Nearby viewpoints with narrow lenses still resolve silhouettes well
+  // past the focus plane. Extend just the far part of their haze curve.
+  const telephoto = Math.max(0, Math.min(1, (55 - fov) / 22));
+  return [near, near + Math.max(daylight.minimumSpan + 17 * telephoto, daylight.span * distance)];
 }

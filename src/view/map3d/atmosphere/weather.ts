@@ -89,8 +89,11 @@ export function aimSky(sky: THREE.Texture, camera: THREE.PerspectiveCamera, time
   const pitch = Math.asin(THREE.MathUtils.clamp(basis[9], -1, 1));
   const yaw = Math.atan2(basis[8],basis[10]);
   sky.repeat.set(THREE.MathUtils.clamp(.46 * camera.aspect * 9/16, .18, .75), .7);
-  sky.offset.set(yaw / (2*Math.PI) + time * .00048,
-    THREE.MathUtils.clamp(.28 - pitch * .112, 0, .3));
+  // The background also shows through the outer ocean fade. Keep cloud
+  // lobes above the projected horizon even with a narrow telephoto lens.
+  const height = Math.tan(pitch) / Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) * .5);
+  const topRow = THREE.MathUtils.clamp(84 + 118 * (height - 1), 0, 153);
+  sky.offset.set(yaw / (2*Math.PI) + time * .00048, .3 - topRow / 512);
 }
 
 /** Small, deterministic field near the focus. No raycast targets or per-frame buffer uploads. */

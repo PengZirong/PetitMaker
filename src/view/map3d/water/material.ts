@@ -48,14 +48,19 @@ float gravel(vec2 p, float pixel) {
     h += dot(h,h.yzx+23.13);
     vec3 rnd = fract((h.xxy+h.yzz)*h.zyx);
     vec2 q = uv-offset-.41*(rnd.xy-.5);
-    float light = dot(q,vec2(-.44,-.76));
+    float light = dot(q,vec2(-.91,.24));
     q.x += .3*(rnd.y-.5)*q.y;
     q.y *= 1.+.43*rnd.x;
     float d = length(q);
-    float size = .138+.337*rnd.z;
+    float size = .116+.376*rnd.z;
     float surface = 1.-smoothstep(size*.69-blur,size+blur,d);
-    float shadow = 1.-smoothstep(size*.87-blur,size+.069+blur,d+light*.09);
-    variation += surface*(.17+.43*rnd.y+.41*light) - .324*shadow;
+    // Low relief instead of a dark ring. Light hits the upstream face,
+    // with a soft penumbra on the opposite side only.
+    float halfTone = light / size;
+    float shadow = 1.-smoothstep(size*.67-blur,size+.045+blur,d+light*.27);
+    float rim = smoothstep(.21,.79,halfTone);
+    variation += surface*(.21*(rnd.y-.31)+.26*halfTone+.093*rim)
+        - .156*shadow*(1.-smoothstep(-.74,.07,halfTone));
   }
   return clamp(variation,-.51,.48);
 }
@@ -130,7 +135,7 @@ if (uWaterFlags.x > .5) {
       vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
       float bed = gravel(bottom*2.98,footprint);
       float shoals = smoothstep(.14,.76,meadowNoise(p*.74+4.11));
-      pool += pool * bed * resolve * (1.-sea) * (.54+.95*shoals);
+      pool += pool * bed * resolve * (1.-sea) * (.16+1.26*shoals)*(1.-.24*depth);
     }
     vec2 lensUV = p*1.24 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
     vec3 lens = riverCells(lensUV,t*1.08);
@@ -154,8 +159,8 @@ if (uWaterFlags.x > .5) {
   // Cool, broken silhouettes of the bank at glancing angles. This is a
   // directional tint, with no dependency on a second scene render.
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
-  float shadeBank = (1.-smoothstep(.09,.88,shore-.29*grad.x-.16*grad.y));
-  pool *= 1. - (vec3(.15,.35,.23) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
+  float shadeBank = (1.-smoothstep(.19,.946,shore-.32*grad.x-.18*grad.y));
+  pool *= 1. - (vec3(.21,.416,.287) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
   // The lip darkens gradually beneath the last few centimetres of
   // running water. A warmer sliver of submerged bank precedes the curl.
   float lip = vLip*uWaterFlags.z;

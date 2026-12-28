@@ -520,7 +520,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.overlayLayer?.renderPasses(this.renderer, this.presenter.frameSize());
     if (this.daylightActive && this.scene.fog instanceof THREE.Fog) {
       const fog = this.scene.fog;
-      const [start, end] = hazeRange(this.camera.position.distanceTo(this.controls.target));
+      const [start, end] = hazeRange(this.camera.position.distanceTo(this.controls.target), this.camera.getEffectiveFOV());
       fog.near = start * this.profile.haze;
       fog.far = end * this.profile.haze;
     }
