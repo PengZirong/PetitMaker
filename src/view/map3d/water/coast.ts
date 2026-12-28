@@ -374,23 +374,25 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       diffuseColor.rgb = mix(diffuseColor.rgb,shellTint,keep*mask);
     }
   }
-  // The translucent sheet can expose the deep blue floor just beyond
-  // the rolled slope. Project the sea-plane pattern down the eye ray,
-  // so the cell walls meet on the sand, submerged toe and floor even
-  // in an oblique orbit. Only the last few centimetres above sea level
-  // participate. Do not project onto dry sand, piles or the inland bed.
-  if (uTideFlags.x > .5 && beach > -.22 && beach < 1.54 &&
-      vGridW.y <= ${(SEA_Y+.085).toFixed(3)} && vGridW.y >= ${(SEA_FLOOR-.001).toFixed(3)} &&
+  // At a low camera pitch, the beach crest can hide the entire toe.
+  // Intersect each visible sample's eye ray with the *same* sea plane,
+  // on either side of the surface. A one-sided offset leaves a straight
+  // cut where the screen jumps from dry shoulder to submerged floor.
+  if (uTideFlags.x > .5 && beach > -.46 && beach < 1.54 &&
+      vGridW.y >= ${(SEA_FLOOR-.001).toFixed(3)} &&
       (sandShare > .0 || abs(vGridW.y - ${SEA_FLOOR.toFixed(3)}) < .001)) {
     vec3 eye = cameraPosition-vGridW;
     float lift = ${SEA_Y.toFixed(3)}-vGridW.y;
-    vec2 plane = vGridW.xz+eye.xz*(max(lift,0.)/max(eye.y,.38));
-    float footprint = coastDistance(plane);
-    float wet = smoothstep(-.22,.03,beach)*(1.-smoothstep(.9,1.54,beach));
-    wet *= smoothstep(-.085,-.008,lift)*(1.-smoothstep(.59,.92,footprint));
-    float net = coastFroth(plane,uStreamTime*uTideFlags.y,coastPixel);
-    vec3 shoal = mix(vec3(.091,.235,.171),vec3(.072,.369,.288),smoothstep(.23,.73,footprint));
-    diffuseColor.rgb = mix(diffuseColor.rgb,mix(shoal,vec3(.91,1.,.945),.91*net),wet);
+    vec2 plane = vGridW.xz+eye.xz*(lift/max(eye.y,.38));
+    float atSea = coastDistance(plane);
+    float reach = smoothstep(-.46,.015,beach)*(1.-smoothstep(.92,1.54,beach));
+    float wet = reach*smoothstep(-.09,.27,atSea)*(1.-smoothstep(.72,1.14,atSea));
+    float net = coastFroth(plane,uStreamTime*uTideFlags.y,min(coastPixel,.033));
+    vec3 shoal = mix(vec3(.107,.212,.152),vec3(.076,.374,.291),smoothstep(.12,.82,atSea));
+    diffuseColor.rgb = mix(diffuseColor.rgb,mix(shoal,vec3(.87,1.,.91),.87*net),wet);
+    // Keep a bright rolled face from breaking up the shared reflection.
+    beachBlend = mix(beachBlend,1.,wet);
+    beachGradient *= 1.-wet;
   }
 }
 `;

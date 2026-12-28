@@ -26,3 +26,32 @@ it('invalidates the r169 copy program only on a variant switch and rebinds depth
   target.dispose();
   copy.dispose();
 });
+
+it('recovers the same water level from depth in offset and banked cameras', () => {
+  const target = new THREE.WebGLRenderTarget(1280, 720);
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  finish.configure(defaultProfile);
+  const shader = { uniforms: {}, fragmentShader: '#include <common>\\n#include <opaque_fragment>' };
+  copy.onBeforeCompile(shader as unknown as Parameters<typeof copy.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+  const uniform = (shader.uniforms as { uSeaRay: { value: THREE.Vector4 } }).uSeaRay;
+  const camera = new THREE.PerspectiveCamera(32, 16/9, .1, 1000);
+  for (const side of [-1, 1]) {
+    camera.position.set(side * 6, 8, 14);
+    camera.lookAt(0,0,0);
+    camera.rotateZ(.14*side);
+    camera.setViewOffset(1920,1080,300,180,1280,720);
+    camera.updateMatrixWorld();
+    finish.frame(camera);
+    const { x,y,z,w } = uniform.value;
+    for (const height of [-.17, .08, 1]) {
+      const point = new THREE.Vector3(side, height, -1);
+      const ndc = point.clone().project(camera);
+      const depth = -point.applyMatrix4(camera.matrixWorldInverse).z;
+      expect(w+depth*(x*ndc.x+y*ndc.y+z)).toBeCloseTo(height + .17, 6);
+    }
+  }
+  finish.configure();
+  target.dispose();
+  copy.dispose();
+});

@@ -1,3 +1,4 @@
+import { SEA_Y } from '../geometry/coords';
 import * as THREE from 'three';
 import type { RenderProfile } from '../../../state/display/render-profile';
 
@@ -8,6 +9,7 @@ export class Finish {
     uD: { value: null as THREE.DepthTexture | null },
     uTexel: { value: new THREE.Vector2() },
     uFocal: { value: 1 },
+    uSeaRay: { value: new THREE.Vector4() },
     uPlane: { value: new THREE.Vector2() },
     uFinish: { value: new THREE.Vector4() },
   };
@@ -55,6 +57,12 @@ export class Finish {
     if (!this.buffer || !(camera instanceof THREE.PerspectiveCamera)) return;
     this.params.uFocal.value = camera.projectionMatrix.elements[5]! * .5;
     this.params.uPlane.value.set(camera.near, camera.far);
+    // Recover height relative to the sea with one dot product in the
+    // resolve. Include projection offsets (asymmetric and tiled views).
+    camera.updateWorldMatrix(true, false);
+    const p = camera.projectionMatrix.elements, w = camera.matrixWorld.elements;
+    const x = w[1]! / p[0]!, y = w[5]! / p[5]!;
+    this.params.uSeaRay.value.set(x, y, x*p[8]! + y*p[9]! - w[9]!, w[13]! - SEA_Y);
     this.params.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
   }
 }
@@ -64,7 +72,7 @@ const functions = /* glsl */ `
 uniform highp sampler2D uD;
 uniform vec2 uTexel, uPlane;
 uniform float uFocal;
-uniform vec4 uFinish;
+uniform vec4 uFinish, uSeaRay;
 float linearDistance(vec2 uv) {
   highp float z = texture2D(uD,uv).x;
   return uPlane.x * uPlane.y / mix(uPlane.y,uPlane.x,z);
@@ -88,6 +96,13 @@ float fadeAO = (1.-smoothstep(22.,48.,z)) * (1.-smoothstep(.06,.24,length(slope)
 vec2 stepBack = max(right,-left);
 vec2 crease = smoothstep(vec2(.065),vec2(.24),min(stepBack, right-left));
 float contour = max(crease.x,crease.y) * (1.-smoothstep(26.,51.,z));
+// The transparent sea writes the depth of its surface. A steep
+// foreshortened shoulder behind it can create a false crease across
+// a continuous foam cell. Preserve casts, bloom and dry-ground AO.
+float level = uSeaRay.w + z*dot(uSeaRay.xyz,vec3(2.*uv-1.,1.));
+float solid = smoothstep(.072,.228,abs(level));
+contour *= solid;
+fadeAO *= mix(.04,1.,solid);
 float shadow = 0.;
 vec3 halo = vec3(0.);
 // Four cardinal depth taps above already describe the inner ring. Use

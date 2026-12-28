@@ -80,11 +80,15 @@ export function beachSlope(r: Region, at: CellAt): void {
     const distance = Math.sqrt(d2);
     const ripple = .053*Math.sin(px*1.23+pz*.92) + .038*Math.cos(pz*2.76-px*2.13)
       + .026*Math.sin(px*5.62-pz*4.51);
-    const reach = Math.max(.59,Math.min(.734,.561 + ripple + .097*Math.min(1.65,support)));
-    const q = Math.min(1,distance/reach);
-    // Hermite shoulders meet the flat sand and the buried end tangentially.
-    // At .5 cells even the widest shoulder is below the waterline.
-    const h = GROUND_SLAB_Y + (bed-GROUND_SLAB_Y)*q*q*(3-2*q);
+    // A steep Hermite midpoint hides the sea-plane crossing from an
+    // inland orbit. Limit the grade on the visible half and let the
+    // buried half taper away. Diagonal corners use the same distance.
+    const toe = SEA_Y - Math.max(.009,Math.min(.031,.027-.08*ripple-.009*support));
+    const above = Math.min(1,2*distance);
+    const below = Math.max(0,2*distance-1);
+    const shelf = above*(.84+.16*above);
+    const h = distance <= .5 ? GROUND_SLAB_Y + (toe-GROUND_SLAB_Y)*shelf
+      : toe + (bed-toe)*below*(2-below);
     mesh.positions.push(px,h,pz);
     mesh.colors.push(...color);
   }
