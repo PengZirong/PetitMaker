@@ -76,7 +76,7 @@ it('reads an embedded GLB triangle, retaining its UVs, normals and authored cont
 });
 
 it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes', async () => {
-  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp', 'decoration-green-street-patio-umbrella'];
+  const ids = ['building-myhouse', 'bridge-plank', 'decoration-laneway-streetlamp', 'decoration-green-street-patio-umbrella', 'furniture-sunflower-lounger'];
   await loadModels(ids);
   for (const id of ids) {
     const key = 'm:' + id;
@@ -145,4 +145,34 @@ it('routes canvas and hedge instances to distinct non-negative shader branches',
     mat.dispose();
   }
   atlas.dispose();
+});
+
+it('keeps the coastal station pick surface and calibration under the detailed deck and ramp', async () => {
+  const id = 'facility-station', key = 'm:' + id;
+  await loadModels([id]);
+  const geo = groupModelGeometry(key, 'full')!;
+  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const mesh = new THREE.InstancedMesh(geo, mat, 1);
+  mesh.name = key;
+  const group = { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false };
+  const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => {});
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 10, 9.65), new THREE.Vector3(0, -1, 0));
+  const original = ray.intersectObject(mesh)[0]!;
+  const picker = mesh.raycast;
+  layer.update(new Map([[key, group]]), 43);
+  const deck = mesh.geometry;
+  expect(deck).not.toBe(geo);
+  expect(deck.getAttribute('position').count / 3).toBeLessThan(7000);
+  deck.computeBoundingBox();
+  expect(geo.boundingBox!.clone().expandByScalar(.005).containsBox(deck.boundingBox!), JSON.stringify(deck.boundingBox)).toBe(true);
+  // The visible ramp descends while selection follows the original deck.
+  const ramp = new THREE.Mesh(deck, mat);
+  expect(ray.intersectObject(ramp)[0]!.distance).toBeGreaterThan(original.distance + .2);
+  expect(ray.intersectObject(mesh)[0]?.distance).toBe(original.distance);
+  expect(mesh.geometry).toBe(deck);
+  layer.dispose();
+  expect(mesh.geometry).toBe(geo);
+  expect(mesh.raycast).toBe(picker);
+  mesh.dispose();
+  mat.dispose();
 });

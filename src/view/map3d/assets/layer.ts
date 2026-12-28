@@ -21,6 +21,28 @@ export class AssetLayer {
   private replacements = new Map<string, Replacement | null>();
   private loader?: ReturnType<typeof createLoader>;
   private disposed = false;
+  private pickers = new Map<THREE.InstancedMesh, THREE.InstancedMesh['raycast']>();
+
+  // The open spaces between pilings and handrails are visual. Ray tests still
+  // use the original solid platform, including the flat top of the gangway.
+  private keepCatalogPick(group: InstanceGroup): void {
+    const mesh = group.mesh;
+    if (this.pickers.has(mesh)) return;
+    const pick = mesh.raycast;
+    this.pickers.set(mesh, pick);
+    mesh.raycast = (rc, hits) => {
+      const drawn = mesh.geometry;
+      const sphere = mesh.boundingSphere;
+      try {
+        mesh.geometry = group.geo;
+        mesh.boundingSphere = null;
+        pick.call(mesh, rc, hits);
+      } finally {
+        mesh.geometry = drawn;
+        mesh.boundingSphere = sphere;
+      }
+    };
+  }
 
   constructor(private renderer: THREE.WebGLRenderer, private fade: ProximityFade, private invalidate: () => void) {}
 
@@ -75,12 +97,17 @@ export class AssetLayer {
       const replacement = !flower && range < 40 ? this.replacement(key, group.geo) : null;
       let geometry = group.geo;
       if (replacement) geometry = replacement.geometry;
-      else if (range < 27) {
+      // A single coastal landmark spans 20 cells. Its railings still cover
+      // several pixels at the range where individual chairs disappear.
+      else if (range < (key === 'm:facility-station' ? 86 : 27)) {
         if (!this.detailed.has(key)) this.detailed.set(key, flower ? flowerGeometry(key) : detailedModel(key));
         geometry = this.detailed.get(key) ?? group.geo;
       } else if (range > 64 && key.startsWith('m:')) {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
+      }
+      if (geometry !== group.geo && (key === 'm:facility-station' || key === 'm:furniture-sunflower-lounger')) {
+        this.keepCatalogPick(group);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
@@ -92,6 +119,11 @@ export class AssetLayer {
         group.boundsStale = true;
       }
     }
+    for (const [mesh, pick] of this.pickers) {
+      if (groups.get(mesh.name)?.mesh === mesh) continue;
+      mesh.raycast = pick;
+      this.pickers.delete(mesh);
+    }
     for (const group of this.originals.keys()) {
       if (groups.get(group.mesh.name) !== group) this.originals.delete(group);
     }
@@ -99,6 +131,8 @@ export class AssetLayer {
 
   dispose(): void {
     this.disposed = true;
+    for (const [mesh, pick] of this.pickers) mesh.raycast = pick;
+    this.pickers.clear();
     for (const [group, mat] of this.originals) {
       this.flowerShadows.update(group.mesh,false);
       group.mesh.material = mat;

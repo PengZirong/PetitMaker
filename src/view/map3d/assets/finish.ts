@@ -39,10 +39,12 @@ export function finishOf(key: string): Finish {
 }
 
 // These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge'] as const;
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
+  if (key === 'm:facility-station') return 'pier';
+  if (key === 'm:furniture-sunflower-lounger') return 'lounger';
   if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
   if (key.split('|')[0] === 'm:decoration-hedge-fence') return 'hedge';
   if (key === 'm:bridge-plank') return 'logs';
@@ -116,6 +118,17 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         if (c.r > c.g) diffuseColor.rgb = vec3(.061,.132,.021);
         else diffuseColor.rgb *= mix(vec3(.82,.94,1.06),vec3(1.22,1.13,.85),vPatina);
         grain = detail.r * .033;
+      }
+      if (uFinish == 8. && vLocalPart.y > .49) {
+        // Keep the sunflower print, with a fine linen weave and slight
+        // differences in the bleaching of the upholstery between seats.
+        grain = detail.g * .092;
+        diffuseColor.rgb *= mix(vec3(.98,.9,.84),vec3(1.04,1.09,1.16),vPatina);
+      }
+      if (uFinish == 9.) {
+        grain = c.r > c.b ? detail.r * .26 : .0;
+        // Distant LOD retains the original smooth slab. Keep it wood coloured.
+        if (c.r > .75 && c.g > .51 && c.b < .025) diffuseColor.rgb = vec3(.51,.22,.12);
       }
       if (glassPane) {
         float glint = smoothstep(.90,.985,cos(8. * (craftUV.x + .54 * craftUV.y)));
