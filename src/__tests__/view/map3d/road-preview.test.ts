@@ -1,3 +1,9 @@
+import { makeState } from '../../_support/map-state';
+import { buildRoadTrimMeshes } from '../../../view/map3d/geometry/roads/road-mesh';
+import { roadMaterialSettled } from '../../../view/shared/road/material';
+import { trailOutline } from '../../../view/map3d/geometry/roads/trail';
+import { area2 } from '../../../view/map3d/geometry/mesh-emit';
+import type { Pt } from '../../../view/shared/terrain/quadrant-poly';
 import { world } from '../../spec/_world';
 import { RoadLandings } from '../../../view/map3d/geometry/roads/landings';
 import { ROAD_DECAL_LIFT, surfaceY } from '../../../view/map3d/geometry/coords';
@@ -79,4 +85,56 @@ it('seals both bridge ends and the rotated porch only at the walkable level', ()
   expect(landings.coverage([11, 1.5], porch)).toBe(0);
   const stops = landings.stops([6, 5], [6, -5], porch);
   expect(stops.map(t => Math.round(landings.coverage([6, 5 - 10 * t], porch)))).toEqual([0, 1, 1, 0]);
+});
+
+it('rounds both sides of a stepped dirt path without leaking beyond its grid or inverting its feather', () => {
+  const steps: Pt[] = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 1], [3, 1], [3, 2], [1, 2], [1, 1], [0, 1]];
+  const rounded = trailOutline(steps, () => false)!;
+  expect(rounded).toEqual(trailOutline(steps, () => false));
+  const { outer, core } = rounded;
+  expect(outer.length).toBe(core.length);
+  expect(Math.min(...outer.map(([x, z]) => x + z))).toBeGreaterThan(.24);
+  expect(core.some(([x, z]) => x < 1.36 && x > 1.12 && z < .89 && z > .64)).toBe(true);
+  for (let i = 0; i < outer.length; i++) {
+    const j = (i + 1) % outer.length;
+    expect(area2(outer[i]!, outer[j]!, core[j]!)).toBeGreaterThan(0);
+    expect(area2(outer[i]!, core[j]!, core[i]!)).toBeGreaterThan(0);
+    for (const [x, z] of [outer[i]!, core[i]!]) {
+      expect(x >= 0 && z >= 0 && x <= 3 && z <= 2).toBe(true);
+      expect(x < 1 && z > 1 || x > 2 && z < 1).toBe(false);
+    }
+  }
+});
+
+it('leaves a half-cell flush at landings, varies straight grass margins and preserves authored cuts', () => {
+  const strip: Pt[] = [[0, 0], [6, 0], [6, 1], [0, 1]];
+  const { outer, core } = trailOutline(strip, p => p[0] === 0)!;
+  const end = outer.filter(([x]) => x === 0).map(p => p[1]);
+  expect(Math.max(...end) - Math.min(...end)).toBeCloseTo(.5);
+  const margin = core.filter(([x, z]) => x > 1 && x < 5 && z < .5).map(p => p[1]);
+  expect(Math.max(...margin) - Math.min(...margin)).toBeGreaterThan(.06);
+  expect(trailOutline([[0, 0], [1, 0], [2, 1], [0, 1]], () => false)).toBeUndefined();
+});
+
+it('replaces the full square core only for HQ trail bends and keeps the stock tiling at the bridge', async () => {
+  await roadMaterialSettled();
+  const state = makeState();
+  const catalogId = 'path-rustic-dirt';
+  for (const [x, y] of [[5, 5], [6, 5], [6, 6], [7, 6]] as const) {
+    const id = String(state.objects.size);
+    state.objects.set(id, { id, catalogId, position: { x, y }, rotation: 0, elevation: 0 });
+  }
+  state.objects.set('bridge', { id: 'bridge', catalogId: 'bridge-plank', position: { x: 8, y: 6 }, spanLength: 4, rotation: 0, elevation: 0 });
+  const classic = () => buildRoadTrimMeshes(state)[0]!;
+  const original = classic();
+  const hq = buildRoadTrimMeshes(state, undefined, undefined, undefined, { surface: previewRoadSurface })[0]!;
+  expect(hq.pattern).toEqual(original.pattern);
+  expect(hq.pattern).toMatchObject({ image: catalogId, repeat: 2 });
+  expect(classic()).toEqual(original);
+  const { uv, alpha } = hq.mesh;
+  const edge = alpha!.map((a, i) => ({ a, x: uv![i * 2]!, y: uv![i * 2 + 1]! }));
+  expect(edge.some(p => p.a === 1 && p.x === 8 && p.y > 6 && p.y < 7)).toBe(true);
+  expect(edge.some(p => p.x > 7 && p.y < 6)).toBe(false);
+  expect(edge.some(p => p.x < 6 && p.y > 6)).toBe(false);
+  expect(Math.min(...edge.map(p => p.x + 1 - p.y))).toBeGreaterThan(.22);
 });

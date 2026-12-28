@@ -74,6 +74,9 @@ const earth = /* glsl */ `
   float aa = min(.16, max(.01,pixel*1.5));
   float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.54,.86,rng)*nearby;
   vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
+  // Let the original tile contribute its fine warm mottling without
+  // exposing its two regularly spaced chips as a repeated grid.
+  clay *= .963 + .104 * diffuseColor.g;
   clay *= 1. + .25*(grit-.5)*nearby;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.12,.075,.038)*smoothstep(.72,.96,grit)*nearby;

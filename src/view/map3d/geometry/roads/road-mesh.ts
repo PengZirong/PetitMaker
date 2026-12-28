@@ -2,6 +2,7 @@
  * Pure road surface mesher: every connected road region as flat feathered decals batched by
  * material and finish, plus the per-cell surface prints. No three.js; the scene wraps the arrays.
  */
+import { trailOutline } from './trail';
 import { RoadLandings } from './landings';
 import earcut from 'earcut';
 import type { GridState, PlacedObject } from '../../../../core/model/types';
@@ -242,17 +243,28 @@ export function buildRoadTrimMeshes(
     const dx = origin.x + frame.x + (off?.dx ?? 0), dz = origin.z + frame.y + (off?.dz ?? 0);
     const place = (pts: readonly (readonly [number, number])[]): Pt[] =>
       pts.map(([px, pz]) => [px + dx, pz + dz] as Pt);
+    const meet = spec !== original && !off && !read.frame;
+    if (meet) landings ??= new RoadLandings(state, origin);
+    // Only the HQ stock trail has a new contour. Its single unbanded finish
+    // needs the matching core, not the cached square band-window triangulation.
+    const trail = meet && region.material === 'path-rustic-dirt' && spec?.layers.length === 0;
     const cores: Pt[][] = [];
     for (const ring of region.rings) {
+      if (trail) {
+        const rounded = trailOutline(place(ring.points(0)), p => landings!.coverage(p, y) > 0);
+        if (rounded) {
+          pushFeatherRing(m, rounded.outer, rounded.core, y, col, landings);
+          cores.push(rounded.core);
+          continue;
+        }
+      }
       const outlineAt = roadFeatherOutline(ring.points);
       const outer = place(outlineAt(0));
       const core = place(outlineAt(spec?.feather ?? ROAD_FEATHER));
-      const meet = spec !== original && !off && !read.frame;
-      if (meet) landings ??= new RoadLandings(state, origin);
       pushFeatherRing(m, outer, core, y, col, meet ? landings : undefined);
       cores.push(core);
     }
-    if (!banded) { pushRegionCore(m, cores, y, col); return; }
+    if (!banded || trail) { pushRegionCore(m, cores, y, col); return; }
     for (const window of roadBandLayout(region, spec).windows) {
       for (const core of cache.cores.get(window.key, () => triangulateWindow(window.patches()))) {
         const target = partFor(region.material, core.pattern).mesh;
