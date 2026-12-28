@@ -16,6 +16,10 @@ export class Finish {
   configure(profile?: RenderProfile): void {
     const { target, copy } = this;
     const active = profile?.post && (profile.ao || profile.bloom || profile.contact || profile.exposure !== 1);
+    // r169 stores only the last compiled uniform dictionary on each material. A program
+    // cache hit after HQ → Classic → HQ would otherwise sample the wrong depth binding.
+    // Release just the program references on a variant change, never the source texture.
+    if (!!active !== !!this.buffer) copy.dispose();
     if (active && !this.buffer) {
       target.dispose();
       this.buffer = new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType);

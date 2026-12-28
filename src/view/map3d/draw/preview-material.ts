@@ -86,6 +86,9 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
   };
   mat.needsUpdate = true;
   return () => {
+    // Evict the HQ uniform table before switching back to the stock program. Textures
+    // and instance buffers belong to the scene and remain valid across material disposal.
+    mat.dispose();
     mat.onBeforeCompile = compile;
     mat.customProgramCacheKey = key;
     mat.needsUpdate = true;
