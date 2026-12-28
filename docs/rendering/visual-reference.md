@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## 玩家实拍补充
+
+公开宣传素材缺少足够清晰的日间桥面、河床和台地侧墙近景。后续使用六张公开问题附件逐项核对，见[来源、图像摘要和适用范围](review-rounds.md)。P1 的桥轴与岸线用于估计镜头，P2 用于判断表土与岩层，P3 用于观察水下明暗，P4 和 P5 用于比较海岸与折角，P6 用于查看花树。单张参考的曝光、设备、季节和压缩情况不统一，未直接将不同构图做像素相似度评分。链接仅供比对，未将参考像素写入模型、贴图或渲染输出。
+
 ## 证据范围
 
 [HoYoverse 国际官网](https://planet.hoyoverse.com/en-us/)的 [1.0 英文页面资源清单](https://fastcdn.hoyoverse.com/mi18n/hyg_global/m20261011hy1hq1ups0/m20261011hy1hq1ups0-en-us.json)中，`sqsh-img1` 至 `sqsh-img5` 对应下表的五张图。在 [Google Play](https://play.google.com/store/apps/details?id=com.HoYoverse.Planet&hl=en) 和 [Epic 商店](https://store.epicgames.com/en-US/p/petit-planet-5f821d)可交叉检查相同构图。相同素材在多个渠道发布只算一次证据。仅保留公开链接和测量结果，所有游戏画面归相应权利人所有。

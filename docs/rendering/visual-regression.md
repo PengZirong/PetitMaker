@@ -39,3 +39,30 @@ unset WIDTH HEIGHT TOUR VIDEO_SECONDS VIDEO_FPS SAMPLES
 ```
 
 用 FFmpeg concat 按相同编码参数无重编码串接。独立的视频证据另见 M2-motion、M3、M4。六组验收对照按各自 JSON 核对，不能把 F 全岛俯视和早期 F 中景当作同机位。原始存档以 scenes.mts 生成，存档中的对象计数含初始地标。
+
+## 固定场景复评
+
+开发服务器运行在本地 5173 端口时，可按下列方式在独立输出目录重拍。先生成标准存档。切换代码前等待两次拍摄退出，避免开发服务器热更新改变运行中的版本。未启用网格、层号和流向标记。中景为评分依据，河谷镜头用于检查遮挡与轮廓。
+
+```sh
+npm run render:scenes
+export EDITOR_URL=http://127.0.0.1:5173
+export MODES=hq SAMPLES=1
+dest=artifacts/visual-regression/repeat
+MOVIE=A-medium-hq VIDEO_SECONDS=6 VIDEO_FPS=5 SWEEP=17 npm run render:screenshots -- "$dest" A medium,river
+npm run render:screenshots -- "$dest" DBC medium
+node scripts/rendering/verify-rounds.mjs artifacts/visual-regression R13 repeat
+npm run render:compare -- "$dest/A.png" artifacts/visual-regression/R13/A-medium-hq.png "$dest/A-medium-hq.png"
+```
+
+需要保留对比的两轮原图、视频及同名 JSON。R9、R10 使用独立的 movie 子目录。从 R11 起在同一会话中采集 1920 × 1080 静帧与 768 × 432 录像。视频按确定时间步推进，编码速度与编辑器交互速度分开记录。复测脚本检查各轮内部提交、四景对象数、机位、投影、尺寸和冻结时间，并比较录像逐帧姿态。它不做视觉评分，也不验证存档内容完全相同，复现时应以同一套存档为准。
+
+R11 河谷附加镜头的方位是 37.5°，从 R12 开始采用 −37.5° 以匹配参考图桥轴。两组附加镜头不能作为同机位对照。各轮 medium 视角均未更改。
+
+## 交付包索引
+
+解压后用浏览器打开 rounds.html，左侧默认显示 M8 基线，右侧显示 R16。R9 到 R16 每轮均有 4 张原始 HQ 中景、同名 JSON 和相邻版本的横向拼接。R16 的 A-baseline.png 至 D-baseline.png 为起点与最终版本的直接对照。原始 JSON 的 sha 标识拍摄时的渲染提交，后续仅增加评审记录、测试与校验工具。
+
+- PetitMaker-iterations.mp4 为 48 秒的八轮河谷中景。每轮 6 秒，依次为 R9 至 R16，时间点为 0、6、12、18、24、30、36、42 秒。
+- hedge-detail.png 是同一位置的两版局部放大图。parasol-detail.png 是两版原比例裁切。两者仅供定位缺陷，不参与评分。
+- verified.txt 为逐轮校验输出。R15 是带已知错误的历史中间版本，D 场景误将木杆当成绿篱，R16 已修复。

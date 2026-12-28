@@ -8,7 +8,7 @@ import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { plankBridge } from '../../../view/map3d/assets/joinery';
 import { detailedModel } from '../../../view/map3d/assets/craft';
 import { fitReplacement } from '../../../view/map3d/assets/gltf';
-import { finishOf, surfaceOf } from '../../../view/map3d/assets/finish';
+import { finishMaterial, finishOf, surfaceOf } from '../../../view/map3d/assets/finish';
 
 it('keeps group transforms and original calibration through changes in distance and quality', async () => {
   const ids = ['building-myhouse', 'bridge-plank', 'furniture-park-bench', 'decoration-laneway-streetlamp'];
@@ -126,4 +126,23 @@ it('connects the sixteen deck logs to both landings without extending beyond the
       expect(p.pos[0] * sign - p.size[2] / 2).toBeLessThan(end);
     }
   }
+});
+
+it('routes canvas and hedge instances to distinct non-negative shader branches', () => {
+  const atlas = new THREE.Texture();
+  for (const [key, expected] of [
+    ['m:decoration-green-street-patio-umbrella', 6],
+    ['m:decoration-hedge-fence|N', 7],
+  ] as const) {
+    const mat = finishMaterial(createProximityFade(), atlas, surfaceOf(key));
+    const shader = {
+      uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader,
+      fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
+    } as Parameters<typeof mat.onBeforeCompile>[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    expect(shader.uniforms.uFinish!.value).toBe(expected);
+    expect(shader.fragmentShader).toContain('uFinish == ' + expected + '.');
+    mat.dispose();
+  }
+  atlas.dispose();
 });
