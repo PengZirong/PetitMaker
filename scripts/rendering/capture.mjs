@@ -67,7 +67,9 @@ for(const map of maps){
  })
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
- for(const view of views.split(',')){
+ const sequence=views.split(',')
+ if(process.env.COAST_DETAILS && map==='D')sequence.push('pier','surf')
+ for(const view of sequence){
  const detail=details[view]
  if(detail&&map!==detail.map)throw Error('Wrong map for '+view)
  const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][detail||['courtyard','river','player'].includes(view)?'medium':view]
@@ -141,7 +143,16 @@ for(const map of maps){
      setReducedMotion(false)
      s.presenter.resize(768,432,1)
    })
-   await video(page,base,angle,{sha,map,view,mode,width:768,height:432})
+   const track={sha,map,view,mode,width:768,height:432}
+   await video(page,base,angle,track)
+   if(process.env.FIXED?.includes(map)){
+     await page.evaluate(orbit=>{
+       const s=liveScene(), {camera,controls}=s.cam
+       camera.position.fromArray(orbit,12)
+       controls.update()
+     },metrics.matrix)
+     await video(page,base+'-wind',angle,track,true)
+   }
    await page.evaluate(async()=>{
      const s=liveScene()
      const {setReducedMotion}=await import('/src/platform/channels/motion-state.ts')

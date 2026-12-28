@@ -4,10 +4,10 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { writeFileSync } from 'node:fs'
 
-export async function video(page,base,angle,metadata){
+export async function video(page,base,angle,metadata,fixed=false){
  const fps=Number(process.env.VIDEO_FPS||12)
- const seconds=Number(process.env.VIDEO_SECONDS||10)
- const sweep=Number(process.env.SWEEP||0)
+ const seconds=fixed ? 2 : Number(process.env.VIDEO_SECONDS||10)
+ const sweep=fixed ? 0 : Number(process.env.SWEEP||0)
  const encoder=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-i','-','-an','-c:v','libx264','-threads','2','-preset','veryfast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',base+'.mp4'],{stdio:['pipe','ignore','inherit']})
  const closed=once(encoder,'close')
  const frames=[]
