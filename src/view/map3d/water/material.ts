@@ -254,7 +254,12 @@ if (uWaterFlags.x > .5) {
         + bubbleNet*.69*(1.-smoothstep(.36,.99,nearBeach));
       if (nearBeach < 1.18) {
         float rim = 1.-smoothstep(.46,1.18,nearBeach);
-        surf += rim*coastFroth(p,t,footprint)*(.46+.53*lace);
+        float recoil = coastFroth(p,t,footprint);
+        float collar = cobbleWash(p,t,footprint);
+        surf += rim*recoil*(.46+.53*lace);
+        surf = max(surf,collar*(.88+.27*lace));
+        // A low tongue of foam hugs the toe even between incoming waves.
+        surf += .31*lapping*(.37+.63*lace)*(1.-wash);
       }
       // A distinct offshore breaker, separated from the foam and the
       // refracted grid on the bottom by an unbroken strip of teal.

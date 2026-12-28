@@ -7,6 +7,21 @@ import { GROUND_SLAB_Y, SEA_Y, zoneSurface } from '../geometry/coords';
 const REACH = 12;
 const SEA = 0, SAND = 1, RIM = 2, GRASS = 3;
 
+// The eight highest non-white green values on the sea side still
+// saturate the sand apron (> .93 after remapping). Store the direction
+// of the cobbles emitted by beachSlope there, without a second texture.
+function cobbleDirection(land: Uint8Array, i: number, width: number): number {
+  const left = Number(land[i-1] === SAND), right = Number(land[i+1] === SAND);
+  const up = Number(land[i-width] === SAND), down = Number(land[i+width] === SAND);
+  const x = right-left, z = down-up;
+  if (!x || !z) {
+    if (left+right+up+down !== 1 || land[i-width-1] === SAND || land[i-width+1] === SAND ||
+        land[i+width-1] === SAND || land[i+width+1] === SAND) return 0;
+  }
+  const direction = 3*z + x;
+  return direction < 0 ? direction+9 : direction;
+}
+
 /** One signed cell-centred distance texture spans both the saved rectangle
  * and its four ocean strips. Red is positive offshore, negative inland.
  * Green is the grass/sand mix across the half-cell rim. Only zone
@@ -79,7 +94,16 @@ export class CoastField {
     const sand = (i: number) => land[i] === GRASS ? 0 : land[i] === RIM ? 1 : 2;
     for (let i = 0; i < land.length; i++) {
       bytes[2*i] = Math.round(127.5 * (1 + (land[i] ? -1 : 1) * d[i]! / REACH));
-      if (!land[i]) { bytes[2*i+1] = 255; continue; }
+      if (!land[i]) {
+        bytes[2*i+1] = 255;
+        if (d[i] === .5) {
+          const x = i % w, y = Math.floor(i / w);
+          if (x >= REACH && x < w-REACH && y >= REACH && y < h-REACH) {
+            bytes[2*i+1] = 255 - cobbleDirection(land,i,w);
+          }
+        }
+        continue;
+      }
       const sides = sand(i-1) + sand(i+1) + sand(i-w) + sand(i+w);
       const corners = sand(i-w-1) + sand(i-w+1) + sand(i+w-1) + sand(i+w+1);
       bytes[2*i+1] = Math.round(255 * (4*sand(i) + 2*sides + corners) / 32);
@@ -128,6 +152,42 @@ export class CoastField {
           return net*(1.-smoothstep(.046,.15,footprint));
         }
         uniform vec2 uCoastSize;
+        // Match beachSlope's hashInts01(x,y,19) on marked cells only.
+        uint cobbleStep(uint h, uint v) {
+          h = (h ^ v) * 0x01000193u;
+          return (h ^ (h >> 13u)) * 0x5bd1e995u;
+        }
+        float cobbleWash(vec2 p, float t, float pixel) {
+          if (pixel >= .12) return 0.;
+          vec2 cell = p + .5*uCoastSize;
+          vec2 mark = texelFetch(uCoast,ivec2(floor(cell)),0).rg;
+          if (mark.r < .5 || mark.g > .999) return 0.;
+          float dir = floor(255.*(1.-mark.g)+.5);
+          if (dir > 4.) dir -= 9.;
+          float z = floor((dir+1.)/3.);
+          vec2 side = vec2(dir-3.*z,z);
+          uvec2 id = uvec2(floor(cell)-${REACH.toFixed(1)});
+          uint h = cobbleStep(cobbleStep(cobbleStep(0x811c9dc5u,id.x),id.y),19u);
+          float seed = float(h ^ (h >> 15u)) / 4294967296.;
+          vec2 q = fract(cell)-.5;
+          bool tip = dot(side,side)<1.5;
+          vec2 lateral = vec2(-side.y,side.x);
+          vec2 a = side*vec2(.18,.19), b = side*vec2(.23,.01);
+          if (tip) {
+            float offset = .32*seed-.16;
+            a = side*.203 + lateral*offset;
+            b = side*.146 + lateral*(offset+(seed>.5 ? -.212 : .212));
+          }
+          float d = length((q-a)*vec2(1.,1.16)) - (tip ? .145+.015*seed : .124+.051*seed);
+          if (tip || seed>.35) d = min(d,length((q-b)*vec2(1.,1.16)) - (tip ? .103 : .091));
+          // Split over the two shoulders, then reunite in a thinner curl.
+          float phase = dot(q,lateral)*14. + t*2.7 + 7.*seed;
+          d += .024*sin(phase);
+          float head = 1.-smoothstep(.008,.061+pixel,abs(d-.014));
+          float tail = 1.-smoothstep(.003,.035+pixel,abs(d-.106-.023*sin(phase*.63)));
+          float fade = 1.-smoothstep(.414,.50,max(abs(q.x),abs(q.y)));
+          return fade*(1.-smoothstep(.043,.12,pixel))*max(head,tail*(.48+.41*cos(phase)));
+        }
         float coastDistance(vec2 p) {
           // This single-level field also runs behind per-fragment
           // river / sea branches. Do not infer derivatives there.
@@ -148,7 +208,7 @@ float coastPixel = length(fwidth(vGridW.xz));
 if (vGridW.y < .09 && uLand.y > 0.) {
   vec2 edge = textureLod(uCoast, vGridW.xz / uCoastSize + .5, 0.).rg * 2. - 1.;
   float beach = edge.r * ${REACH.toFixed(1)};
-  float overlap = 1. - smoothstep(.42, .95, abs(edge.g));
+  float overlap = 1. - smoothstep(.42, .93, abs(edge.g));
   float sandShare = float(diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b);
   if (overlap > 0. && abs(vGridW.y - ${GROUND_SLAB_Y.toFixed(4)}) < .0005) {
     vec2 shore = mat2(.819,.574,-.574,.819) * vGridW.xz;
@@ -169,6 +229,15 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
     sandShare = mix(sandShare,sand,overlap);
   }
+  // Foamy collars climb the wet flank but leave the dry rock caps visible.
+  if (beach > -.1 && beach < 1.18 && sandShare == 0. && diffuseColor.b > diffuseColor.r &&
+      vGridW.y > ${SEA_Y.toFixed(3)} && uTideFlags.x > 0.) {
+    float waveTime = uStreamTime*uTideFlags.y;
+    float collar = cobbleWash(vGridW.xz,waveTime,coastPixel);
+    float rise = .131+.031*sin(dot(vGridW.xz,vec2(9.,-7.))+waveTime*2.);
+    float flank = 1.-smoothstep(rise-.044,rise+.039,vGridW.y - ${SEA_Y.toFixed(3)});
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.93,1.,.96),.89*flank*collar);
+  }
   if (sandShare > 0. && beach > -4.6 && vGridW.y > ${(SEA_Y-.108).toFixed(3)}) {
     // A broader footprint for the last high-water mark softens single-cell
     // stair steps. Keep the original signed sample for the submerged edge.
@@ -181,7 +250,7 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float drift = tide + 1.16*eddy + .46*sin(dot(s,vec2(.454,-.372))+eddy) + .14*sandGrain;
     float wash = smoothstep(-3.57,-.42,drift) * sandShare;
     float lip = 1.-smoothstep(.038,.185+coastPixel,abs(drift+2.24));
-    float apron = smoothstep(.45,.94,edge.g);
+    float apron = smoothstep(.45,.93,edge.g);
     float slope = 1. - smoothstep(${SEA_Y.toFixed(3)}, ${GROUND_SLAB_Y.toFixed(3)},vGridW.y);
     vec3 dampSand = vec3(.417,.164,.074)*(1.+.36*eddy+.158*sandGrain);
     vec3 wading = vec3(.279,.362,.184)*(1.+.21*eddy);
@@ -226,6 +295,14 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       float lipFoam = smoothstep(.17,.82,slope+.28*sandGrain)*(.26+.43*spume);
       foamEdge = max(foamEdge,max(cells,lipFoam));
       foamEdge = max(foamEdge,curl*(.44+.56*spume));
+      // Spread the returning tongue across the convex shoulder, where
+      // the filtered shelf and the raw waterline diverge most.
+      float shoulder = 1.-smoothstep(.025,.16+coastPixel,abs(slope-.19-.24*sandGrain));
+      foamEdge = max(foamEdge,shoal*shoulder*(.56+.42*spume));
+      if (beach > -.1 && beach < 1.18) {
+        float collar = cobbleWash(s,washTime,coastPixel);
+        foamEdge = max(foamEdge,collar*(.91+.24*spume));
+      }
     }
     // Keep a warm patch on the dry crest, even in profile.
     vec3 swashTint = mix(vec3(.164,.384,.252),vec3(.096,.491,.379),slope);
@@ -233,9 +310,11 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     diffuseColor.rgb = mix(diffuseColor.rgb,swashTint,film*(.87-.11*turn));
     diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.89,.982,.922),
       foamEdge*apron*sandShare*uTideFlags.x*(.79+.21*sandGrain+.14*eddy));
-    // Light reflected off the breaking wave reaches the steep inside
-    // face as well. Remain in albedo space so night lighting still applies.
-    diffuseColor.rgb *= 1.+vec3(.16,.36,.42)*film*edgeWrap;
+    // Reflect skylight up the steep, shaded face in albedo space so
+    // the last white ripples reach the toe under varying illumination.
+    float toe = smoothstep(.67,.98,slope)*film;
+    diffuseColor.rgb *= 1.+vec3(.34,.51,.55)*film*edgeWrap;
+    diffuseColor.rgb += vec3(.33,.47,.43)*toe*(.58+.42*spume);
 
     // Jittered pairs of shell chips cast a tiny warm shadow in the drift
     // line. Fade the print before its narrow axis falls below a pixel.

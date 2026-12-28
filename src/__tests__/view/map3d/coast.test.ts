@@ -138,3 +138,29 @@ it('blends grass quarters into sand across bucket seams without changing the wat
   expect(field.texture.version).toBe(version + 1);
   field.dispose();
 });
+
+it('marks only sea cells with cobbles and clears stale tips across a bucket seam', () => {
+  const state = makeState(32,16);
+  for (let y=0;y<16;y++) for (let x=0;x<32;x++) setZone(state,x,y,OFF_MAP_ZONE);
+  setZone(state,16,8,SAND_ZONE);
+  const field = new CoastField(state);
+  const {width,height,data} = field.texture.image;
+  const mark = (x: number,y: number) => 255-data[2*((y+(height-16)/2)*width+x+(width-32)/2)+1]!;
+  // Four axial tips, no pebble on the diagonals or on the sand itself.
+  expect([mark(15,8),mark(17,8),mark(16,7),mark(16,9)]).toEqual([1,8,3,6]);
+  expect([mark(15,7),mark(17,9),mark(16,8)]).toEqual([0,0,0]);
+  setZone(state,16,9,SAND_ZONE);
+  field.updateBucket(state,1,0);
+  field.flush();
+  expect(mark(15,8)).toBe(0);
+  setZone(state,15,7,SAND_ZONE);
+  field.updateBucket(state,0,0);
+  field.flush();
+  // The same sea cell now has a cove opening towards the lower left.
+  expect(mark(15,8)).toBe(7);
+  setZone(state,14,8,SAND_ZONE);
+  field.updateBucket(state,0,0);
+  field.flush();
+  expect(mark(15,8)).toBe(0);
+  field.dispose();
+});
