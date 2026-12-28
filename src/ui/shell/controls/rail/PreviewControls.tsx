@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
-import { fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
+import { courtyardLens, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
 import { calibrate3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
@@ -71,6 +71,7 @@ export function PreviewControls({ free }: { free: boolean }) {
             style={{ width: 68, font: 'inherit', color: INK, background: '#fff', border: '1px solid #e2d6b7', borderRadius: 8, padding: 5 }} />
         </label>)}
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 9 }}>
+          <button type="button" style={button} onClick={() => apply(courtyardLens)}>{zh ? '庭院参考' : 'Courtyard'}</button>
           <button type="submit" style={selected}>{zh ? '应用标定' : 'Apply'}</button>
           <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
         </div>

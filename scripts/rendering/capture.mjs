@@ -20,7 +20,8 @@ await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
 page.setDefaultTimeout(150000)
 await page.goto(process.env.EDITOR_URL || 'http://localhost:5173',{waitUntil:'domcontentloaded'})
 console.log('navigated')
-await page.getByRole('button',{name:'Skip',exact:true}).click({timeout:120000})
+await page.getByRole('button',{name:'Skip',exact:true}).dispatchEvent('click',{}, {timeout:120000})
+await page.getByRole('button',{name:'Start building',exact:true}).dispatchEvent('click',{}, {timeout:120000})
 console.log('booted')
 await page.evaluate(async()=>{
  window.store=(await import('/src/state/store.ts')).useEditorStore
@@ -46,14 +47,25 @@ for(const map of maps){
  await page.waitForTimeout(1500)
  const loadMs=Date.now()-start
  for(const view of views.split(',')){
- const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view]
+ const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view==='courtyard'?'medium':view]
  if(!angle) throw Error('Missing camera '+view)
  await page.evaluate(angle=>{const s=liveScene();s.skipIntroAndRender();s.applyCameraAngle(angle)},angle)
+ if(view==='courtyard')await page.evaluate(async()=>{
+   const {courtyardLens}=await import('/src/state/display/preview-camera.ts')
+   if(!liveScene().calibrate(courtyardLens))throw Error('Calibration rejected')
+ })
  let matrix
  for(const mode of (process.env.MODES||'classic,hq').split(',')){
  const before=Date.now()
  await page.evaluate(mode=>store.getState().setHighQualityPreview(mode!=='classic'),mode)
  await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic'),mode)
+ if(mode==='unlit')await page.evaluate(()=>{
+   // Last mode only. Restore just the stock directional, hemisphere and atmosphere.
+   const s=liveScene()
+   s.original[0]()
+   s.original[0]=()=>{}
+   s.recastShadows()
+ })
  const switchMs=Date.now()-before
  const data=await page.evaluate(async samples=>{
  const s=liveScene(),r=s.renderer,g=r.getContext(),ext=g.getExtension('WEBGL_debug_renderer_info')
@@ -83,6 +95,7 @@ for(const map of maps){
  if(process.env.UI)await page.screenshot({path:base+'-editor.png'})
  if(errors.length)throw Error(errors.join('\n'))
  }
+ if(view==='courtyard')await page.evaluate(()=>liveScene().calibrate(null))
  }
 }
 }finally{await browser.close()}

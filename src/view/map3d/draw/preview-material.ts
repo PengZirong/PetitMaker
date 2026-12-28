@@ -66,9 +66,18 @@ diffuseColor.a = max(diffuseColor.a, .77 + .18 * white);
 // Apply before tone mapping, fog and editor overlays. The global Lambert chunks stay untouched.
 const wrap = /* glsl */ `
 float edgeLight = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-float shaded = 1.0 - smoothstep(.06,.26,dot(reflectedLight.directDiffuse,vec3(.30,.59,.11)));
-outgoingLight *= mix(vec3(1.04,1.01,.98), vec3(.88,.95,1.09), shaded);
-outgoingLight += edgeLight * vec3(.078,.063,.032);
+// Estimate illumination independently of pigment. Dark wood in sun should stay warm.
+float sunShare = dot(reflectedLight.directDiffuse, vec3(.30,.59,.11)) /
+                 max(.012, dot(diffuseColor.rgb, vec3(.30,.59,.11)));
+float shaded = 1.0 - smoothstep(.42,.76,sunShare);
+outgoingLight *= mix(vec3(1.02,1.,.97), vec3(.75,.84,1.01), shaded);
+outgoingLight += edgeLight * vec3(.044,.038,.020) * (1.0 - .72 * shaded);
+float luma = dot(outgoingLight, vec3(.2126,.7152,.0722));
+outgoingLight = mix(vec3(luma), outgoingLight, .88);
+outgoingLight += vec3(.012,.018,.023) * (1.0 - smoothstep(.04,.48,luma));
+// Soft shoulder in linear light preserves white roof and wall detail.
+vec3 hot = max(outgoingLight - .76, vec3(0.0));
+outgoingLight = min(outgoingLight, vec3(.76)) + hot / (1.0 + hot * 4.0);
 `;
 
 /** Chain the original grid / depth / proximity hooks. Switching back restores both callbacks,
@@ -76,7 +85,7 @@ outgoingLight += edgeLight * vec3(.078,.063,.032);
 export function previewMaterial(mat: THREE.Material, surface: Surface, time: THREE.IUniform<number>): () => void {
   const compile = mat.onBeforeCompile, key = mat.customProgramCacheKey;
   const originalKey = mat.customProgramCacheKey();
-  mat.customProgramCacheKey = () => originalKey + '|meadow-v1-' + surface;
+  mat.customProgramCacheKey = () => originalKey + '|meadow-v2-' + surface;
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat, shader, renderer);
     if (surface !== 'object') {

@@ -1,4 +1,5 @@
 /** The 3D view's sky, fog colour, lights and shadow frustum. */
+import { daylight } from '../render-profiles/daylight';
 import * as THREE from 'three';
 import { USES_LIGHT_PICTURE } from '../../../platform/build/edition';
 import { maxRenderScale } from '../../../platform/device/device-quality';
@@ -106,17 +107,22 @@ export function setupShadows(scene: THREE.Scene, sun: THREE.DirectionalLight, b:
 export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight): () => void {
   const background = scene.background, fog = scene.fog;
   const tint = sun.color.clone(), intensity = sun.intensity;
-  const sky = gradientTexture('#73c5ef', '#fff1cc');
-  const bounce = new THREE.HemisphereLight(0xc4e5ff, 0xffc783, .36);
+  const sky = gradientTexture(daylight.sky, daylight.horizon);
+  const { bias, normalBias } = sun.shadow;
+  sun.shadow.bias = daylight.shadowBias;
+  sun.shadow.normalBias = daylight.normalBias;
+  const bounce = new THREE.HemisphereLight(daylight.skyFill, daylight.bounce, daylight.fill);
   scene.background = sky;
-  if (fog instanceof THREE.Fog) scene.fog = new THREE.Fog(0xcce6e3, fog.near * .72, fog.far * .9);
+  if (fog instanceof THREE.Fog) scene.fog = new THREE.Fog(daylight.haze, fog.near, fog.far);
   scene.add(bounce);
-  sun.color.setHex(0xffebc5);
-  sun.intensity = 2.54;
+  sun.color.setHex(daylight.sun);
+  sun.intensity = daylight.energy;
   return () => {
     scene.remove(bounce);
     scene.background = background;
     scene.fog = fog;
+    sun.shadow.bias = bias;
+    sun.shadow.normalBias = normalBias;
     sun.color.copy(tint);
     sun.intensity = intensity;
     sky.dispose();

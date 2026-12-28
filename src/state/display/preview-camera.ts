@@ -15,3 +15,7 @@ export function fitSquare(side: number, near: number, far: number, rise: number,
   if (!Number.isFinite(distance) || fov < 16 || fov > 80 || degrees < 4 || degrees > 64) return null;
   return { fov, pitch: degrees, distance };
 }
+
+// Fitted from the public courtyard composition (docs/rendering/visual-reference.md).
+// Absolute scale is unconstrained. Keep the user's heading and frame a local garden.
+export const courtyardLens: PreviewCamera = { fov: 40.34, pitch: 27.31, distance: 21 };

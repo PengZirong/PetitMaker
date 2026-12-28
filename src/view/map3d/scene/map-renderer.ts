@@ -56,6 +56,7 @@ import { RoadSurfaces3D } from '../layers/road-surfaces';
 import { TerrainLayer3D } from '../layers/terrain-layer';
 import { WaterfallArrows } from '../layers/waterfall-arrows';
 import { previewMaterial } from '../draw/preview-material';
+import { hazeRange } from '../render-profiles/daylight';
 import { HORIZON, previewDaylight, addLights, setupShadows, skyBackground } from './environment';
 import { Presenter } from './presenter';
 import { DirtyFlags, FrameLoop, MOVE_WINDOW_FRAMES, listenAll } from '../../shared/viewport/frame-loop';
@@ -168,6 +169,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private disposed = false;
   onPerformanceLimit: (() => void) | null = null;
   private readonly streamTime = { value: 0 };
+  private daylightActive = false;
   private readonly original: (() => void)[] = [];
   private waterTimer: number | undefined;
   private stopMotionWatch: () => void = () => {};
@@ -191,7 +193,9 @@ export class MapRenderer3D implements ViewSettingsTarget {
     if (enabled === !!this.original.length) return;
     this.stopWater();
     if (enabled) {
-      this.original.push(previewDaylight(this.scene, this.sun),
+      const restoreDaylight = previewDaylight(this.scene, this.sun);
+      this.daylightActive = true;
+      this.original.push(() => { this.daylightActive = false; restoreDaylight(); },
         previewMaterial(this.sharedMat, 'object', this.streamTime),
         previewMaterial(this.modelMat, 'object', this.streamTime));
       this.stopMotionWatch = onReducedMotionChange(this.requestRender);
@@ -200,6 +204,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       for (const restore of this.original.splice(0)) restore();
     }
     this.terrain.setPreview(enabled, this.streamTime);
+    this.recastShadows();
     this.requestRender();
   }
 
@@ -426,6 +431,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.cam.fitNear(this.ceiling());
     this.notes.fitLabels(this.camera, this.container.clientHeight);
     this.overlayLayer?.renderPasses(this.renderer, this.presenter.frameSize());
+    if (this.daylightActive && this.scene.fog instanceof THREE.Fog) {
+      const fog = this.scene.fog;
+      [fog.near, fog.far] = hazeRange(this.camera.position.distanceTo(this.controls.target));
+    }
     this.presenter.present(this.scene, this.camera);
     loupeFramePainted(this.loupeSource);
     this.frames.painted();
