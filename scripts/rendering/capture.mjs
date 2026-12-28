@@ -1,4 +1,5 @@
 // Run against the Vite editor. Expose the matching live instance only inside this isolated browser.
+import { regression } from './regression.mjs'
 import { video } from './video.mjs'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -30,15 +31,15 @@ console.log('navigated')
 await page.locator('#root canvas').first().waitFor({state:'attached'})
 await page.waitForTimeout(900)
 console.log('booted')
-await page.evaluate(async()=>{
+await page.evaluate(async quality=>{
  window.store=(await import('/src/state/store.ts')).useEditorStore
  const s=store.getState()
  s.setGridMode('off')
  s.setShowChunkBounds(false)
  s.setShowLayerNumbers(false)
- s.setQuality3d('full')
+ s.setQuality3d(quality)
 
-})
+},process.env.QUALITY||'full')
 for(const map of maps){
  const start=Date.now()
  if(map!=='0')await page.evaluate(async raw=>{
@@ -55,7 +56,7 @@ for(const map of maps){
  await page.waitForFunction(()=>window.liveScene?.()?.running)
  console.log('scene ready',map)
  await page.waitForTimeout(1500)
- if(!process.env.LIVE)await page.evaluate(()=>{
+ if(!process.env.LIVE && !process.env.REGRESSION)await page.evaluate(()=>{
    const s=liveScene()
    cancelAnimationFrame(s.raf)
    s.raf=0
@@ -129,6 +130,10 @@ for(const map of maps){
    })
  }
  if(process.env.UI)await page.screenshot({path:base+'-editor.png'})
+ if(process.env.REGRESSION)await regression(page,(name,value)=>{
+   writeFileSync(base+'-'+name+'.json',JSON.stringify(value,null,2))
+   console.log(name,'passed')
+ })
  if(errors.length)throw Error(errors.join('\n'))
  }
  if(view==='courtyard')await page.evaluate(()=>liveScene().calibrate(null))
