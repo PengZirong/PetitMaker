@@ -5,6 +5,7 @@
  * the controls settle), and disposes everything on teardown.
  */
 import { addProximityFade, createProximityFade } from '../draw/proximity-fade';
+import { VegetationLayer, type VegetationOptions } from '../vegetation/layer';
 import { LiteFrameBudget } from './lite-frame-budget';
 import { viewportRect } from '../../../platform/device/viewport/viewport-space';
 import { IS_LITE } from '../../../platform/build/edition';
@@ -168,6 +169,15 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private boxWatch: ResizeObserver | null = null;
   private disposed = false;
   onPerformanceLimit: (() => void) | null = null;
+  private vegetation?: VegetationLayer;
+  private vegetationOptions: VegetationOptions = { trees: true, grass: true, wind: true };
+
+  setVegetation(options: VegetationOptions): void {
+    this.vegetationOptions = { ...options };
+    this.recastShadows();
+    this.requestRender();
+  }
+
   private readonly streamTime = { value: 0 };
   private daylightActive = false;
   private readonly original: (() => void)[] = [];
@@ -181,7 +191,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** One idle frame at a time. Pointer motion continues at the normal display cadence. */
   private animateWater(): void {
     this.stopWater();
-    if (!this.original.length || !this.terrain.hasWater || document.hidden || isMotionReduced()) return;
+    if (!this.original.length || (!this.terrain.hasWater && !this.vegetation?.animated) || document.hidden || isMotionReduced()) return;
     this.waterTimer = window.setTimeout(() => {
       this.waterTimer = undefined;
       this.frames.keepOpen(1);
@@ -193,6 +203,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     if (enabled === !!this.original.length) return;
     this.stopWater();
     if (enabled) {
+      this.vegetation = new VegetationLayer(this.scene, this.fade, this.streamTime);
       const restoreDaylight = previewDaylight(this.scene, this.sun);
       this.daylightActive = true;
       this.original.push(() => { this.daylightActive = false; restoreDaylight(); },
@@ -200,6 +211,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
         previewMaterial(this.modelMat, 'object', this.streamTime));
       this.stopMotionWatch = onReducedMotionChange(this.requestRender);
     } else {
+      this.vegetation?.dispose();
+      this.vegetation = undefined;
       this.stopMotionWatch();
       for (const restore of this.original.splice(0)) restore();
     }
@@ -427,6 +440,16 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
+    if (this.vegetation) {
+      const options = this.vegetationOptions;
+      const distance = this.controls.getDistance();
+      this.vegetation.update(this.meshState(), this.instances.groups, this.controls.target,
+        this.lite ? Math.max(35, distance) : distance, {
+          trees: options.trees,
+          grass: options.grass && !this.hiddenLayers.size,
+          wind: options.wind && !this.lite && !isMotionReduced(),
+        });
+    }
     this.notes.flush();
     this.overlayLayer?.flush();
     this.cam.fitNear(this.ceiling());
@@ -938,6 +961,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.unwatchContext();
     this.sceneViews?.dispose();
     this.cam.dispose();
+    this.vegetation?.dispose();
     this.instances.dispose();
     this.legend.dispose();
     this.arrows.dispose();
