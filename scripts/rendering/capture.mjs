@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const details={
+  house:{map:'B',tx:-28,tz:-27.5,azimuth:42.25,pitch:27.31,fov:40.34,distance:13},
+  shore:{map:'D',tx:-19,tz:64,azimuth:138,pitch:24,fov:32,distance:10},
   pier:{map:'D',tx:-51,tz:69,azimuth:155,pitch:25,fov:32,distance:17},
   surf:{map:'D',tx:-19,tz:68,azimuth:135,pitch:42,fov:32,distance:16},
 }
@@ -69,6 +71,8 @@ for(const map of maps){
  await page.waitForTimeout(1500)
  const sequence=views.split(',')
  if(process.env.COAST_DETAILS && map==='D')sequence.push('pier','surf')
+ if(process.env.DETAILS && map==='B')sequence.push('house')
+ if(process.env.DETAILS && map==='D')sequence.push('shore')
  for(const view of sequence){
  const detail=details[view]
  if(detail&&map!==detail.map)throw Error('Wrong map for '+view)
@@ -110,6 +114,12 @@ for(const map of maps){
    s.recastShadows()
  })
  const switchMs=Date.now()-before
+ if(mode!=='classic')await page.evaluate(async()=>{
+   const s=liveScene()
+   if (!s.assets?.settle) return
+   s.assets.update(s.instances.groups,s.lite?100:s.controls.getDistance(),s.camera.position,s.camera.fov)
+   await s.assets.settle()
+ })
  const data=await page.evaluate(async samples=>{
  const s=liveScene(),r=s.renderer,g=r.getContext(),ext=g.getExtension('WEBGL_debug_renderer_info')
  const draw=()=>{s.renderFrame();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))}
@@ -122,7 +132,8 @@ for(const map of maps){
  for(let i=0;i<samples;i++){const t=performance.now();draw();times.push(performance.now()-t)}
  const png=r.domElement.toDataURL()
  const sorted=[...times].sort((a,b)=>a-b)
- return {png,times,profile:s.profile,firstDrawMs:samples>1?firstDrawMs:null,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
+ const replacements=[...(s.assets?.replacements??[])].filter(([key,asset])=>asset && s.instances.groups.get(key)?.mesh.geometry===asset.geometry).map(([key])=>key)
+ return {png,times,replacements,profile:s.profile,firstDrawMs:samples>1?firstDrawMs:null,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
  calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles,memory:r.info.memory,
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}

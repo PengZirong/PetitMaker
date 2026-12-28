@@ -1,3 +1,5 @@
+import { InstanceRevision } from '../layers/instance-revision';
+import type { InstanceGroup } from '../layers/object-layer';
 import * as THREE from 'three';
 import type { RenderProfile } from '../../../state/display/render-profile';
 import { daylight } from '../render-profiles/daylight';
@@ -93,18 +95,24 @@ export function aimSky(sky: THREE.Texture, camera: THREE.PerspectiveCamera, time
 
 /** Small, deterministic field near the focus. No raycast targets or per-frame buffer uploads. */
 export function particles(scene: THREE.Scene, time: THREE.IUniform<number>, profile: RenderProfile,
-  target: THREE.Vector3): () => void {
+  target: THREE.Vector3) {
   const snow = profile.environment === 'snow';
   const night = profile.environment === 'night';
   const count = (snow ? 1250 : 115) * (profile.ultra ? 2 : 1);
-  const data = Float32Array.from({length: count * 3}, (_, i) => random(i));
+  const capacity = count + (snow || night ? 0 : 128);
+  const source = new THREE.BufferAttribute(new Float32Array(capacity*4),4).setUsage(THREE.DynamicDrawUsage);
+  const data = Float32Array.from({length: capacity * 3}, (_, i) => random(i));
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(data, 3));
+  geo.setAttribute('origin',source);
+  geo.setDrawRange(0,count);
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { uTime: time, uFocus: {value: target}, uSnow: { value: snow ? 1 : 0 },
       uTint: {value: new THREE.Color(night ? 0xffea82 : 0xfffdef)} },
     vertexShader: `
+      attribute vec4 origin;
+      varying vec2 turning;
       uniform float uTime, uSnow;
       uniform vec3 uFocus;
       varying float strength;
@@ -118,13 +126,38 @@ export function particles(scene: THREE.Scene, time: THREE.IUniform<number>, prof
         strength = smoothstep(.0,.13,p.y)*(1.-smoothstep(.75,1.,p.y)) *
           (1.-smoothstep(12.,17.,length(world.xz-uFocus.xz))) * (1.-smoothstep(28.,52.,-v.z));
         gl_PointSize = clamp(52. / max(1.,-v.z), 1., 6.);
+        turning = vec2(0.);
+        if (origin.w > 0.) {
+          // Wind carries each falling petal out of the branch, with a
+          // shallow corkscrew motion and a different release phase.
+          float life = fract(position.y+uTime*(.187+.085*position.z));
+          float phase = position.x*6.28318 + 5.4*life;
+          vec3 drift = vec3(cos(phase),0.,sin(phase))*(.7+.28*position.z)
+            + vec3(1.32,.0,.51)*life;
+          drift.y = origin.w*(.82-.815*life)+.084*sin(phase*3.);
+          v = viewMatrix * vec4(origin.xyz+drift,1.);
+          turning = vec2(phase*2.4,position.z);
+          strength = smoothstep(.03,.22,life)*(1.-smoothstep(.78,1.,life))
+            * (1.-smoothstep(9.,16.,distance(origin.xz,uFocus.xz)));
+          gl_PointSize = clamp((42.+47.*position.x)*projectionMatrix[1][1] / max(1.,-v.z),1.,18.);
+        }
         gl_Position = projectionMatrix * v;
       }`,
     fragmentShader: `
       uniform vec3 uTint;
+      varying vec2 turning;
       varying float strength;
       void main(){
         gl_FragColor = vec4(uTint, .8 * strength * (1. - smoothstep(.1,.5,length(gl_PointCoord-.5))));
+        if (turning.x > 0.) {
+          vec2 q = gl_PointCoord-.5;
+          float a = cos(turning.x), b = sin(turning.x);
+          q = mat2(a,b,-b,a)*q;
+          q.y *= 1.22+.97*abs(a);
+          float edge = length(q)+.27*q.x*q.y;
+          vec3 petal = mix(vec3(.92,.24,.19),vec3(1.,.812,.698),turning.y*.7+q.x+.15);
+          gl_FragColor = vec4(petal,strength*(1.-smoothstep(.29,.45,edge)));
+        }
         #include <colorspace_fragment>
       }`,
   });
@@ -132,5 +165,25 @@ export function particles(scene: THREE.Scene, time: THREE.IUniform<number>, prof
   points.frustumCulled = false;
   points.raycast = () => {};
   scene.add(points);
-  return () => { scene.remove(points); geo.dispose(); mat.dispose(); };
+  const revision = new InstanceRevision(), center = new THREE.Vector3();
+  const update = (groups: ReadonlyMap<string,InstanceGroup>, active: boolean) => {
+    if (capacity === count) return;
+    center.copy(target).multiplyScalar(.25).floor().multiplyScalar(4);
+    if (!revision.changed(groups,center,Number(active))) return;
+    let n = count;
+    const tree = groups.get('m:tree-peach');
+    if (active && tree?.mesh.visible) {
+      if (!tree.geo.boundingBox) tree.geo.computeBoundingBox();
+      const h = tree.geo.boundingBox!.max.y, slots = tree.mesh.instanceMatrix.array;
+      for (let i=0; i<tree.mesh.count && n<capacity; i++) {
+        const x = slots[16*i+12]!, y = slots[16*i+13]!, z = slots[16*i+14]!;
+        const height = h * slots[16*i+5]!;
+        if (height <= 0 || (x-center.x)**2 + (z-center.z)**2 > 22**2) continue;
+        for (let j=0; j<5 && n<capacity; j++) source.setXYZW(n++,x,y,z,height);
+      }
+    }
+    geo.setDrawRange(0,n);
+    if (n>count) source.needsUpdate = true;
+  };
+  return { update, dispose() { scene.remove(points); geo.dispose(); mat.dispose(); } };
 }

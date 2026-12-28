@@ -22,7 +22,7 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
   const g = new PlantShape();
   const deep = new THREE.Color('#4e9638'), light = new THREE.Color('#d5e876');
   if (kind === 'sedge') {
-    // A folded spray of long blades and two seed stalks, rooted in one
+    // A folded spray of long blades and an arched seed stalk, rooted in one
     // buildable grass tile. Kept low enough to see the ground underneath.
     const olive = new THREE.Color('#487a33'), straw = new THREE.Color('#f1d875');
     for (let i = 0; i < 9; i++) {
@@ -30,11 +30,9 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
       g.leaf(radial(angle,.037,0), radial(angle,reach,.31 + .129*Math.sin(i*2)),
         .071, [olive, i%3 ? light : new THREE.Color('#85bd4a')], [.068]);
     }
-    for (const sign of [-1,1]) {
-      const tip = new THREE.Vector3(sign*.121,.413+.059*sign,sign*.07);
-      g.leaf(new THREE.Vector3(), tip, .022, [olive, light], [.065]);
-      g.leaf(tip, new THREE.Vector3(sign*.063,.116,.047),.038,[straw,light],[.084,.065]);
-    }
+    const tip = new THREE.Vector3(.121,.472,.07);
+    g.leaf(new THREE.Vector3(), tip, .022, [olive, light], [.065]);
+    g.leaf(tip, new THREE.Vector3(.063,.116,.047),.038,[straw,light],[.084,.065]);
   } else if (kind === 'rim') {
     // Gaps between clusters keep the grass from drawing a second contour
     // around each summit. Root into the roll, slightly below its crest.
@@ -157,7 +155,11 @@ export class Meadow {
             const patch = this.batch('sedge');
             const size = .64 + .46*hashInts01(seed+14,x,z);
             m.makeRotationY(6.28*hashInts01(seed+13,x,z));
-            m.scale(new THREE.Vector3(size, size*(.76+.19*sweep), size));
+            m.scale(new THREE.Vector3(size, size*(.52+.22*sweep+.39*(hashInts01(seed+18,x,z)-.5)), size));
+            // Shear above the root only. Avoid identical paired tips.
+            const lean = .27*(hashInts01(seed+21,x,z)-.5);
+            m.elements[4] += lean;
+            m.elements[6] += .53*lean;
             m.setPosition(x-width/2+.14*(hashInts01(seed+16,x,z)-.5),y,z-height/2+.14*(hashInts01(seed+17,x,z)-.5));
             patch.setMatrixAt(patch.count++,m);
           }

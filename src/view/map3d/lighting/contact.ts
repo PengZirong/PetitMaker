@@ -1,3 +1,4 @@
+import { InstanceRevision } from '../layers/instance-revision';
 import { daylight } from '../render-profiles/daylight';
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
@@ -33,8 +34,13 @@ export class ContactLayer {
         // before branching so a circular root never leaks the box fallback.
         float shape = floor(vShape + .5);
         float root = 1.-smoothstep(.12,1.,length(coord));
+        root = max(root, .47*(1.-smoothstep(.21,.91,length(coord*vec2(1.,1.51)))));
         vec2 edge = abs(coord);
-        float deck = (1.-smoothstep(.62,1.,edge.x)) * (1.-smoothstep(.36,1.,edge.y));
+        float deck = (1.-smoothstep(.51,1.,edge.x)) * (1.-smoothstep(.29,1.,edge.y));
+        // Paired wooden anchors at either end. Overlap the deck shadow
+        // without extending the solid band across the whole stream.
+        vec2 anchor = (edge - vec2(.31,.71)) * vec2(6.,5.);
+        deck = max(deck, .77 * (1.-smoothstep(.14,1.45,length(anchor))));
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
         float strength = shape < .5 ? .54*root : (shape < 1.5 ? .79*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
@@ -52,6 +58,7 @@ export class ContactLayer {
       }`,
   });
   private readonly shadows = new THREE.InstancedMesh(this.plane, this.material, 768);
+  private readonly revision = new InstanceRevision();
   private readonly local = new THREE.Matrix4();
   private readonly world = new THREE.Matrix4();
   private readonly eye = new THREE.Vector3();
@@ -67,6 +74,7 @@ export class ContactLayer {
   }
 
   update(groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3, enabled: boolean, night = false): void {
+    if (!this.revision.changed(groups,focus,enabled ? (night ? 2 : 1) : 0)) return;
     const mesh = this.shadows;
     const [x,y,z] = daylight.direction;
     mesh.count = 0;

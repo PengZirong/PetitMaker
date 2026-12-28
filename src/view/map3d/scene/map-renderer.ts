@@ -188,15 +188,16 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private readonly streamTime = { value: 0 };
   private daylightActive = false;
   private profile = defaultProfile;
+  private floating?: ReturnType<typeof particles>;
   private clearSky?: () => void;
 
   private applySky(): void {
     this.clearSky?.();
     const p = this.profile;
     const restore = previewDaylight(this.scene, this.sun, p);
-    const clear = p.particles && !this.lite ? particles(this.scene, this.streamTime, p, this.controls.target) : undefined;
+    this.floating = p.particles && !this.lite ? particles(this.scene, this.streamTime, p, this.controls.target) : undefined;
     this.daylightActive = true;
-    this.clearSky = () => { this.daylightActive = false; clear?.(); restore(); };
+    this.clearSky = () => { this.daylightActive = false; this.floating?.dispose(); this.floating = undefined; restore(); };
   }
 
   setProfile(p: RenderProfile): void {
@@ -496,6 +497,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
+    this.floating?.update(this.instances.groups, this.profile.wind && this.profile.trees && !isMotionReduced());
     this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
       this.profile.environment === 'night');
     this.assets?.setBreeze(this.streamTime.value, this.profile.wind && !this.lite && !isMotionReduced());

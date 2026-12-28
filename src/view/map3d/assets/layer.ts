@@ -25,6 +25,10 @@ export class AssetLayer {
   private atlas?: THREE.DataTexture;
   private detailed = new Map<string, THREE.BufferGeometry | null>();
   private replacements = new Map<string, Replacement | null>();
+  // Exports and fixed-frame reviews can wait for local GLBs without
+  // preventing interactive previews from rendering the catalog fallback.
+  private loading = new Set<Promise<void>>();
+  async settle(): Promise<void> { await Promise.all(this.loading); }
   private loader?: ReturnType<typeof createLoader>;
   private disposed = false;
   private pickers = new Map<THREE.InstancedMesh, THREE.InstancedMesh['raycast']>();
@@ -72,7 +76,7 @@ export class AssetLayer {
     if (!resolve) return null;
     if (!geo.boundingBox) geo.computeBoundingBox();
     const bounds = geo.boundingBox!.clone();
-    Promise.all([import('./gltf'), resolve()]).then(async ([mod, url]) => {
+    const loading = Promise.all([import('./gltf'), resolve()]).then(async ([mod, url]) => {
       if (this.disposed) return;
       this.loader ??= mod.createLoader(this.renderer);
       const asset = await this.loader.read(url, bounds, this.fade);
@@ -81,7 +85,8 @@ export class AssetLayer {
       this.invalidate();
     }).catch((error: unknown) => {
       if (!this.disposed) console.warn('Using catalog model for ' + key, error);
-    });
+    }).finally(() => { this.loading.delete(loading); });
+    this.loading.add(loading);
     return null;
   }
 
@@ -117,7 +122,7 @@ export class AssetLayer {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
       }
-      if (geometry !== group.geo && (flower || key === 'm:building-myhouse'
+      if (geometry !== group.geo && (replacement || flower || key === 'm:building-myhouse'
         || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station'
         || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);
