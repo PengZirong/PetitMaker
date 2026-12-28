@@ -44,8 +44,8 @@ float crisp = .036 + .16 * (1.0 - fine);
 float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
 if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
-  vec3 lawn = mix(vec3(.113,.362,.042), vec3(.274,.556,.086), cover);
-  lawn = mix(lawn, diffuseColor.rgb, .18);
+  vec3 lawn = mix(vec3(.082,.337,.021), vec3(.213,.552,.052), cover);
+  lawn = mix(lawn, diffuseColor.rgb, .126);
   lawn *= 1.0 + .095 * (grain - .5) * detail;
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
   float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
@@ -53,23 +53,23 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn = mix(lawn, vec3(.246,.337,.076), damp * .31);
   float depth = max(0., vBank.x - p.y);
   float fringe = meadowNoise(vec2((p.x+p.z)*27., p.y*2.3));
-  float lip = .204 + (.061 * (grain - .5) + .149 * (fringe - .5)) * detail;
+  float lip = .228 + (.068 * (grain - .5) + .149 * (fringe - .5)) * detail;
   float feather = .008 + min(.06, footprint * .54);
   float grass = 1.0 - smoothstep(lip - feather, lip + feather, depth);
   float top = smoothstep(.36, .88, up);
   float turf = max(top, grass * uLand.x);
-  lawn *= 1.0 - .31 * smoothstep(.095, .25, depth) * (1.0 - top) * uLand.x;
+  lawn *= 1.0 - .208 * smoothstep(.108, .29, depth) * (1.0 - top) * uLand.x;
   // A dark root seam and a warm lip lead into gently tilted sediment, continuous around a turn.
   float line = p.y * 2.3 + .27 * landPatch + .09 * grain + dot(p.xz, vec2(.055,-.073));
   float wave = .5 + .5 * sin(line * 6.2831853);
   float grainWall = meadowNoise(vec2((p.x+p.z)*3.2, p.y*8.0) + grain);
   float strata = (.048 * (wave-.5) + .118 * (grainWall-.5) - .046 * smoothstep(.86,.98,wave)) * detail;
-  vec3 earth = mix(vec3(.98,.704,.286), vec3(.75,.414,.137), smoothstep(.22,1.12,depth));
+  vec3 earth = mix(vec3(1.,.743,.297), vec3(.84,.514,.191), smoothstep(.22,1.12,depth));
   earth += vec3(.108,.098,.07) * (1.0 - smoothstep(.31,.44,depth));
   float strataEdge = depth+.021*(grain-.5)+.076*(landPatch-.5);
   earth *= 1.+.22*(1.-smoothstep(.4,.43,strataEdge))-.13*smoothstep(.81,.84,strataEdge);
   earth *= 1.0 + strata + .19 * (landPatch - .5) * uLand.y;
-  earth *= 1.0 - .34 * (1.0 - smoothstep(.0, .073 + feather, abs(depth-lip))) * uLand.x;
+  earth *= 1.0 - .19 * (1.0 - smoothstep(.0, .073 + feather, abs(depth-lip))) * uLand.x;
   earth *= mix(.66, 1., smoothstep(.0,.18,p.y));
   // Irregular sand inclusions in the exposed soil. Fold X and Z into a
   // continuous horizontal coordinate across corners, independent of chunks.
