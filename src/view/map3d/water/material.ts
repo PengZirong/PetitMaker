@@ -111,18 +111,27 @@ if (uWaterFlags.x > .5) {
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(-.83,1.32,.49))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
   foam *= smoothstep(.32,.78,swell+.25*ripple+.32*(crossWave-.5)) * fine;
-  // Vary swash width independently of the waves, retaining the actual
-  // shoreline. A receding edge and smaller broken breaker run in parallel.
-  float travel = .5+.5*sin(t*1.63 + dot(p,vec2(.64,.71)) + 4.*swell);
-  float front = .27+.35*travel+.24*grad.x+.18*grad.y;
-  float aa = min(.15, .48*fwidth(shore));
-  float wash = 1.-smoothstep(front-.15-aa,front+.05+aa,shore);
-  float surge = 1.-smoothstep(.025,.096+aa,abs(shore-front));
-  float breaker = 1.-smoothstep(.015,.073+aa,abs(shore-.74-.14*grad.x-.08*travel));
-  float surf = (.41*wash+.81*surge+.52*breaker*smoothstep(.38,.68,crossWave));
-  surf *= sea*swellDetail*(1.-smoothstep(.90,.998,shore));
-  foam = max(foam, min(1.,surf));
-  pool = mix(pool, vec3(.17,.74,.655), sea*(1.-smoothstep(.08,.98,shore))*.84);
+  #ifdef COAST_FIELD
+  // The sea frame has only four long quads. Sample the same distance as
+  // the inner sea in world space, including across the original map edge.
+  float coast = max(0.,coastDistance(p));
+  float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
+  float shelf = 1.-smoothstep(2.8,10.4,shoal);
+  vec3 lagoon = mix(vec3(.48,.81,.593),vec3(.027,.557,.572),smoothstep(.0,3.75,shoal));
+  lagoon += vec3(.11,.19,.16)*grad.x;
+  pool = mix(pool,lagoon,sea*shelf*.86);
+  // Angled broken waves roll ashore. Suppress details smaller than a pixel.
+  float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
+  float bore = coast*3.34 + t*2.14 + crossSea;
+  float crest = .5+.5*cos(bore+.44*sin(crossSea));
+  float travel = .73+.39*sin(t*1.45 + crossSea*.71)+.44*grad.x+.19*grad.y;
+  float aa = min(.18,.5*fwidth(coast));
+  float wash = 1.-smoothstep(travel-.37-aa,travel+.14+aa,coast);
+  float backwash = 1.-smoothstep(.05,.22+aa,abs(coast-travel));
+  float breaker = smoothstep(.89,.998,crest)*smoothstep(.31,.78,crossWave+.4*grad.x);
+  float surf = .38*wash+.69*backwash + .67*breaker*(1.-smoothstep(1.2,5.1,coast));
+  foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea);
+  #endif
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
   pool += vec3(.94,.915,.74) * (glint*.11*fine + .39*sun*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);

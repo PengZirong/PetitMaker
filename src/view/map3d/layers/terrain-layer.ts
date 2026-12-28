@@ -13,6 +13,7 @@ import { buildSeaFrame } from '../geometry/terrain/terrain-ground';
 import { chunkNumberQuads } from '../geometry/terrain/passive-geometry';
 import type { MeshData } from '../geometry/types';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
+import { CoastField } from '../water/coast';
 import { fallField, waterField } from '../water/fields';
 import { waterControls, type WaterOptions } from '../water/material';
 import { splashGeometry, splashMaterial } from '../water/splash';
@@ -111,6 +112,7 @@ export class TerrainLayer3D {
     return this.wetChunks > 0 || this.seaMaterials.some(([, wet]) => wet);
   }
 
+  private coast: CoastField | null = null;
   private splash: THREE.ShaderMaterial | null = null;
   private readonly waterFlags = new THREE.Vector4(1, 1, 1, 1);
 
@@ -153,13 +155,21 @@ export class TerrainLayer3D {
       addGridOverlay(this.fallMat, this.host.gridUniforms, WATER_RANK);
       this.restore.push(previewMaterial(this.fallMat, 'fall', time),
         previewMaterial(this.opaqueMat, 'ground', time), previewMaterial(this.wetMat, 'water', time));
-      for (const [mat, wet] of this.seaMaterials) if (wet) this.restore.push(previewMaterial(mat, 'water', time));
+      this.coast = new CoastField(this.host.meshState());
+      this.coast.bind(this.opaqueMat, false);
+      this.coast.bind(this.wetMat, true);
+      for (const [mat, wet] of this.seaMaterials) if (wet) {
+        this.restore.push(previewMaterial(mat, 'water', time));
+        this.coast.bind(mat, true);
+      }
     } else this.releasePreview();
     this.dirtyAll(this.host.meshState().template);
   }
 
   private releasePreview(): void {
     for (const stop of this.restore.splice(0)) stop();
+    this.coast?.dispose();
+    this.coast = null;
     this.splash?.dispose();
     this.splash = null;
     this.fallMat?.dispose();
@@ -182,6 +192,7 @@ export class TerrainLayer3D {
       const [cx, cy] = key.split(',').map(Number);
       this.rebuildChunk(cx!, cy!);
     }
+    this.coast?.flush();
     this.dirty.clear();
     return true;
   }
@@ -219,6 +230,7 @@ export class TerrainLayer3D {
       this.chunks.delete(key);
     }
     const state = this.host.meshState();
+    this.coast?.updateBucket(state, cx, cy);
     const sheets: FallSheet[] = [];
     const onFall = this.fallMat && this.waterFlags.z ? (sheet: FallSheet) => sheets.push(sheet) : undefined;
     const { solid, ground, water, fall, under } = buildChunkTerrain(state, cx, cy, !!this.fallMat && this.bevel, !!this.fallMat, onFall);
