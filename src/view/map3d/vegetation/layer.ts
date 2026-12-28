@@ -118,9 +118,49 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   return mat;
 }
 
-// Three invokes the shadow hooks immediately around renderBufferDirect.
-// Limit only that pass, leaving the complete index range for picks and colour.
-function installShadowRange(mesh: THREE.InstancedMesh): () => void {
+const windBounds = new WeakMap<THREE.BufferGeometry, THREE.Sphere>();
+
+function treeBounds(geometry: THREE.BufferGeometry): THREE.Sphere {
+  const cached = windBounds.get(geometry);
+  if (cached) return cached;
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const bounds = geometry.boundingSphere!.clone();
+  const flex = geometry.getAttribute('aFlex'), paint = geometry.getAttribute('aLeafPaint');
+  // Upper bounds for the two displacements in foliageMaterial at full wind.
+  const gust = 1.33 * Math.hypot(.80, .31), flutter = Math.hypot(.065, .166);
+  let drift = 0;
+  for (let i = 0; i < flex.count; i++) {
+    drift = Math.max(drift, flex.getX(i) * (gust + Math.max(0, paint.getZ(i)) * flutter));
+  }
+  bounds.radius += drift + .002;
+  windBounds.set(geometry, bounds);
+  return bounds;
+}
+
+function installTreePasses(mesh: THREE.InstancedMesh): () => void {
+  // Rows at the end of a batch are often entirely behind the player. Trim just
+  // that suffix during the colour draw, keeping IDs, uploads and casters intact.
+  const beforeDraw = mesh.onBeforeRender, afterDraw = mesh.onAfterRender;
+  const frustum = new THREE.Frustum(), matrix = new THREE.Matrix4(), world = new THREE.Sphere();
+  let instances = 0;
+  mesh.onBeforeRender = function (...args) {
+    beforeDraw.apply(this, args);
+    instances = mesh.count;
+    if (!instances || !args[3].hasAttribute('aFlex')) return;
+    const camera = args[2], bounds = treeBounds(args[3]);
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (; mesh.count > 0; mesh.count--) {
+      mesh.getMatrixAt(mesh.count - 1, matrix);
+      world.copy(bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
+      if (frustum.intersectsSphere(world)) break;
+    }
+  };
+  mesh.onAfterRender = function (...args) {
+    mesh.count = instances;
+    afterDraw.apply(this, args);
+  };
+
+  // Shadow hooks run separately. Keep every caster, limiting only ornament indices.
   const before = mesh.onBeforeShadow, after = mesh.onAfterShadow;
   let count = Infinity;
   mesh.onBeforeShadow = function (...args) {
@@ -135,6 +175,8 @@ function installShadowRange(mesh: THREE.InstancedMesh): () => void {
     after.apply(this, args);
   };
   return () => {
+    mesh.onBeforeRender = beforeDraw;
+    mesh.onAfterRender = afterDraw;
     mesh.onBeforeShadow = before;
     mesh.onAfterShadow = after;
   };
@@ -149,7 +191,8 @@ export class VegetationLayer {
   private cache = new Map<string, THREE.BufferGeometry | null>();
   private originals = new Map<InstanceGroup, {
     material: THREE.Material | THREE.Material[];
-    restoreShadow: () => void;
+    mesh: THREE.InstancedMesh;
+    restorePasses: () => void;
   }>();
   private versions = new WeakMap<THREE.InstancedMesh, number>();
   private meadow?: Meadow;
@@ -180,17 +223,20 @@ export class VegetationLayer {
           varyTrees(group);
           this.versions.set(group.mesh, group.mesh.instanceMatrix.version);
         }
-        if (group.mesh.geometry === geometry) continue;
-        if (!this.originals.has(group)) {
-          this.originals.set(group, { material: group.mesh.material, restoreShadow: installShadowRange(group.mesh) });
-        }
+        const previous = this.originals.get(group);
+        if (previous?.mesh !== group.mesh) {
+          // ObjectLayer can grow the buffer by replacing the mesh in place.
+          previous?.restorePasses();
+          const mesh = group.mesh;
+          this.originals.set(group, { mesh, material: mesh.material, restorePasses: installTreePasses(mesh) });
+        } else if (group.mesh.geometry === geometry) continue;
         group.mesh.geometry = geometry;
         group.mesh.material = this.mat;
         group.boundsStale = true;
       }
       for (const [group, original] of this.originals) {
         if (groups.get(group.mesh.name) !== group) {
-          original.restoreShadow();
+          original.restorePasses();
           this.originals.delete(group);
         }
       }
@@ -207,8 +253,8 @@ export class VegetationLayer {
   }
 
   private restoreTrees(): void {
-    for (const [group, { material, restoreShadow }] of this.originals) {
-      restoreShadow();
+    for (const [group, { material, restorePasses }] of this.originals) {
+      restorePasses();
       varyTrees(group, true);
       this.versions.delete(group.mesh);
       group.mesh.material = material;
