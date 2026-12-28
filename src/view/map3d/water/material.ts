@@ -67,7 +67,11 @@ if (uWaterFlags.x > .5) {
   float swellDetail = 1.0 - smoothstep(.068, .34, footprint);
   float sea = vWaterField.z;
   float bank = max(abs(vWaterField.x),abs(vWaterField.y));
-  float shore = 1.0 - min(1.0,bank);
+  // The four-corner wet count is a continuous second estimate of bank
+  // proximity. It survives cancellation of opposing normal vectors at a
+  // concave corner and prevents a bright triangular facet in each turn.
+  float occupancy = smoothstep(.34,.96,vWaterField.w);
+  float shore = mix(1.-smoothstep(.08,.97,bank),occupancy,.39*(1.-sea));
   float speed = min(1.,length(vFlow));
   // Two offset advection phases bound texture stretch near a change in current.
   float phase = fract(t * .23);
@@ -84,10 +88,10 @@ if (uWaterFlags.x > .5) {
   float fresnel = pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
   vec3 reflection = reflect(-eye,n);
   vec3 sky = mix(vec3(.81,.895,.968), vec3(.135,.445,.78), smoothstep(.045,.86,reflection.y));
-  float depth = smoothstep(0.,1.,.72*shore + .28*vWaterField.w + .18*(swell-.5));
-  vec3 deep = mix(vec3(.014,.186,.047), vec3(.012,.209,.406),sea);
+  float depth = smoothstep(0.,1.,.56*shore + .25*vWaterField.w + .14 + .29*(swell-.5) + .09*grad.y);
+  vec3 deep = mix(vec3(.012,.152,.043), vec3(.012,.209,.406),sea);
   deep = mix(deep,vec3(.018,.209,.059),speed*.48);
-  vec3 pool = mix(vec3(.198,.603,.261),deep,depth);
+  vec3 pool = mix(vec3(.148,.496,.197),deep,depth);
   vec2 warp = grad * vec2(.32,.16);
   float resolve = 1.-smoothstep(.042,.14,footprint);
   // Preserve the moving cell edges through the subsequent depth tint.
@@ -98,7 +102,7 @@ if (uWaterFlags.x > .5) {
     vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
     vec3 pebbles = riverCells(bottom*2.88,0.);
     float rim = smoothstep(.012,.134,pebbles.y) * (1.-smoothstep(.22,.51,pebbles.x));
-    float stone = (pebbles.z-.44)*.59 + .5*rim - .16;
+    float stone = (pebbles.z-.44)*.53 + .39*rim - .12;
     pool += pool * stone * resolve * (1.-sea) * (.24+.63*smoothstep(.16,.79,swell));
     vec2 lensUV = p*1.24 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
     vec3 lens = riverCells(lensUV,t*1.08);
@@ -108,7 +112,11 @@ if (uWaterFlags.x > .5) {
     glow *= .064 / (.064 + lensBlur);
     lightNet = glow*resolve*(.15+.85*smoothstep(.18,.74,crossWave));
     bubbleNet = (1.-smoothstep(.025,.105+lensBlur,lens.y))*resolve;
-    pool += vec3(.116,.217,.103)*lightNet;
+    // Break long polygons into narrow filaments with the occasional
+    // brighter knot where neighbouring ripples converge.
+    float knot = smoothstep(.56,.89,lens.z+.19*grad.x);
+    float broad = smoothstep(.19,.76,swell+.24*grad.y);
+    pool += vec3(.155,.239,.113)*lightNet*(.45+.57*knot+.39*broad);
   }
   pool += (swell-.5)*vec3(.02,.077,.045);
   // Cool, broken silhouettes of the bank at glancing angles. This is a
@@ -121,7 +129,7 @@ if (uWaterFlags.x > .5) {
   glint *= .41 + .59*smoothstep(.22,.73,swell);
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
-  foam *= smoothstep(.32,.78,swell+.25*ripple+.32*(crossWave-.5)) * fine;
+  foam *= (.14+.43*speed) * smoothstep(.36,.81,swell+.25*ripple+.32*(crossWave-.5)) * fine;
   #ifdef COAST_FIELD
   // The open sea and the saved rectangle share a single world-space shelf.
   float coast = max(0.,coastDistance(p));

@@ -36,7 +36,7 @@ export class ContactLayer {
         vec2 edge = abs(coord);
         float deck = (1.-smoothstep(.62,1.,edge.x)) * (1.-smoothstep(.36,1.,edge.y));
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
-        float strength = shape < .5 ? .54*root : (shape < 1.5 ? .69*deck : .39*base);
+        float strength = shape < .5 ? .54*root : (shape < 1.5 ? .79*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
         if (shape >= 5.) {
@@ -89,7 +89,7 @@ export class ContactLayer {
         this.local.makeScale(this.extent.x + margin, 1, this.extent.z + margin);
       } else {
         const size = tree ? 1.51 : lamp ? 1.19 : .73;
-        this.local.makeScale(bridge ? 1.17 : size, 1, bridge ? 2.68 : size);
+        this.local.makeScale(bridge ? 1.32 : size, 1, bridge ? 2.68 : size);
       }
       this.local.setPosition(this.center.x, (bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : 0) + .006, this.center.z);
       for (let i = 0; i < group.mesh.count && mesh.count < mesh.instanceMatrix.count; i++) {
