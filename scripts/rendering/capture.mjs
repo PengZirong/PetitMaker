@@ -8,6 +8,7 @@ const dir = process.env.SCENES || '/tmp/scenes'
 const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
 mkdirSync(out,{recursive:true})
+// A video pass can be restricted to one view in a longer stills run.
 const browser = await chromium.launch({executablePath: process.env.CHROME || '/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 try {
 const page = await browser.newPage({viewport:{width:Number(process.env.WIDTH||1920),height:Number(process.env.HEIGHT||1080)}, reducedMotion:'reduce',locale:'en-US'})
@@ -84,7 +85,7 @@ for(const map of maps){
  s.stopWater()
  s.streamTime.value=2
  const t=performance.now()
- draw()
+ if(samples>1)draw()
  const firstDrawMs=performance.now()-t
  const times=[]
  for(let i=0;i<samples;i++){const t=performance.now();draw();times.push(performance.now()-t)}
@@ -103,7 +104,21 @@ for(const map of maps){
  const pose=JSON.stringify([metrics.matrix,metrics.projection])
  if(matrix&&matrix!==pose)throw Error('Camera moved')
  matrix=pose
- if(process.env.VIDEO_SECONDS)await video(page,base,angle,{sha,map,view,mode,width:metrics.width,height:metrics.height})
+ if(process.env.VIDEO_SECONDS && (!process.env.MOVIE || process.env.MOVIE===map+'-'+view+'-'+mode)){
+   await page.evaluate(async()=>{
+     const s=liveScene()
+     const {setReducedMotion}=await import('/src/platform/channels/motion-state.ts')
+     setReducedMotion(false)
+     s.presenter.resize(768,432,1)
+   })
+   await video(page,base,angle,{sha,map,view,mode,width:768,height:432})
+   await page.evaluate(async()=>{
+     const s=liveScene()
+     const {setReducedMotion}=await import('/src/platform/channels/motion-state.ts')
+     setReducedMotion(true)
+     s.presenter.resize(s.container.clientWidth,s.container.clientHeight,1)
+   })
+ }
  if(process.env.UI)await page.screenshot({path:base+'-editor.png'})
  if(errors.length)throw Error(errors.join('\n'))
  }
