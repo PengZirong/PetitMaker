@@ -25,3 +25,15 @@
 - M8 的河谷 HQ 独立评分含动态为 57.1/100，未达 85。新增 4K/A-medium-{classic,ultra}.png 是另一对同机位截图，不代替 HQ 样本。sky 目录包含最终天气组合。30 秒视频由 150 帧组成。
 - a0611777 在 Node 24.22.3 上通过 npm run build，类型检查、Vite 打包与法律页面生成均成功。通过 HTTP 启动 dist，Playwright 点击关闭更新提示、切换 3D、启用 HQ。生产包截图见 production/。解压后从 dist 的上级运行 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist。
 - Chromium 中完整档、轻量档各通过河谷编辑 27 项断言、画质切换、A/B 和上下文恢复。测试与软件渲染期间的帧率不能代表物理设备。
+
+## 单测收尾
+
+全量命令为 `npm run test:run -- --maxWorkers=2 --testTimeout=60000 --hookTimeout=90000`，在独立 qa 工作树执行，期间并行进行构建、录制及最后几项修复。首轮 819 个文件中 816 个通过，12,965 项中 12,958 项通过。道路和 MCP 各一项超过 60 秒，蓝图分享窗口五项在等待分图按钮时失败。不能把此轮标为全绿。
+
+在 a0611777 上结束并发渲染后，沿用同一超时和并发参数追加以下三个文件名复跑，3 个文件 79 项全部通过，耗时 46.76 秒。未修改断言。单独的最终渲染与交互复测含 map3d、one-view、道路和 MCP，共 20 个文件 142 项通过，存在交集，不相加。原始日志见交付包 reports/。
+
+- src/__tests__/tools/macros/roads/road-acceptance.test.ts
+- src/__tests__/scripts/mcp-server.test.ts
+- src/__tests__/spec/blueprints/share-window.test.tsx
+
+交付包为 PetitMaker-web.zip、PetitMaker-source.zip、PetitMaker-visuals.zip 和 PetitMaker-tour.mp4。解压图集，在 index.html 所在目录启动静态 HTTP 服务即可查看。检查过 140 张 PNG 文件完整性，六组对照各自的提交、镜头、投影、地图、对象数、时间和尺寸一致。云端实际 GPU 性能和跨浏览器行为仍未验证。
