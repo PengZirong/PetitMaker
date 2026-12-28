@@ -4,6 +4,14 @@ import { composeInstance, writeMatrix, type InstanceGroup } from '../layers/obje
 
 const narrow = new THREE.Vector3(0.85, 1, 0.94);
 const spreading = new THREE.Vector3(1, 0.91, 0.86);
+// Fruit trees range from slender upright leaders to broad low forks.
+// No component grows past the catalog dimensions, including during picks.
+const fruitHabits = [
+  new THREE.Vector3(.78, 1, .91),
+  new THREE.Vector3(.95, .91, .76),
+  new THREE.Vector3(.89, .96, .98),
+  new THREE.Vector3(1, .87, .91),
+];
 const canonical = new THREE.Matrix4();
 const individual = new THREE.Matrix4();
 
@@ -36,6 +44,9 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(spreading);
+    } else if (mesh.name === 'm:tree-mango' || mesh.name === 'm:tree-plum'
+      || mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-avocado') {
+      individual.scale(fruitHabits[Math.floor(hashInts01(89, x, z) * fruitHabits.length)]!);
     }
     if (restore && !matches(array, i, individual)) continue;
     writeMatrix(group, i, restore ? canonical : individual);

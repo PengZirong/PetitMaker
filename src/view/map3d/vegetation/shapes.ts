@@ -20,6 +20,11 @@ const PETAL_EDGE = [[-.87, .41], [-1, .68], [-.73, .92], [0, 1],
 const BROAD_EDGE = [[-.87, .34], [-.96, .73], [-.47, .95],
   [.26, 1], [.89, .78], [.94, .36]] as const;
 
+// Two overlapping, offset tips share a root and the same five triangles.
+// Mix them with single leaves so a whole branch never repeats one lip.
+const PAIRED_EDGE = [[-.94, .56], [-.57, .96], [-.12, .78],
+  [.29, 1], [.84, .86], [.95, .42]] as const;
+
 const UP = new THREE.Vector3(0, 1, 0);
 export const radial = (angle: number, radius: number, height: number) =>
   new THREE.Vector3(Math.sin(angle) * radius, height, Math.cos(angle) * radius);
@@ -112,14 +117,20 @@ export class PlantShape {
     [base, tip]: [THREE.Color, THREE.Color], bend: number): void {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 0.92, axis.z).normalize();
-    const k = this.vertex(root, n, base, bend * 0.78);
-    for (let j = 0; j < BROAD_EDGE.length; j++) {
-      const [x, t] = BROAD_EDGE[j]!;
+    // Paint small, overlapping shadows across the broad blades with the
+    // existing mipmapped tile. A shared projection avoids a stamp per leaf.
+    const u = root.x * .58 + root.y * .13, v = root.z * .58 - root.y * .41;
+    const k = this.vertex(root, n, base, bend * 0.78, u, v, .67);
+    const edge = roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
+    for (let j = 0; j < edge.length; j++) {
+      const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
       p.y += width * (1.22 * t * (1 - t) - 0.14 * Math.abs(x) + roll * x);
       const normal = n.clone().addScaledVector(side, 0.31 * x - roll);
       normal.y += 0.54 - 0.86 * t * t;
-      this.vertex(p, normal.normalize(), base.clone().lerp(tip, t * 0.76 + 0.24), bend * (0.78 + 0.22 * t));
+      const light = base.clone().lerp(tip, .19 + .81 * t).multiplyScalar(1 - .16 * x * x);
+      this.vertex(p, normal.normalize(), light, bend * (.78 + .22 * t),
+        p.x * .58 + p.y * .13, p.z * .58 - p.y * .41, .67 - .31 * t);
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
     }
   }

@@ -56,7 +56,7 @@ it('keeps a pickable fruit canopy at full and reduced detail, with moving leaf l
   }
 });
 
-it('varies flowering and golden tree habits without new batches, then restores the editor transforms', async () => {
+it('varies flowering, golden and fruit tree habits without new batches, then restores the editor transforms', async () => {
   const { varyTrees } = await import('../../../view/map3d/vegetation/variation');
   const { composeInstance } = await import('../../../view/map3d/layers/object-layer');
   const instances = Array.from({ length: 32 }, (_, x) => ({ x, y: 1, z: 4, rotationY: .3,
@@ -68,7 +68,7 @@ it('varies flowering and golden tree habits without new batches, then restores t
   const matrix = new THREE.Matrix4();
   instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(matrix, inst)));
   const before = mesh.instanceMatrix.array.slice();
-  for (const name of ['m:tree-peach', 'm:tree-ginkgo', 'm:tree-apple']) {
+  for (const name of ['m:tree-peach', 'm:tree-ginkgo', 'm:tree-apple', 'm:tree-mango']) {
     mesh.name = name;
     varyTrees(group);
     const aspects = new Set<string>();
@@ -79,7 +79,7 @@ it('varies flowering and golden tree habits without new batches, then restores t
       aspects.add((scale.x / scale.z).toFixed(2));
       expect(matrix.elements[12]).toBe(i);
     }
-    expect(aspects.size).toBe(name.endsWith('apple') ? 1 : 3);
+    expect(aspects.size).toBe(name.endsWith('apple') || name.endsWith('mango') ? 4 : 3);
     varyTrees(group, true);
     expect(mesh.instanceMatrix.array).toEqual(before);
   }
@@ -105,4 +105,21 @@ it('preserves most of the planted silhouette in the overview proxy', () => {
     far.geometry.dispose();
   }
   material.dispose();
+});
+
+it('lifts mango fruit and leaf skirts clear of the trunk, with mottled shading on the blades', () => {
+  for (const detail of [1, 2, 3] as const) {
+    const geo = crown('tree-mango', box, detail)!;
+    const positions = geo.getAttribute('position');
+    const flex = geo.getAttribute('aFlex');
+    const paint = geo.getAttribute('aLeafPaint');
+    let lowest = Infinity, painted = 0;
+    for (let i = 0; i < positions.count; i++) {
+      if (flex.getX(i) > .01) lowest = Math.min(lowest, positions.getY(i));
+      if (paint.getZ(i) > .35) painted++;
+    }
+    expect(lowest).toBeGreaterThan(1.3);
+    expect(painted).toBeGreaterThan(positions.count / 2);
+    geo.dispose();
+  }
 });
