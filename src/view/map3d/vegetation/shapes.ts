@@ -48,7 +48,7 @@ export class PlantShape {
 
   /** Ellipsoid with a fluted rim and upward-biased normals. A negative taper widens its skirt. */
   tuft(center: THREE.Vector3, size: THREE.Vector3, [base, tip]: [THREE.Color, THREE.Color],
-    [sides, bands]: [number, number], [bend, taper = 0, paint = 0]: [number, number?, number?]): void {
+    [sides, bands]: [number, number], [bend, taper = 0, paint = 0, fluting = 1]: [number, number?, number?, number?]): void {
     const start = this.flex.length;
     const stride = sides + (paint ? 1 : 0);
     for (let j = 0; j <= bands; j++) {
@@ -56,7 +56,7 @@ export class PlantShape {
       const h = -Math.cos(t * Math.PI);
       for (let i = 0; i < stride; i++) {
         const a = (i % sides) * 2 * Math.PI / sides + Math.sin(j * 2 + center.y) * 0.16;
-        const ripple = Math.sin(5 * a + center.z * 8 + t * 3);
+        const ripple = fluting * Math.sin(5 * a + center.z * 8 + t * 3);
         const r = Math.sin(t * Math.PI) * (1 + taper * h + 0.105 * ripple);
         const p = radial(a, r, h + 0.095 * r * ripple).multiply(size).add(center);
         const norm = radial(a, Math.sin(t * Math.PI), h + 0.36).normalize();

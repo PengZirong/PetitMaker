@@ -20,7 +20,7 @@ it('uses a bounded set of asymmetric fan silhouettes at constant triangle cost',
 });
 
 it('keeps fruit and flower geometry reproducible across camera rebuilds and within triangle budgets', () => {
-  for (const id of ['tree-apple', 'tree-peach', 'tree-ginkgo']) {
+  for (const id of ['tree-apple', 'tree-peach', 'tree-ginkgo', 'tree-mango']) {
     for (const detail of [0, 1, 2, 3] as const) {
       const a = crown(id, box, detail)!;
       const b = crown(id, box, detail)!;
@@ -122,4 +122,31 @@ it('lifts mango fruit and leaf skirts clear of the trunk, with mottled shading o
     expect(painted).toBeGreaterThan(positions.count / 2);
     geo.dispose();
   }
+});
+
+it('keeps the mango root flare inside its planting cell and exposes ripe fruit to picking', () => {
+  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  for (const detail of [2, 3] as const) {
+    const geo = crown('tree-mango', box, detail)!;
+    const pos = geo.getAttribute('position'), color = geo.getAttribute('color');
+    const mesh = new THREE.Mesh(geo, mat);
+    let toes = 0, visible = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i);
+      if (p.y < .3) {
+        const radius = Math.hypot(p.x, p.z);
+        expect(radius).toBeLessThan(.48);
+        if (color.getY(i) > color.getX(i)) toes++;
+      }
+      if (color.getX(i) < .75 || color.getY(i) < .32 || i % 8) continue;
+      const dir = new THREE.Vector3(p.x, .39, p.z).normalize();
+      const ray = new THREE.Raycaster(p.clone().addScaledVector(dir, 2), dir.negate());
+      const face = ray.intersectObject(mesh)[0]?.face;
+      if (face && color.getX(face.a) > .75) visible++;
+    }
+    expect(toes).toBeGreaterThan(30);
+    expect(visible).toBeGreaterThan(2);
+    geo.dispose();
+  }
+  mat.dispose();
 });
