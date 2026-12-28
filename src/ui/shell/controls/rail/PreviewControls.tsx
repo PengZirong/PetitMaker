@@ -23,6 +23,8 @@ const views = [
 const closeups = [
   ['house', '住宅', 'House'], ['shore', '沿岸', 'Beach'],
   ['pier', '码头', 'Pier'], ['surf', '浅滩', 'Surf'],
+  ['approach', '屋前', 'Approach'], ['entry', '门阶', 'Entrance'],
+  ['inlet', '海湾', 'Inlet'], ['ramp', '栈桥口', 'Landing'],
 ] as const;
 const fields = [
   ['side', '正方形边长（格）', 'Square side (cells)', 4],

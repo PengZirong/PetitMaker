@@ -6,5 +6,9 @@
   "house": { "azimuth": 42.25, "fov": 40.34, "pitch": 27.31, "distance": 13 },
   "shore": { "azimuth": 138, "fov": 37, "pitch": 24, "distance": 16 },
   "pier": { "azimuth": 155, "fov": 32, "pitch": 25, "distance": 17 },
-  "surf": { "azimuth": 135, "fov": 32, "pitch": 42, "distance": 16 }
+  "surf": { "azimuth": 135, "fov": 32, "pitch": 42, "distance": 16 },
+  "approach": { "azimuth": 42.25, "fov": 40.34, "pitch": 27.31, "distance": 16.85 },
+  "entry": { "azimuth": -4, "fov": 38.5, "pitch": 35, "distance": 10.6 },
+  "inlet": { "azimuth": 116, "fov": 32, "pitch": 42, "distance": 12.4 },
+  "ramp": { "azimuth": 151, "fov": 31, "pitch": 21.5, "distance": 13.3 }
 }

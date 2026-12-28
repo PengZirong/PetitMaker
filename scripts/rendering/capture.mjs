@@ -8,12 +8,12 @@ const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
-  approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.house,distance:16.85},
+  approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},
   frontage:{map:'B',tx:-31.2,tz:-24.5,...lenses.house,distance:15.7},
-  inlet:{map:'D',tx:-18.35,tz:72.1,azimuth:116,pitch:42,fov:32,distance:12.4},
-  ramp:{map:'D',tx:-47.95,tz:67.85,azimuth:151,pitch:21.5,fov:31,distance:13.3},
+  inlet:{map:'D',tx:-18.35,tz:72.1,...lenses.inlet},
+  ramp:{map:'D',tx:-47.95,tz:67.85,...lenses.ramp},
   jetty:{map:'D',tx:-48.4,tz:66.2,azimuth:205,pitch:24,fov:32,distance:17},
-  entry:{map:'B',tx:-28,tz:-23.35,azimuth:-4,pitch:35,fov:38.5,distance:10.6},
+  entry:{map:'B',tx:-28,tz:-23.35,...lenses.entry},
   house:{map:'B',tx:-28,tz:-27.5,...lenses.house},
   shore:{map:'D',tx:-17,tz:64.5,...lenses.shore},
   pier:{map:'D',tx:-51,tz:69,...lenses.pier},

@@ -35,4 +35,5 @@ export const sceneLenses = {
 // Pivots stay on the user's map. The field tests supply their own target.
 export const detailLenses = {
   house: lenses.house, shore: lenses.shore, pier: lenses.pier, surf: lenses.surf,
+  approach: lenses.approach, entry: lenses.entry, inlet: lenses.inlet, ramp: lenses.ramp,
 } as const;
