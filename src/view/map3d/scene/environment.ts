@@ -60,7 +60,7 @@ function softenLambert(): void {
   // intentionally flat for editing, but compresses nearly all canopy modelling.
   const ramp = `
 #ifdef HQ_SUN
-  float dotNL = 0.18 + 0.89 * smoothstep(-0.23, 0.89, dot(geometryNormal, directLight.direction));
+  float dotNL = 0.14 + 0.93 * smoothstep(-0.29, 0.90, dot(geometryNormal, directLight.direction));
 #else
   float dotNL = ${rampTerm};
 #endif
@@ -78,8 +78,9 @@ function softenLambert(): void {
       float visibility = ( directLight.visible && receiveShadow ) ? ${lit} : 1.0;
       // Recover the narrow shadow cores lost to the wide map-space PCF
       // kernel. Full sun and fully occluded surfaces keep their end values.
-      visibility *= .78 + .22 * visibility;
-      directLight.color *= mix(vec3(.065,.108,.18),vec3(1.),visibility);
+      // Sharpen the terminator without sharpening distant texture detail.
+      visibility = mix(visibility, smoothstep(.12, .97, visibility), .68);
+      directLight.color *= mix(vec3(.044,.087,.164),vec3(1.),visibility);
     }
 #else
     { float sunRamp = ${rampTerm}; `
@@ -138,7 +139,9 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
   const original = sun.position.clone();
   // Preserve the light-to-target distance and hence the padded shadow range.
   const reach = original.distanceTo(sun.target.position);
-  sun.position.set(-.83, 1.32, .49).setLength(reach).add(sun.target.position);
+  // Rake across paths so a crown casts beyond its own outline. A slight
+  // southerly component keeps eaves readable from a front-facing camera.
+  sun.position.set(-.94, 1.23, .23).setLength(reach).add(sun.target.position);
   sun.shadow.bias = daylight.shadowBias;
   sun.shadow.normalBias = daylight.normalBias;
   const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);

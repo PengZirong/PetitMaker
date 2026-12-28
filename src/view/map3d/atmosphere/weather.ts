@@ -3,7 +3,7 @@ import type { RenderProfile } from '../../../state/display/render-profile';
 import { daylight } from '../render-profiles/daylight';
 
 export const weather = {
-  day: { ...daylight, ambient: 1, cloud: '#ffffffa0' },
+  day: { ...daylight, ambient: .82, cloud: '#ffffffa0' },
   sunset: { sky: '#8c80ba', horizon: '#ffcb8d', haze: 0xffb489, sun: 0xffab68, energy: 2.48,
     skyFill: 0xb6b1fe, bounce: 0xff8361, fill: .5, ambient: .65, cloud: '#ffd8b3ba' },
   night: { sky: '#182345', horizon: '#586ba1', haze: 0x384e7b, sun: 0x99beff, energy: .82,

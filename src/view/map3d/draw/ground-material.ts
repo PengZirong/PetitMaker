@@ -45,7 +45,7 @@ float crisp = .036 + .16 * (1.0 - fine);
 float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
 if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
-  vec3 lawn = mix(vec3(.082,.337,.021), vec3(.213,.552,.052), cover);
+  vec3 lawn = mix(vec3(.061,.296,.028), vec3(.191,.511,.050), cover);
   lawn = mix(lawn, diffuseColor.rgb, .126);
   lawn *= 1.0 + .095 * (grain - .5) * detail;
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
@@ -88,12 +88,17 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.09+.40*(1.-top)));
   // Retain broad variations beyond the instanced meadow window. A low,
   // broken band of seed heads is filtered before it can alias in the distance.
-  float fieldScale = smoothstep(.034,.142,footprint + .039*(landPatch-.5)) * top * (1.-damp) * uLand.y;
+  // Overlap the geometry window. Strips of warmer seed heads and cooler
+  // hollows stay attached to world space as the camera pitches forward.
+  float fieldScale = (.24 + .76*smoothstep(.024,.116,footprint + .031*(landPatch-.5))) * top * (1.-damp) * uLand.y;
   vec2 pasture = soil * .117;
-  float meadow = meadowNoise(pasture + .12 * landPatch);
+  float meadow = meadowNoise(pasture + .17 * landPatch);
   float seedHead = smoothstep(.68,.92,grain) * smoothstep(.39,.68,meadow);
-  lawn = mix(lawn, lawn * mix(vec3(.72,.79,.93),vec3(1.22,1.09,.92),meadow)
-    + seedHead * vec3(.082,.068,.012), fieldScale);
+  lawn = mix(lawn, lawn * mix(vec3(.56,.72,.97),vec3(1.46,1.15,.83),smoothstep(.17,.82,meadow))
+    + seedHead * vec3(.15,.126,.022), fieldScale);
+  float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
+  float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
+  lawn += fieldScale * tussock * (vec3(.099,.056,.008) + vec3(.26,.23,.04)*straw);
   // Tiny blades along the adjoining terrace climb the exposed rock face.
   float landing = vBank.y < 0. ? -vBank.y : (vBank.x >= 1. ? .08 : .0);
   float rootLine = p.y - landing + (.5-fringe)*.092 + (.5-grain)*.037;

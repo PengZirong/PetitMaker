@@ -7,6 +7,7 @@ export class Finish {
   private params = {
     uD: { value: null as THREE.DepthTexture | null },
     uTexel: { value: new THREE.Vector2() },
+    uFocal: { value: 1 },
     uPlane: { value: new THREE.Vector2() },
     uFinish: { value: new THREE.Vector4() },
   };
@@ -41,12 +42,13 @@ export class Finish {
       delete (copy as Partial<THREE.MeshBasicMaterial>).onBeforeCompile;
       copy.needsUpdate = true;
     }
-    if (profile) this.params.uFinish.value.set(profile.ao ? .49 : 0, profile.contact ? .57 : 0,
+    if (profile) this.params.uFinish.value.set(profile.ao ? .54 : 0, profile.contact ? .68 : 0,
       profile.bloom ? (profile.ultra ? .24 : .16) : 0, profile.exposure);
   }
 
   frame(camera: THREE.Camera): void {
     if (!this.buffer || !(camera instanceof THREE.PerspectiveCamera)) return;
+    this.params.uFocal.value = camera.projectionMatrix.elements[5]! * .5;
     this.params.uPlane.value.set(camera.near, camera.far);
     this.params.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
   }
@@ -56,6 +58,7 @@ const functions = /* glsl */ `
 #include <common>
 uniform highp sampler2D uD;
 uniform vec2 uTexel, uPlane;
+uniform float uFocal;
 uniform vec4 uFinish;
 float linearDistance(vec2 uv) {
   highp float z = texture2D(uD,uv).x;
@@ -66,7 +69,7 @@ float linearDistance(vec2 uv) {
 const pass = /* glsl */ `
 vec2 uv = (floor(vMapUv / uTexel) + .5) * uTexel;
 float z = linearDistance(uv);
-vec2 radius = uTexel * clamp(.22 / (max(1.,z) * uTexel.y), 2., 13.);
+vec2 radius = uTexel * clamp(.215 * uFocal / (max(1.,z) * uTexel.y), 2., 21.);
 // Reconstruct the local slope from the shallower of two one-sided differences.
  // Never borrow a derivative across a foreground silhouette.
 vec2 dx = vec2(uTexel.x,0.);
@@ -96,7 +99,9 @@ for (int i=0; i<8; i++) {
   vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
   halo += max(tap - .69, vec3(0.)) * (1.-ring);
 }
-vec3 pigment = outgoingLight * (1. - shadow / 8.);
+// Project a constant world-space occluder through the active lens. Keep
+// the sky contribution slightly cooler in creases and under foliage.
+vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,shadow / 8.));
 pigment *= 1. - contour * uFinish.x * vec3(.42,.54,.59);
 outgoingLight = (pigment + halo * uFinish.z * .25) * uFinish.w;
 #include <opaque_fragment>

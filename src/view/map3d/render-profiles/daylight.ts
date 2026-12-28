@@ -1,10 +1,10 @@
 /** Lighting colours are sRGB inputs. Three converts once, before the linear scene pass. */
 export const daylight = {
   sky: '#77cbe7', horizon: '#e4f3e6', haze: 0xc3e1e6,
-  sun: 0xfff1cf, energy: 2.62, skyFill: 0xa3d4ff, bounce: 0xffbb77, fill: .44,
+  sun: 0xfff0cb, energy: 2.84, skyFill: 0x94cfff, bounce: 0xffbe77, fill: .42,
   shadowBias: -.00057, normalBias: .046,
   // Smaller steps for nearby geometry. Distant views retain the whole island.
-  focusStart: .96, minimumSpan: 78, span: 2.4,
+  focusStart: .90, minimumSpan: 58, span: 2.14,
 } as const;
 
 export function hazeRange(distance: number): [number, number] {
