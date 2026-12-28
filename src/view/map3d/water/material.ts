@@ -132,7 +132,13 @@ if (uWaterFlags.x > .5) {
   foam *= (.14+.43*speed) * smoothstep(.36,.81,swell+.25*ripple+.32*(crossWave-.5)) * fine;
   #ifdef COAST_FIELD
   // The open sea and the saved rectangle share a single world-space shelf.
-  float coast = max(0.,coastDistance(p));
+  float nearBeach = coastDistance(p);
+  // Carry the wave front around a promontory, letting the retreating
+  // film follow the underlying slope instead of cutting a straight line.
+  vec2 trace = vec2(.74,.48);
+  float arc = .25*(coastDistance(p+trace)+coastDistance(p-trace)
+    +coastDistance(p+vec2(trace.y,-trace.x))+coastDistance(p-vec2(trace.y,-trace.x)));
+  float coast = max(0.,mix(nearBeach,arc,.53)+.22*grad.x+.09*grad.y);
   float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
   float shelf = 1.-smoothstep(2.8,10.4,shoal);
   vec3 lagoon = mix(vec3(.48,.81,.593),vec3(.027,.557,.572),smoothstep(.0,3.75,shoal));
@@ -167,6 +173,8 @@ if (uWaterFlags.x > .5) {
   float froth = bubbleNet * band * (.18 + .62*lace + .22*crest);
   surf = max(surf,.79*sheet) + froth;
   surf *= smoothstep(.19,.51+rimWidth,coast+.21*grad.x);
+  float lapping = 1.-smoothstep(.031,.25+aa,abs(nearBeach-.39-.28*grad.x-.12*grad.y));
+  surf += lapping*(.19+.56*lace)*wash;
   foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea);
   #endif
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
