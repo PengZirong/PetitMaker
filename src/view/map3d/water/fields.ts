@@ -1,0 +1,82 @@
+import * as THREE from 'three';
+import { TerrainType, type GridState } from '../../../core/model/types';
+import { getCell } from '../../../core/model/grid-model';
+import { terrainCellAt } from '../../../core/grid/grid-convert';
+import { DIR_OFFSETS } from '../../../core/grid/directions';
+import { waterfallFacesAt } from '../../../core/domain/terrain/waterfall-geometry';
+import { cellSurfacePieces, pieceYAt, type SurfacePiece } from '../geometry/terrain/surface-pieces';
+import { TERRAIN_GRID } from '../../../core/game/profile';
+import { cellCornerWorld, zoneSurface } from '../geometry/coords';
+import type { FallSheet } from '../geometry/terrain/terrain-water';
+
+/** Dry direction, fraction of open sea and relative depth. Sampling the same world vertex in
+ *  adjoining buckets gives the same field, including across the offset terrain and zone grids.
+ *  Opposing shore vectors cancel mid-channel, even for a single-cell stream. */
+export function waterField(geometry: THREE.BufferGeometry, state?: GridState): void {
+  const points = geometry.getAttribute('position');
+  const field = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
+  const flow = new THREE.BufferAttribute(new Float32Array(points.count * 2), 2);
+  geometry.setAttribute('aWaterField', field);
+  geometry.setAttribute('aFlow', flow);
+  const cache = new Map<string, number>();
+  const cuts = new Map<number, SurfacePiece[]>();
+  const pours = new Map<number, ReturnType<typeof waterfallFacesAt>>();
+  for (let i = 0; i < points.count; i++) {
+    if (!state) { field.setXYZW(i, 0, 0, 1, 1); continue; } // outer sea strips
+    const { width, height } = state.template;
+    const u = points.getX(i) + width / 2, v = points.getZ(i) + height / 2;
+    const level = points.getY(i);
+    const key = u + ',' + v + ',' + level;
+    const first = cache.get(key);
+    if (first !== undefined) {
+      field.copyAt(i, field, first);
+      flow.copyAt(i, flow, first);
+      continue;
+    }
+    cache.set(key, i);
+    let sea = 0, wet = 0, bx = 0, bz = 0, fx = 0, fz = 0;
+    for (const du of [-1, 1]) for (const dv of [-1, 1]) {
+      const x = u + du * .002, y = v + dv * .002;
+      const cell = getCell(state.cells, Math.floor(x), Math.floor(y));
+      if (!cell || zoneSurface(cell.zone) === 'sea') { sea++; wet++; continue; }
+      const t = terrainCellAt(x, y);
+      const block = getCell(state.cells, t.x, t.y)?.terrain;
+      const id = t.y * width + t.x;
+      let submerged = block?.type === TerrainType.Water;
+      if (block?.corners?.some(c => c !== 'square')) {
+        let pieces = cuts.get(id);
+        if (!pieces) {
+          const origin = cellCornerWorld(t.x, t.y, width, height, TERRAIN_GRID);
+          pieces = cellSurfacePieces(state, t.x, t.y, origin.x, origin.z) ?? [];
+          cuts.set(id, pieces);
+        }
+        submerged = Math.abs(pieceYAt(pieces, x-width/2, y-height/2) - level) < .001;
+      }
+      if (!submerged) { bx += du; bz += dv; continue; }
+      wet++;
+      if (block?.type !== TerrainType.Water || block.elevation <= 0) continue;
+      let faces = pours.get(id);
+      if (!faces) { faces = waterfallFacesAt(state, t.x, t.y); pours.set(id, faces); }
+      for (const face of faces) {
+        const { dx, dy } = DIR_OFFSETS[face.flowDirection];
+        fx += dx; fz += dy;
+      }
+    }
+    const strength = Math.max(1, Math.hypot(fx, fz));
+    flow.setXY(i, fx / strength, fz / strength);
+    field.setXYZW(i, bx / 2, bz / 2, sea / Math.max(1, wet), wet / 4);
+  }
+}
+
+/** Actual lip and landing distances in world units, shared by every strip of the cascade. */
+export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallSheet[]): void {
+  const points = geometry.getAttribute('position');
+  const field = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
+  for (const sheet of sheets) {
+    for (let i = sheet.start; i < sheet.end; i++) {
+      const y = points.getY(i);
+      field.setXYZW(i, y - sheet.landing, sheet.top - y, sheet.out[0], sheet.out[1]);
+    }
+  }
+  geometry.setAttribute('aWaterField', field);
+}
