@@ -77,10 +77,14 @@ for(const map of maps){
  await page.evaluate(mode=>{
    const s=store.getState()
    const environment=['night','sunset','snow'].includes(mode)?mode:'day'
-   s.setRenderProfile({...s.renderProfile,environment,post:mode!=='raw',ultra:mode==='ultra'})
+   s.setRenderProfile({...s.renderProfile,environment,post:mode!=='raw',ao:mode!=='noao',contact:mode!=='noao',ultra:mode==='ultra'})
    s.setHighQualityPreview(mode!=='classic')
  },mode)
  await page.waitForFunction(mode=>!!liveScene().original.length===(mode!=='classic') && liveScene().profile===store.getState().renderProfile,mode)
+ if(mode==='noshadow')await page.evaluate(()=>{
+   const s=liveScene()
+   s.renderer.shadowMap.enabled=false
+ })
  if(mode==='unlit')await page.evaluate(()=>{
    // Last mode only. Restore just the stock directional, hemisphere and atmosphere.
    const s=liveScene()
