@@ -82,6 +82,14 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   // Dappled fringe of wild straw at the waterline, varied along the bank.
   float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
   lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.18+.67*(1.-top)));
+  // Retain broad variations beyond the instanced meadow window. A low,
+  // broken band of seed heads is filtered before it can alias in the distance.
+  float fieldScale = smoothstep(.037,.109,footprint) * top * (1.-damp) * uLand.y;
+  vec2 pasture = soil * .117;
+  float meadow = meadowNoise(pasture + .12 * landPatch);
+  float seedHead = smoothstep(.68,.92,grain) * smoothstep(.39,.68,meadow);
+  lawn = mix(lawn, lawn * mix(vec3(.72,.79,.93),vec3(1.22,1.09,.92),meadow)
+    + seedHead * vec3(.126,.098,.015), fieldScale);
   float foot = (1.-smoothstep(.015,.099,p.y+(.5-fringe)*.109)) * uLand.x;
   diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
 } else if (diffuseColor.r > diffuseColor.b) {

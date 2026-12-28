@@ -18,10 +18,11 @@ function sample(x: number, z: number): number {
 
 // The fringe sits on the preserved slab edge. A single triangle per notch
 // projects away from the bank so snow shading catches the same outline.
-function fringe(mesh: MeshData, at: Along, length: number, seed: number, color: Rgb): void {
-  const count = Math.max(1, Math.round(length * 11));
+function fringe(mesh: MeshData, at: Along, length: number, seed: number, color: Rgb, insetA: boolean, insetB: boolean): void {
+  const count = Math.max(1, Math.round(length * (8 + seed * 7)));
   for (let i = 0; i < count; i++) {
     const v = sample(seed, i + .13), span = length / count;
+    if (v < .17 || (insetA && i*span < .21) || (insetB && (count-1-i)*span < .21)) continue;
     const start = mesh.positions.length / 3;
     mesh.positions.push(...at(i*span, 0, GROUND_SLAB_Y),
       ...at((i+.3+.4*v)*span, .037+.062*v, GROUND_SLAB_Y+.006+.024*v),
@@ -48,17 +49,17 @@ function tuft(mesh: MeshData, at: Along, s: number, seed: number): void {
 // instance list. The lip of the cap is buried below the local waterline.
 function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number): void {
   const base = mesh.positions.length / 3;
-  const tint = .4 + seed * .26;
+  const tint = .31 + seed * .26;
   const point = (p: Point, light: number) => {
     mesh.positions.push(...p);
     const c = tint * light;
     mesh.colors.push(c, c * .987, c * 1.022);
   };
-  point(at(s + .013, .102, SEA_Y + .032 + .094 * size), 1.15);
+  point(at(s + .013, .161, SEA_Y + .039 + .126 * size), 1.15);
   for (let i = 0; i < 6; i++) {
     const a = Math.PI * i / 3 + seed;
     const radius = (.77 + .23 * sample(i, seed)) * size;
-    point(at(s + .139 * radius * Math.cos(a), .085 + .054 * radius * Math.sin(a), SEA_Y - .031), .86);
+    point(at(s + .154 * radius * Math.cos(a), .143 + .114 * radius * Math.sin(a), SEA_Y - .025), .86);
     mesh.index.push(base, base + 1 + (i + 1) % 6, base + 1 + i);
   }
 }
@@ -67,7 +68,7 @@ function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number
 // bridges its two banks; the river mesh and the editable corner stay put.
 // Each directed loop visits a corner once, at the start of the outgoing edge.
 function bend(r: Region, at: Along, seed: number, color: Rgb): void {
-  const reach = .325 + .115 * seed;
+  const reach = .412 + .071 * seed;
   const wet = (s: number, out: number) => {
     const [x, , z] = at(s, out, 0);
     return r.riverbed.submergedAt(x, z);
@@ -81,7 +82,7 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
     const angle = Math.PI * .5 * t;
     const s = reach * (1 - Math.cos(angle)), out = reach * (1 - Math.sin(angle));
     return [at(s, out, GROUND_SLAB_Y - .011 * Math.sin(Math.PI*t)),
-      at(s + .058*(1-t), out + .058*t, SEA_Y - .019)] as const;
+      at(s + .027*(1-t), out + .027*t, SEA_Y - .019)] as const;
   };
   const root = at(0,0,GROUND_SLAB_Y);
   let prev = edge(0);
@@ -135,13 +136,22 @@ export function shoreProfile(r: Region, a: Pt, b: Pt, bottom: number, color: Rgb
     }
     prev = next;
   }
-  if (!sea && length > .085) fringe(mesh, at, length, seed, color);
+  const inside = (s: number) => {
+    const [x,,z] = at(s,.02,0);
+    return !wet(x,z);
+  };
+  const inlet = !sea && inside(-.02);
+  if (!sea && length > .085) fringe(mesh, at, length, seed, color, inlet, inside(length+.02));
   // Do not scatter on fine manually trimmed slivers or over their ends.
   if (length < .36) return;
   if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);
-  if (seed < .42) {
+  if (inlet) {
+    // Nest an asymmetric group of stones against the toe of each inward turn.
+    pebble(mesh, at, .24, 1.12 + .18*seed, seed);
+    pebble(mesh, at, .123, .86, sample(seed, 3));
+  } else if (seed < .42) {
     pebble(mesh, at, length * .43, .64 + seed * .84, sample(seed, 1));
     if (length > .47 && seed < .21) pebble(mesh, at, length * .77, .42 + seed * .86, sample(seed, 2));
   }
-  if (!sea && seed > .51) tuft(mesh, at, length * .52, seed);
+  if (!sea && !inlet && seed > .51) tuft(mesh, at, length * .52, seed);
 }

@@ -22,14 +22,11 @@ export function cloudSky(env: RenderProfile['environment']): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024; canvas.height = 512;
   const c = canvas.getContext('2d')!;
-  const ramp = c.createLinearGradient(0, 0, 0, 285);
-  ramp.addColorStop(0, palette.sky);
-  ramp.addColorStop(1, palette.horizon);
-  c.fillStyle = ramp;
+  c.fillStyle = palette.sky;
   c.fillRect(0,0,1024,512);
   if (env === 'night') {
     c.fillStyle = '#fff6cb';
-    for (let i = 1; i <= 180; i++) c.fillRect(1024 * random(i), 208 * random(-i), 1.35, 1.35);
+    for (let i = 1; i <= 180; i++) c.fillRect(1024 * random(i), 76 * random(-i), 1.35, 1.35);
   }
   // Paint distant flattened wisps under rounded cumulus. Repeat the lobes
   // that cross the wrap edge, so an orbit can cross north without a pop.
@@ -38,16 +35,16 @@ export function cloudSky(env: RenderProfile['environment']): THREE.Texture {
     for (let i = 1; i <= n; i++) {
       const id = i + pass * 23;
       const x = (i - .5 + .65 * (random(id) - .5)) * 1024 / n;
-      const y = (pass ? 79 : 70) * random(-id) + (pass ? 37 : 45);
+      const y = (pass ? 38 : 33) * random(-id) + (pass ? 24 : 31);
       const scale = .48 + .74 * random(id * 42);
       const w = (pass ? 35 : 46) * scale;
-      const h = (pass ? 21 : 4) * scale;
+      const h = (pass ? 14 : 3) * scale;
       const paint = c.createLinearGradient(0, y-h, 0, y+h*.65);
       paint.addColorStop(0, palette.cloud);
       paint.addColorStop(.62, palette.cloud);
       paint.addColorStop(1, env === 'night' ? '#38346439' : env === 'sunset' ? '#da92aa54' : '#b5d9ef48');
       c.fillStyle = paint;
-      c.globalAlpha = pass ? .92 : .42;
+      c.globalAlpha = pass ? .82 : .37;
       c.beginPath();
       for (let k = -1; k <= 1; k++) {
         if (Math.abs(x + 1024*k - 512) > 512 + w*2) continue;
@@ -62,6 +59,19 @@ export function cloudSky(env: RenderProfile['environment']): THREE.Texture {
       c.fill();
     }
   }
+  // The outer sea fades into the background. Wash out low cloud banks
+  // before that transition so they cannot appear under the water surface.
+  c.globalAlpha = 1;
+  const veil = c.createLinearGradient(0, 45, 0, 72);
+  veil.addColorStop(0, palette.sky + '00');
+  veil.addColorStop(1, palette.sky);
+  c.fillStyle = veil;
+  c.fillRect(0, 45, 1024, 27);
+  const horizon = c.createLinearGradient(0, 72, 0, 252);
+  horizon.addColorStop(0, palette.sky);
+  horizon.addColorStop(1, palette.horizon);
+  c.fillStyle = horizon;
+  c.fillRect(0, 72, 1024, 440);
   const texture = new THREE.CanvasTexture(canvas);
   texture.name = 'preview-sky-strip';
   texture.wrapS = THREE.RepeatWrapping;

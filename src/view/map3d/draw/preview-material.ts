@@ -65,7 +65,8 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
         float upness = max(0.,inverseTransformDirection(normal,viewMatrix).y);
         vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
         float shadeCloud = smoothstep(.51,.86, meadowNoise(skyUV));
-        outgoingLight *= 1. - .16 * shadeCloud;
+        // Skylight still reaches the blue channel under a passing cloud.
+        outgoingLight *= 1. - vec3(.245,.202,.112) * shadeCloud;
         float frost = smoothstep(.58,.94,upness) * smoothstep(-.14,-.025,vGridW.y) * uSceneStyle.y;
         outgoingLight = mix(outgoingLight, vec3(.77,.86,.96) * (.63 + .4 * clamp(length(reflectedLight.directDiffuse) / max(.01, length(diffuseColor.rgb)),0.,1.)), frost);
         #include <opaque_fragment>
