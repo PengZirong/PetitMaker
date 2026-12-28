@@ -13,6 +13,7 @@ import { DEEP_WATER, zoneColor, waterColor } from '../../draw/palette';
 import type { TerrainMeshes } from '../types';
 import { emptyMesh, pushPolyTop, quad } from '../mesh-emit';
 import { PLACEMENT_GRID } from '../../../../core/game/profile';
+import { shoreProfile } from './shore-profile';
 import type { CellAt, Region } from './terrain-geometry';
 
 const SLAB = GROUND_SLAB_Y; // land-slab top height (shared: object placement stands on it)
@@ -80,16 +81,16 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
       const right = riverbed.submergedAt(mx + nx, mz + nz), left = riverbed.submergedAt(mx - nx, mz - nz);
       if (left === right) continue;
       const [p, q] = left ? [a, b] : [b, a];
-      quad(ground, [[p[0], floor, p[1]], [q[0], floor, q[1]], [q[0], SLAB, q[1]], [p[0], SLAB, p[1]]], zc);
+      shoreProfile(r, p, q, floor, zc, false);
     }
   }
   // Underground skirt where land meets the sea (or the map edge): a solid wall down to
   // GROUND_BOTTOM so the shoreline has body and the transition to void hides the edge at grazing
   // camera angles. Only the exposed (void-facing) sides.
-  if (voidAt(state, x - 1, y)) quad(ground, [[gx0, GROUND_BOTTOM, gz1], [gx0, GROUND_BOTTOM, gz0], [gx0, SLAB, gz0], [gx0, SLAB, gz1]], zc);
-  if (voidAt(state, x + 1, y)) quad(ground, [[gx1, GROUND_BOTTOM, gz0], [gx1, GROUND_BOTTOM, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
-  if (voidAt(state, x, y - 1)) quad(ground, [[gx0, GROUND_BOTTOM, gz0], [gx1, GROUND_BOTTOM, gz0], [gx1, SLAB, gz0], [gx0, SLAB, gz0]], zc);
-  if (voidAt(state, x, y + 1)) quad(ground, [[gx1, GROUND_BOTTOM, gz1], [gx0, GROUND_BOTTOM, gz1], [gx0, SLAB, gz1], [gx1, SLAB, gz1]], zc);
+  if (voidAt(state, x - 1, y)) shoreProfile(r, [gx0, gz0], [gx0, gz1], GROUND_BOTTOM, zc, true);
+  if (voidAt(state, x + 1, y)) shoreProfile(r, [gx1, gz1], [gx1, gz0], GROUND_BOTTOM, zc, true);
+  if (voidAt(state, x, y - 1)) shoreProfile(r, [gx1, gz0], [gx0, gz0], GROUND_BOTTOM, zc, true);
+  if (voidAt(state, x, y + 1)) shoreProfile(r, [gx0, gz1], [gx1, gz1], GROUND_BOTTOM, zc, true);
 }
 
 /** Whether (nx, ny) lies outside the map frame. */

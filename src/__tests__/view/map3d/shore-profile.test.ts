@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { makeState, setTerrain, setZone } from '../../_support/map-state';
+import { TerrainType } from '../../../core/model/types';
+import { OFF_MAP_ZONE } from '../../../core/game/zones';
+import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
+import { surfaceAt } from '../../../view/map3d/geometry/terrain/pick';
+import { SEA_Y, GROUND_SLAB_Y } from '../../../view/map3d/geometry/coords';
+
+describe('preview shore profile', () => {
+  it('uses the same bank profile across chunks and keeps the river grid intact', () => {
+    const state = makeState(32,16);
+    for (let x=12; x<=20; x++) setTerrain(state,x,6,TerrainType.Water,0);
+    const edge = (cx: number) => {
+      const classic = buildChunkTerrain(state,cx,0);
+      const { ground, water } = buildChunkTerrain(state,cx,0,true);
+      expect(water).toEqual(classic.water);
+      expect(ground.colors.length).toBe(ground.positions.length);
+      expect(ground.uv?.length).toBe(ground.positions.length / 3 * 2);
+      const points = new Set<string>();
+      for (let i=0; i<ground.positions.length; i+=3) {
+        const x = ground.positions[i]!, y = ground.positions[i+1]!, z = ground.positions[i+2]!;
+        if (x === 0 && y < GROUND_SLAB_Y && z >= -2.5 && z <= -2.36) points.add([y,z].join(','));
+      }
+      return [...points].sort();
+    };
+    const before = surfaceAt(state,0,-2.49);
+    expect(before?.kind).toBe('water');
+    const a = edge(0);
+    expect(a.length).toBeGreaterThan(2);
+    expect(edge(1)).toEqual(a);
+    expect(surfaceAt(state,0,-2.49)).toEqual(before);
+  });
+
+  it('keeps the original coastline top while varying the shallow toe by at most .14 cells', () => {
+    const state = makeState(12,12);
+    for (let x=0; x<12; x++) setZone(state,x,6,OFF_MAP_ZONE);
+    const classic = buildChunkTerrain(state,0,0);
+    const { ground } = buildChunkTerrain(state,0,0,true);
+    const toe = new Set<number>();
+    for (let i=0; i<ground.positions.length; i+=3) {
+      const y = ground.positions[i+1]!, z = ground.positions[i+2]!;
+      if (z >= 0 && z < .5 && y === SEA_Y - .033) toe.add(z);
+      if (y === GROUND_SLAB_Y && z >= 0 && z < .5) expect(z).toBe(0);
+    }
+    expect(toe.size).toBeGreaterThan(4);
+    expect(Math.max(...toe)).toBeLessThan(.14);
+    expect(classic.ground.positions.length).toBeLessThan(ground.positions.length);
+    expect(buildChunkTerrain(state,0,0,false,true).ground.positions).toEqual(classic.ground.positions);
+    expect(buildChunkTerrain(state,0,0,true).ground).toEqual(ground);
+  });
+});
