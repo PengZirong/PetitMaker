@@ -93,3 +93,30 @@ it('does not upload identical contact slots while the wind moves, but follows a 
   mesh.material.dispose();
   mesh.dispose();
 });
+
+it('moves nearby leaf shadows without a second upload and drops them at night or with wind off', () => {
+  const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2);
+  mesh.setMatrixAt(1,new THREE.Matrix4().makeTranslation(30,0,0));
+  const group: InstanceGroup = { mesh, geo: mesh.geometry, capacity: 2, isModel: true, instances: [], boundsStale: false };
+  const groups = new Map([['m:tree-apple',group],['m:flower-rose',group]]);
+  const focus = new THREE.Vector3();
+  const batch = scene.children[0] as THREE.InstancedMesh;
+  contacts.setBreeze(1,true);
+  contacts.update(groups,focus,true);
+  expect(batch.count).toBe(6);
+  expect(Array.from(batch.geometry.getAttribute('footprint').array.slice(0,6))).toEqual([11,0,0,12,10,10]);
+  const revision = batch.instanceMatrix.version;
+  contacts.setBreeze(2,true);
+  contacts.update(groups,focus,true);
+  expect(batch.instanceMatrix.version).toBe(revision);
+  contacts.update(groups,focus,true,true);
+  expect(batch.count).toBe(4);
+  contacts.setBreeze(2,false);
+  contacts.update(groups,focus,true);
+  expect(batch.count).toBe(4);
+  contacts.dispose();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  mesh.dispose();
+});

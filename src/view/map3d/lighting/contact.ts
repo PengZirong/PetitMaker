@@ -9,23 +9,41 @@ import { ROAD_DECAL_LIFT, SPAN_DECK_CLEARANCE, WATER_RECESS } from '../geometry/
 export class ContactLayer {
   // A footprint type cannot be inferred from scale: short bridges and broad
   // trees may have identical transforms, but need different shadow rolloffs.
-  private readonly kind = new THREE.InstancedBufferAttribute(new Float32Array(768), 1)
+  private readonly kind = new THREE.InstancedBufferAttribute(new Float32Array(1024), 1)
     .setUsage(THREE.DynamicDrawUsage);
   private readonly extent = new THREE.Vector3();
   private readonly center = new THREE.Vector3();
   private readonly plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private readonly breeze = { value: new THREE.Vector2() };
   private readonly material = new THREE.ShaderMaterial({
+    uniforms: { uBreeze: this.breeze },
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     vertexShader: `
       varying vec2 coord;
       varying float vShape;
+      uniform vec2 uBreeze;
+      varying float vGust;
       attribute float footprint;
       void main() {
         coord = uv * 2. - 1.;
         vShape = footprint;
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
+        vec4 world = instanceMatrix * vec4(position,1.);
+        vGust = 0.;
+        if (footprint >= 11.) {
+          // Use the same undisturbed planting position and world wind
+          // as leaf tips and shoots. Only the light fringe moves.
+          vec2 origin = instanceMatrix[3].xz;
+          float phase = dot(origin,vec2(.48,.32)) + uBreeze.x*1.72;
+          vGust = sin(phase);
+          bool tree = footprint == 11.;
+          float height = tree ? 2.48 : .53;
+          world.xz -= vec2(-.94,.23)*height/1.23;
+          world.xz += vec2(.8,.31)*vGust*(tree ? .079 : .027);
+        }
+        gl_Position = projectionMatrix * modelViewMatrix * world;
       }`,
     fragmentShader: `
+      varying float vGust;
       varying vec2 coord;
       varying float vShape;
       void main() {
@@ -74,13 +92,21 @@ export class ContactLayer {
           float open = shape == 5. ? 1. : 1.-smoothstep(-.72,.07,coord.x);
           strength = .32*pole*(1.-smoothstep(.68,1.,edge.x))*open;
         }
+        if (shape >= 11.) {
+          // A few broken lobes at the edge of the crown catch ground
+          // that falls between texels of the static directional map.
+          vec2 q = coord + .026*vGust*vec2(1.,-.7);
+          float spots = sin(q.x*13. + q.y*7. + vGust*.19) * cos(q.y*14. - q.x*3.);
+          float rim = 1.-smoothstep(.44,.94,length(q)+.091*spots);
+          strength = rim * (shape == 11. ? .146 : .224) * (.74 + .26*spots);
+        }
         vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
         if (shape == 4.) ink = vec3(1.,.48,.056);
         gl_FragColor = vec4(ink,strength);
         #include <colorspace_fragment>
       }`,
   });
-  private readonly shadows = new THREE.InstancedMesh(this.plane, this.material, 768);
+  private readonly shadows = new THREE.InstancedMesh(this.plane, this.material, this.kind.count);
   private readonly revision = new InstanceRevision();
   private readonly local = new THREE.Matrix4();
   private readonly world = new THREE.Matrix4();
@@ -96,12 +122,18 @@ export class ContactLayer {
     scene.add(this.shadows);
   }
 
+  setBreeze(time: number, enabled: boolean): void {
+    this.breeze.value.set(time, Number(enabled));
+  }
+
   update(groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3, enabled: boolean, night = false): void {
-    if (!this.revision.changed(groups,focus,enabled ? (night ? 2 : 1) : 0)) return;
+    const wind = !night && this.breeze.value.y > 0;
+    if (!this.revision.changed(groups,focus,enabled ? (night ? 2 : wind ? 3 : 1) : 0)) return;
     const mesh = this.shadows;
     const [x,y,z] = daylight.direction;
     mesh.count = 0;
     if (!enabled) return;
+    let fringes = 0;
     for (const [key, group] of groups) {
       const bridge = key.startsWith('m:bridge-');
       const tree = key.startsWith('m:tree-');
@@ -149,6 +181,18 @@ export class ContactLayer {
           this.world.setPosition(this.eye.x+dx*.5, this.eye.y+ROAD_DECAL_LIFT+.004, this.eye.z+dz*.5);
           this.kind.setX(mesh.count, lamp ? 5 : 6);
           mesh.setMatrixAt(mesh.count++, this.world);
+          group.mesh.getMatrixAt(i, this.world);
+        }
+        // Keep space for contact shadows on dense maps. A near field of
+        // plants shares the contact draw instead of rerendering a shadow map.
+        if (wind && (tree || key.startsWith('m:flower-')) && fringes < 256 && mesh.count+1 < mesh.instanceMatrix.count
+          && this.eye.distanceToSquared(focus) < 324) {
+          fringes++;
+          this.kind.setX(mesh.count,tree ? 11 : 12);
+          const size = tree ? 3.51 : .681;
+          this.world.makeScale(size,1,size);
+          this.world.setPosition(this.eye.x,this.eye.y+ROAD_DECAL_LIFT+.003,this.eye.z);
+          mesh.setMatrixAt(mesh.count++,this.world);
           group.mesh.getMatrixAt(i, this.world);
         }
         const seat = key === 'm:furniture-sunflower-lounger';
