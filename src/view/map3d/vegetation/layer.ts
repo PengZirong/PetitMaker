@@ -9,9 +9,10 @@ export interface VegetationOptions {
   trees: boolean;
   grass: boolean;
   wind: boolean;
+  snow?: boolean;
 }
 
-function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind: THREE.IUniform<number>) {
+function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind: THREE.IUniform<number>, snow: THREE.IUniform<number>) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const base = mat.onBeforeCompile;
@@ -20,6 +21,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
     base.call(mat, shader, renderer);
     shader.uniforms.uPlantTime = time;
     shader.uniforms.uWind = wind;
+    shader.uniforms.uSnowDust = snow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
       attribute float aFlex;
@@ -39,7 +41,11 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
       varying float vFoliage;
+      uniform float uSnowDust;
     `).replace('#include <opaque_fragment>', /* glsl */ `
+      float powdered = smoothstep(.04,.74,inverseTransformDirection(normal,viewMatrix).y);
+      outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
+        vFoliage * uSnowDust * powdered);
       float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim + (gl_FrontFacing ? .0 : .12));
@@ -52,6 +58,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
 /** Reuse the live instance slots (transforms, hidden layers, previews and picking). Never
  * overwrite the shared model cache or group.geo, which remain the editor's sizing reference. */
 export class VegetationLayer {
+  private snow = { value: 0 };
   private wind = { value: 0 };
   private mat: THREE.MeshLambertMaterial;
   private cache = new Map<string, THREE.BufferGeometry | null>();
@@ -60,12 +67,13 @@ export class VegetationLayer {
   animated = false;
 
   constructor(private scene: THREE.Scene, fade: ProximityFade, time: THREE.IUniform<number>) {
-    this.mat = foliageMaterial(fade, time, this.wind);
+    this.mat = foliageMaterial(fade, time, this.wind, this.snow);
   }
 
   update(state: GridState, groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3,
     distance: number, options: VegetationOptions): void {
     const detail = treeDetail(distance);
+    this.snow.value = Number(!!options.snow);
     this.wind.value = options.wind && detail > 0 ? 1 : 0;
     if (options.trees) {
       for (const [key, group] of groups) {

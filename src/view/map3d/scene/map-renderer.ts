@@ -5,6 +5,7 @@
  * the controls settle), and disposes everything on teardown.
  */
 import { addProximityFade, createProximityFade } from '../draw/proximity-fade';
+import { ContactLayer } from '../lighting/contact';
 import { AssetLayer } from '../assets/layer';
 import { VegetationLayer, type VegetationOptions } from '../vegetation/layer';
 import { LiteFrameBudget } from './lite-frame-budget';
@@ -173,6 +174,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private boxWatch: ResizeObserver | null = null;
   private disposed = false;
   onPerformanceLimit: (() => void) | null = null;
+  private contacts?: ContactLayer;
   private assets?: AssetLayer;
   private vegetation?: VegetationLayer;
   private vegetationOptions: VegetationOptions = { trees: true, grass: true, wind: true };
@@ -247,6 +249,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     if (enabled === !!this.original.length) return;
     this.stopWater();
     if (enabled) {
+      if (!this.lite) this.contacts = new ContactLayer(this.scene);
       this.assets = new AssetLayer(this.renderer, this.fade, () => {
         this.recastShadows();
         this.requestRender();
@@ -258,6 +261,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
         previewMaterial(this.modelMat, 'object', this.streamTime));
       this.stopMotionWatch = onReducedMotionChange(this.requestRender);
     } else {
+      this.contacts?.dispose();
+      this.contacts = undefined;
       this.assets?.dispose();
       this.assets = undefined;
       this.vegetation?.dispose();
@@ -490,12 +495,14 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
+    this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52);
     this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position);
     if (this.vegetation) {
       const options = this.vegetationOptions;
       const distance = this.controls.getDistance();
       this.vegetation.update(this.meshState(), this.instances.groups, this.controls.target,
         this.lite ? Math.max(35, distance) : distance * (this.profile.ultra ? .62 : 1), {
+          snow: this.profile.environment === 'snow',
           trees: options.trees,
           grass: options.grass && !this.hiddenLayers.size,
           wind: options.wind && !this.lite && !isMotionReduced(),
@@ -1013,6 +1020,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.unwatchContext();
     this.sceneViews?.dispose();
+    this.contacts?.dispose();
     this.cam.dispose();
     this.assets?.dispose();
     this.vegetation?.dispose();

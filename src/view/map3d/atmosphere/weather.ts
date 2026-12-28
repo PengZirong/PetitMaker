@@ -7,7 +7,7 @@ export const weather = {
   sunset: { sky: '#8c80ba', horizon: '#ffcb8d', haze: 0xffb489, sun: 0xffab68, energy: 2.48,
     skyFill: 0xb6b1fe, bounce: 0xff8361, fill: .5, ambient: .65, cloud: '#ffd8b3ba' },
   night: { sky: '#182345', horizon: '#586ba1', haze: 0x384e7b, sun: 0x99beff, energy: .82,
-    skyFill: 0x718cdd, bounce: 0x624579, fill: .46, ambient: .18, cloud: '#7281b53d' },
+    skyFill: 0x739ee8, bounce: 0x624579, fill: .58, ambient: .20, cloud: '#7281b53d' },
   snow: { sky: '#91b8d1', horizon: '#e8f2ff', haze: 0xd3e4fa, sun: 0xfff6f2, energy: 1.96,
     skyFill: 0xc7e5ff, bounce: 0xd9edff, fill: .78, ambient: 1, cloud: '#fdfdffcc' },
 };

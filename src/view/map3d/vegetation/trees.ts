@@ -66,9 +66,9 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const a = phase + k * 2.39996;
       const y = seedHash01(seed + i, k) * 1.22 - 0.49;
       const r = spread * Math.sqrt(1 - y * y) * (1 - y * (pine ? 0.54 : 0.14));
-      const anchor = radial(a, r * 0.87, y * height).add(center);
-      const color = low.clone().lerp(high, 0.35 + y * 0.29);
-      const tip = color.clone().lerp(sun, 0.23 + 0.24 * seedHash01(seed + k, i));
+      const anchor = radial(a, r * 0.937, y * height).add(center);
+      const color = low.clone().lerp(high, 0.45 + y * 0.29);
+      const tip = color.clone().lerp(sun, 0.30 + 0.24 * seedHash01(seed + k, i));
       const length = 0.22 + 0.11 * seedHash01(seed, k);
       for (let j = -1; j <= 1; j++) {
         const axis = radial(a + j * 0.66, length * (j ? 0.81 : 1),
