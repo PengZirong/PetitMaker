@@ -155,7 +155,7 @@ if (uWaterFlags.x > .5) {
   vec3 aquamarine = mix(vec3(.015,.263,.202),vec3(.046,.525,.455),
     smoothstep(.15,.89,swell+.23*grad.y));
   pool = mix(pool,aquamarine,.63*windowLight);
-  pool += vec3(.46,.68,.36)*lightNet*windowLight;
+  pool += vec3(.37,.56,.31)*lightNet*windowLight*(.61+.39*smoothstep(1.1,2.8,coast));
   // Angled broken waves roll ashore. Suppress details smaller than a pixel.
   float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
   float bore = coast*3.34 + t*2.14 + crossSea;
@@ -174,7 +174,20 @@ if (uWaterFlags.x > .5) {
   surf = max(surf,.79*sheet) + froth;
   surf *= smoothstep(.19,.51+rimWidth,coast+.21*grad.x);
   float lapping = 1.-smoothstep(.031,.25+aa,abs(nearBeach-.39-.28*grad.x-.12*grad.y));
-  surf += lapping*(.19+.56*lace)*wash;
+  float filmEdge = swashLine(p,t);
+  float trail = 1.-smoothstep(.032,.18+aa,abs(nearBeach-filmEdge));
+  surf += max(trail*.61,lapping*(.13+.32*lace)*wash);
+  // A distinct offshore breaker, separated from the foam and the
+  // refracted grid on the bottom by an unbroken strip of teal.
+  float direction = dot(p,vec2(.51,-.38));
+  float swellFront = coast-3.93+.43*sin(direction+.72*t)+.22*sin(direction*2.2+t)+.46*grad.x;
+  float advancing = .49*sin(.93*t+direction*.43);
+  float gap = abs(swellFront+advancing);
+  float waveTip = 1.-smoothstep(.033,.21+aa,gap);
+  float wake = (1.-smoothstep(.034,.63+aa,gap)) * smoothstep(.24,.77,crossWave+.41*grad.x);
+  float crestLight = smoothstep(.23,.75,swell+.28*cos(direction*1.2+t));
+  surf += (waveTip*.62 + wake*.53)*(.34+.66*crestLight);
+  pool *= 1.-sea*vec3(.18,.16,.11)*(1.-smoothstep(.03,.65,abs(swellFront+advancing+.32)));
   foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea);
   #endif
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);

@@ -156,7 +156,7 @@ export class TerrainLayer3D {
       this.restore.push(previewMaterial(this.fallMat, 'fall', time),
         previewMaterial(this.opaqueMat, 'ground', time), previewMaterial(this.wetMat, 'water', time));
       this.coast = new CoastField(this.host.meshState());
-      this.coast.bind(this.opaqueMat, false);
+      this.coast.bind(this.opaqueMat, false, this.waterFlags);
       this.coast.bind(this.wetMat, true);
       if (this.outerWater) {
         // Depth-based outlines must see one continuous surface across the saved grid edge.

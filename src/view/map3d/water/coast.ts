@@ -89,17 +89,26 @@ export class CoastField {
 
   /** Called after previewMaterial, which owns restoration of the original
    * hooks and program key. The same sampler is used on ground and water. */
-  bind(material: THREE.Material, wet: boolean): void {
+  bind(material: THREE.Material, wet: boolean, flags = new THREE.Vector4(1,1,1,1)): void {
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey();
     material.customProgramCacheKey = () => key + '|coast-rg-swash';
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
+      shader.uniforms.uTideFlags = { value: flags };
       shader.uniforms.uCoast = { value: this.texture };
       shader.uniforms.uCoastSize = { value: this.size };
       shader.fragmentShader = '#define COAST_FIELD\n' + shader.fragmentShader.replace('#include <common>', `
         #include <common>
+        uniform vec4 uTideFlags;
         uniform sampler2D uCoast;
+        // A continuous arrival time on both the dry slab and translucent
+        // water. Successive fronts cross the coast at a shallow angle.
+        float swashLine(vec2 s,float t) {
+          float along = dot(s,vec2(.61,-.52));
+          float arc = sin(along*.89+.51*sin(along*.43));
+          return .03+.31*sin(1.52*t+along*.39+.6*arc)+.18*arc+.066*sin(along*5.+t);
+        }
         uniform vec2 uCoastSize;
         float coastDistance(vec2 p) {
           return (texture2D(uCoast, p / uCoastSize + .5).r * 2. - 1.) * ${REACH.toFixed(1)};
@@ -160,6 +169,16 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     diffuseColor.rgb += vec3(.081,.062,.038)*lip*apron*sandShare;
     float waterFilm = smoothstep(-.62,.52,tide+.61*eddy+.13*sandGrain);
     diffuseColor.rgb = mix(diffuseColor.rgb,wading,max(slope,waterFilm*.53)*apron*sandShare);
+
+    // A millimetre-thin wet film on the apron. Both render passes use
+    // the same world-space run-up, even on the inside of a narrow cove.
+    float runup = swashLine(s,uStreamTime*uTideFlags.y);
+    float flow = tide - runup + .116*sandGrain + .088*eddy;
+    float rimFoam = 1.-smoothstep(.037,.182+coastPixel,abs(flow));
+    float film = smoothstep(-.15,.37,flow)*apron*sandShare*uTideFlags.x;
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.149,.383,.291),film*.61);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.89,.982,.922),
+      rimFoam*apron*sandShare*uTideFlags.x*(.56+.31*sandGrain+.18*eddy));
 
     // Jittered pairs of shell chips cast a tiny warm shadow in the drift
     // line. Fade the print before its narrow axis falls below a pixel.
