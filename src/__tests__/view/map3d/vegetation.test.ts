@@ -185,3 +185,18 @@ it('restores the same crown after layer changes and releases cached LODs on tear
   geo.dispose();
   material.dispose();
 });
+
+it('confines rim tufts to exposed mountain faces and drops them with their hidden layer', () => {
+  const state = makeState();
+  setTerrain(state, 5, 5, TerrainType.Mountain, 2);
+  setTerrain(state, 6, 5, TerrainType.Mountain, 2);
+  const scene = new THREE.Scene();
+  const plants = new VegetationLayer(scene, createProximityFade(), { value: 0 });
+  const flags = { trees: false, wind: false, grass: true };
+  plants.update(state, new Map(), new THREE.Vector3(), 10, flags);
+  const rim = scene.getObjectByName('meadow:rim') as THREE.InstancedMesh;
+  expect(rim.count).toBe(6);
+  plants.update(state, new Map(), new THREE.Vector3(), 10, { ...flags, grass: false });
+  expect(scene.getObjectByName('meadow:rim')).toBeUndefined();
+  plants.dispose();
+});

@@ -7,16 +7,31 @@ import { surfaceY } from '../geometry/coords';
 import { ensureFadeRadius } from '../draw/proximity-fade';
 import { PlantShape, radial } from './shapes';
 
-const kinds = ['grass', 'flowers', 'shrub', 'litter'] as const;
+const kinds = ['grass', 'flowers', 'shrub', 'litter', 'rim'] as const;
 type Kind = typeof kinds[number];
 const seed = 229;
 const radius = 24;
 const tile = 8;
+const edges = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 
 function groundShape(kind: Kind): THREE.BufferGeometry {
   const g = new PlantShape();
   const deep = new THREE.Color('#4e9638'), light = new THREE.Color('#d5e876');
-  if (kind === 'shrub') {
+  if (kind === 'rim') {
+    // The roots sit just inside the quarter-circle of the rolled summit.
+    // Keep the fringe in its own non-pickable batch, never in the solid manifold.
+    for (let k = 0; k < 15; k++) {
+      const s = hashInts01(seed, 798, k);
+      const x = (k - 7) * .056;
+      const drift = .048 * (hashInts01(seed, 529, k) - .5);
+      g.leaf(new THREE.Vector3(x, -.049, .406), new THREE.Vector3(drift, .08 + .049*s, .083 + .043*s),
+        .039 + .018*s, [new THREE.Color('#42762b'), new THREE.Color('#aacc47')], [.024, .003]);
+      if (k % 2 === 0) {
+        g.leaf(new THREE.Vector3(x, -.103, .466), new THREE.Vector3(-drift, -.067-.081*s, .081),
+          .061, [new THREE.Color('#6cae35'), deep], [.01, .001]);
+      }
+    }
+  } else if (kind === 'shrub') {
     for (let i = 0; i < 3; i++) g.tuft(radial(i * 2.1, 0.096, 0.094 + i * 0.025), new THREE.Vector3(0.14, 0.17, 0.14),
       [new THREE.Color('#286445'), light], [6, 4], [0.025]);
   } else if (kind === 'litter') {
@@ -105,6 +120,20 @@ export class Meadow {
     const m = new THREE.Matrix4();
     for (let z = Math.max(1, cz - radius); z < Math.min(height, cz + radius); z++) {
       for (let x = Math.max(1, cx - radius); x < Math.min(width, cx + radius); x++) {
+        const t = state.cells[z]?.[x]?.terrain;
+        if (t?.type === TerrainType.Mountain && grassHeight(state, this.blocked, x, z) !== null) {
+          for (let i = 0; i < 4; i++) {
+            const [dx, dz] = edges[i]!;
+            const n = state.cells[z + dz]?.[x + dx];
+            if (!n || (n.terrain && (n.terrain.type !== TerrainType.Mountain || n.terrain.elevation >= t.elevation))) continue;
+            const rim = this.batch('rim');
+            if (rim.count >= rim.instanceMatrix.count) break;
+            m.makeRotationY(i * Math.PI / 2);
+            m.elements[5] = .81 + .29 * hashInts01(seed + i, x, z);
+            m.setPosition(x - width / 2, surfaceY(t.elevation), z - height / 2);
+            rim.setMatrixAt(rim.count++, m);
+          }
+        }
         const patch = hashInts01(seed, x >> 2, z >> 2) * 0.56
           + hashInts01(seed + 7, (x + 1) >> 1, (z - 1) >> 1) * 0.44;
         if (hashInts01(seed + 1, x, z) > (near ? 0.36 : 0.18) + 0.61 * patch) continue;
