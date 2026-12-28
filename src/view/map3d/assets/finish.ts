@@ -38,15 +38,24 @@ export function finishOf(key: string): Finish {
   return 'timber';
 }
 
-export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Finish) {
+// These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
+export type Surface = Finish | 'logs' | 'palisade';
+
+export function surfaceOf(key: string): Surface {
+  if (key === 'm:bridge-plank') return 'logs';
+  if (key.split('|')[0] === 'm:outdoor-rustic-wooden-fence') return 'palisade';
+  return finishOf(key);
+}
+
+export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Surface) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat, fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'catalog-finish-v2';
+  mat.customProgramCacheKey = () => 'catalog-finish-v3';
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
-    s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal'].indexOf(finish) };
+    s.uniforms.uFinish = { value: ['house', 'timber', 'stone', 'metal', 'logs', 'palisade'].indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -70,13 +79,26 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       #include <color_fragment>
       vec2 craftUV = vFacing.y > max(vFacing.x,vFacing.z) ? vLocalPart.xz :
         vec2(vFacing.x > vFacing.z ? vLocalPart.z : vLocalPart.x, vLocalPart.y);
+      bool logDeck = uFinish == 4.;
+      bool fence = uFinish == 5.;
+      // Longitudinal fibres on crosswise logs and upright fence stakes, even on mirrored joins.
+      if (logDeck) craftUV = vLocalPart.zx;
+      if (fence) craftUV = vec2(vLocalPart.y, dot(vLocalPart.xz,vec2(.76,.65)));
       vec3 detail = texture2D(uAtlas, craftUV + vec2(vPatina,0.)).rgb - .5;
       vec3 c = diffuseColor.rgb;
       bool glaze = uFinish == .0 && c.g > c.r * 1.28 && c.b > c.r;
-      bool wood = uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
+      bool wood = logDeck || fence || uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
       bool glassPane = glaze && c.b > c.g * 1.18;
       float grain = glaze ? detail.b * .11 : wood ? detail.r * .38 : uFinish == 3. ? .0 : detail.g * .18;
       float ground = smoothstep(-.025,.29,vLocalPart.y);
+      // Deck timbers sit below their local origin, so ground-level occlusion applied
+      // to the entire bridge would turn even the exposed cut faces dark brown.
+      if (logDeck) ground = smoothstep(-.32,-.075,vLocalPart.y);
+      if (fence) {
+        float cap = smoothstep(.14,.26,c.r);
+        diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
+        ground = smoothstep(.01,.22,vLocalPart.y);
+      }
       if (glassPane) {
         float glint = smoothstep(.90,.985,cos(8. * (craftUV.x + .54 * craftUV.y)));
         diffuseColor.rgb = mix(c * (.75 + .28 * sin(4. * craftUV.y)), vec3(.65,.89,.94), .4 * glint);
@@ -85,6 +107,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
       outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
+      if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .18;
       if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;
       #include <opaque_fragment>
     `);

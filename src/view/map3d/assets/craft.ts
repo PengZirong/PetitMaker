@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cottageRoof, cottageTrim, lampTrim, plankBridge } from './joinery';
+import { benchSlats, cottageRoof, cottageTrim, lampTrim, plankBridge } from './joinery';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { getCatalogItem } from '../../../state/catalog/catalog';
@@ -65,13 +65,9 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
     cottageTrim(parts);
   }
   if (id === 'decoration-laneway-streetlamp') lampTrim(parts);
-  if (id === 'bridge-plank') {
-    plankBridge(parts);
-    for (let i = -6; i <= 6; i++) for (const z of [-0.305, 0.305]) {
-      parts.push({ shape: 'cylinder', pos: [i / 13, -0.005, z], size: [0.011, 0.012, 0.021], color: '#544237', seg: 6 });
-    }
-  }
+  if (id === 'bridge-plank') plankBridge(parts);
   if (id === 'furniture-park-bench') {
+    benchSlats(parts);
     for (const x of [-0.55, 0.55]) for (const z of [-0.269, -0.13, 0.004, 0.138, 0.277]) {
       parts.push({ shape: 'cylinder', pos: [x, 0.599, z], size: [0.031, 0.008, 0.031], color: '#815b34', seg: 6 });
     }

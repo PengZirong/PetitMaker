@@ -3,7 +3,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { detailedModel, structuralGroup } from './craft';
-import { finishAtlas, finishMaterial, finishOf, type Finish } from './finish';
+import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
 import type { createLoader, Replacement } from './gltf';
 
 const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?url', import: 'default' });
@@ -12,7 +12,7 @@ const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?ur
  * ownership. A missing, loading or failed external model continues to use the local catalog. */
 export class AssetLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
-  private materials = new Map<Finish, THREE.Material>();
+  private materials = new Map<Surface, THREE.Material>();
   private atlas?: THREE.DataTexture;
   private detailed = new Map<string, THREE.BufferGeometry | null>();
   private replacements = new Map<string, Replacement | null>();
@@ -22,7 +22,7 @@ export class AssetLayer {
   constructor(private renderer: THREE.WebGLRenderer, private fade: ProximityFade, private invalidate: () => void) {}
 
   private surface(key: string): THREE.Material {
-    const finish = finishOf(key);
+    const finish = surfaceOf(key);
     let mat = this.materials.get(finish);
     if (!mat) {
       this.atlas ??= finishAtlas();

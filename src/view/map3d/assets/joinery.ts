@@ -66,40 +66,49 @@ export function cottageTrim(parts: ModelPart[]): void {
 }
 
 export function lampTrim(parts: ModelPart[]): void {
-  for (const [height, diameter] of [[.14, .43], [.544, .299], [.73, .203], [1.62, .17], [1.807, .388], [2.166, .665]] as const) {
-    parts.push({ shape: 'cylinder', pos: [0, height, 0], size: [diameter, .032, diameter], color: '#d2a054', seg: height > 1.8 ? 6 : 12 });
+  for (const p of parts) {
+    if (p.color === '#3f4c3e') p.color = '#534334';
+    if (p.color === '#4a5848') p.color = '#776047';
+    if (p.color === '#eee3b8') p.color = '#ffda81';
+  }
+  // Keep the thin bands at the foot and shade inside the existing hexagonal envelope.
+  for (const [height, diameter] of [[.14, .425], [.545, .299], [1.807, .388], [2.166, .665]] as const) {
+    parts.push({ shape: 'cylinder', pos: [0, height, 0], size: [diameter, .022, diameter], color: '#bb8a43', seg: height > 1.8 ? 6 : 12 });
   }
 }
 
-/** Local X is stretched to the length of the span. Build the catenary in that coordinate space
- * rather than rotating a cylinder, which would also stretch the rope's thickness. */
-export function plankBridge(parts: ModelPart[]): void {
-  const timber = ['#cf9252', '#cc8143', '#e2a363', '#c58b4e', '#d69d59'];
+export function benchSlats(parts: ModelPart[]): void {
+  const palette = ['#cc8c49', '#d99e5b', '#cf924d', '#da9b54', '#c9823d'];
+  let slat = 0;
   for (const p of parts) {
-    if (p.rotX !== 90 || p.shape !== 'cylinder') continue;
-    const i = Math.round(p.pos[0] * 13) + 6;
-    if (p.size[1] > .8) p.color = timber[(i * 3 + Math.floor(i / 5)) % timber.length]!;
-    else p.color = p.size[1] < .01 ? '#f5bd78' : '#734b32';
+    if (p.color === '#b87c49') p.color = palette[slat++ % palette.length]!;
+    if (p.color === '#71716e') p.color = '#665544';
+    if (p.color === '#626261') p.color = '#493929';
   }
-  for (const z of [-.45, .45]) {
-    parts.push(box([0, -.145, z * .913], [.976, .071, .056], '#64442e'));
-    for (const x of [-.24, 0, .24]) {
-      parts.push({ shape: 'cylinder', pos: [x, -.137, z], size: [.022, .303, .071], color: '#805131', seg: 8 },
-        { shape: 'cylinder', pos: [x, .122, z], size: [.028, .033, .085], color: '#f0bb6c', seg: 8 });
+}
+
+/** The authored bridge rests at Y=0 with the logs underfoot. Only the four bank posts
+ * project above the deck. Their X radii already receive the span's instance scale. */
+export function plankBridge(parts: ModelPart[]): void {
+  const timber = ['#e5ad5b', '#dfa857', '#efba65', '#e7b761', '#e2ac51'];
+  const caps: ModelPart[] = [];
+  for (const p of parts) {
+    if (p.shape !== 'cylinder') continue;
+    if (p.rotX === 90) {
+      const i = Math.round(p.pos[0] * 13) + 6;
+      if (p.size[1] > .8) p.color = timber[(i * 3 + Math.floor(i / 5)) % timber.length]!;
+      else p.color = p.size[1] < .01 ? '#ffdc77' : '#976439';
+      continue;
     }
-    const vertices: Point[] = [], triangles: Point[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const u = (i % 6) / 6;
-      const y = .139 - .26 * u * (1 - u);
-      for (let k = 0; k < 6; k++) {
-        const a = k * Math.PI / 3;
-        vertices.push([i * .04 - .48, y + .012 * Math.cos(a), .017 * Math.sin(a)]);
-        if (i > 0) {
-          const j = i * 6 + k, next = i * 6 + (k + 1) % 6;
-          triangles.push([j - 6, next - 6, j], [next - 6, next, j]);
-        }
-      }
-    }
-    parts.push({ shape: 'mesh', pos: [0, 0, z], size: [1, 1, 1], mesh: { vertices, triangles }, color: '#f0bf79' });
+    // Broad, round stakes and low rope collars. Never edit shared catalog tuples.
+    const [x, y, z] = p.pos;
+    const collar = y > 0;
+    p.pos = [x, collar ? .036 : y, Math.sign(z) * .405];
+    p.size = collar ? [.042, .031, .174] : [.036, p.size[1] - .006, .153];
+    p.color = collar ? '#865022' : '#d8a453';
+    if (!collar) caps.push({
+      shape: 'cylinder', pos: [x, .194, Math.sign(z) * .405], size: [.033, .006, .14], color: '#ffda7a', seg: 12,
+    });
   }
+  parts.push(...caps);
 }
