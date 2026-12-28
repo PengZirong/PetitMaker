@@ -21,6 +21,10 @@ export async function video(page,base,angle,metadata){
   })
   for(let i=0;i<fps*seconds;i++){
    const t=i/fps
+   const progress=(1-Math.cos(i*Math.PI/(fps*seconds-1)))/2
+   const fly=process.env.TOUR && metadata.map==='F'
+   const shot=fly?{...angle,dist:1.08-.86*progress,tx:angle.tx*progress,tz:angle.tz*progress,el:62-32*progress}:angle
+   const az=angle.az+sweep*(process.env.TOUR?progress-.5:Math.sin(2*Math.PI*t/seconds))
    const frame=await page.evaluate(({angle,t,az})=>{
     const s=liveScene()
     s.applyCameraAngle({...angle,az})
@@ -29,7 +33,7 @@ export async function video(page,base,angle,metadata){
     s.renderFrame()
     return {t,pose:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,
       image:s.renderer.domElement.toDataURL('image/png')}
-   },{angle,t,az:angle.az+sweep*Math.sin(2*Math.PI*t/seconds)})
+   },{angle:shot,t,az})
    const {image,...pose}=frame
    frames.push(pose)
    if(!encoder.stdin.write(Buffer.from(image.split(',')[1],'base64')))await once(encoder.stdin,'drain')

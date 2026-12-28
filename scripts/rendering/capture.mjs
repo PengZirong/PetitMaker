@@ -72,7 +72,8 @@ for(const map of maps){
    if(!liveScene().calibrate(courtyardLens))throw Error('Calibration rejected')
  })
  let matrix
- for(const mode of (process.env.MODES||'classic,hq').split(',')){
+ const modes=process.env.TOUR?({A:'hq',B:'sunset',D:'night',F:'hq'}[map]||'snow'):(process.env.MODES||'classic,hq')
+ for(const mode of modes.split(',')){
  const before=Date.now()
  await page.evaluate(mode=>{
    const s=store.getState()
