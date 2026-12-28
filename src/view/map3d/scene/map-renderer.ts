@@ -511,7 +511,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
           trees: options.trees,
           grass: options.grass && !this.hiddenLayers.size,
           wind: options.wind && !this.lite && !isMotionReduced(),
-        }, this.camera);
+          camera: this.camera,
+        });
     }
     this.notes.flush();
     this.overlayLayer?.flush();

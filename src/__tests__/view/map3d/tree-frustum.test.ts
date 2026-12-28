@@ -21,7 +21,7 @@ it('trims only trailing trees during a colour draw and keeps the complete shadow
   const renderer = {} as THREE.WebGLRenderer;
   const part = new THREE.Group();
   const update = (distance: number, trees = true) => {
-    layer.update(state, groups, focus, distance, { grass: false, trees, wind: true }, camera);
+    layer.update(state, groups, focus, distance, { grass: false, trees, wind: true, camera });
   };
   const draw = () => {
     const m = group.mesh;

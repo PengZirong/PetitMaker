@@ -8,6 +8,7 @@ import { varyTrees } from './variation';
 import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
 
 export interface VegetationOptions {
+  camera?: THREE.Camera;
   trees: boolean;
   grass: boolean;
   wind: boolean;
@@ -204,7 +205,7 @@ export class VegetationLayer {
   }
 
   update(state: GridState, groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3,
-    distance: number, options: VegetationOptions, camera?: THREE.Camera): void {
+    distance: number, options: VegetationOptions): void {
     const detail = treeDetail(distance);
     this.snow.value = Number(!!options.snow);
     this.wind.value = options.wind && detail > 0 ? 1 : 0;
@@ -244,7 +245,7 @@ export class VegetationLayer {
     if (options.grass && detail >= 2) {
       this.meadow ??= new Meadow(this.scene, this.mat);
       this.meadowFocus.value.set(focus.x, focus.z, 1 - THREE.MathUtils.smoothstep(distance, 25, 34));
-      this.meadow.update(state, focus, camera);
+      this.meadow.update(state, focus, options.camera);
     } else {
       this.meadow?.dispose();
       this.meadow = undefined;
