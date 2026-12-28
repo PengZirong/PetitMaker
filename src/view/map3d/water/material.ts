@@ -90,13 +90,17 @@ if (uWaterFlags.x > .5) {
   vec2 warp = grad * vec2(.32,.16);
   float resolve = 1.-smoothstep(.042,.14,footprint);
   if(resolve > 0.) {
-    vec3 pebbles = riverCells((p+warp*.35)*3.9,0.);
+    vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
+    vec3 pebbles = riverCells(bottom*3.36,0.);
     float rim = smoothstep(.012,.134,pebbles.y) * (1.-smoothstep(.22,.51,pebbles.x));
     float stone = (pebbles.z-.44)*.59 + .5*rim - .16;
-    pool += pool * stone * resolve * (1.-sea) * (.21+.54*swell);
+    pool += pool * stone * resolve * (1.-sea) * (.18+.62*smoothstep(.24,.71,swell));
     vec2 lensUV = p*1.48 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
     vec3 lens = riverCells(lensUV,t*1.08);
-    float glow = (1.-smoothstep(.0,.17,lens.y))*.35 + (1.-smoothstep(.0,.046,lens.y))*.65;
+    float lensBlur = clamp(footprint * 2.,.0,.2);
+    float glow = (1.-smoothstep(.0,.112+lensBlur,lens.y))*.25
+      + (1.-smoothstep(.0,.027+lensBlur,lens.y))*.75;
+    glow *= .064 / (.064 + lensBlur);
     pool += vec3(.118,.198,.121)*glow*resolve*(.065+.935*crossWave);
   }
   pool += (swell-.5)*vec3(.02,.091,.064);

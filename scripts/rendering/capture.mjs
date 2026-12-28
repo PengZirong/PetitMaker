@@ -63,13 +63,14 @@ for(const map of maps){
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
  for(const view of views.split(',')){
- const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][view==='courtyard'?'medium':view]
+ const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][['courtyard','river'].includes(view)?'medium':view]
+ if(view==='river')angle.az=37.5
  if(!angle) throw Error('Missing camera '+view)
  await page.evaluate(angle=>{const s=liveScene();if(s.cam.introActive)s.skipIntroAndRender();s.applyCameraAngle(angle);s.cam.keepAboveGround()},angle)
- if(view==='courtyard')await page.evaluate(async()=>{
-   const {courtyardLens}=await import('/src/state/display/preview-camera.ts')
-   if(!liveScene().calibrate(courtyardLens))throw Error('Calibration rejected')
- })
+ if(['courtyard','river'].includes(view))await page.evaluate(async view=>{
+   const {courtyardLens,riverLens}=await import('/src/state/display/preview-camera.ts')
+   if(!liveScene().calibrate(view==='river'?riverLens:courtyardLens))throw Error('Calibration rejected')
+ },view)
  let matrix
  const modes=process.env.TOUR?({A:'hq',B:'sunset',D:'night',F:'hq'}[map]||'snow'):(process.env.MODES||'classic,hq')
  for(const mode of modes.split(',')){
@@ -141,7 +142,7 @@ for(const map of maps){
  })
  if(errors.length)throw Error(errors.join('\n'))
  }
- if(view==='courtyard')await page.evaluate(()=>liveScene().calibrate(null))
+ if(['courtyard','river'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))
  }
 }
 }finally{await browser.close()}

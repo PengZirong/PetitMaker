@@ -19,3 +19,7 @@ export function fitSquare(side: number, near: number, far: number, rise: number,
 // Fitted from the public courtyard composition (docs/rendering/visual-reference.md).
 // Absolute scale is unconstrained. Keep the user's heading and frame a local garden.
 export const courtyardLens: PreviewCamera = { fov: 40.34, pitch: 27.31, distance: 21 };
+
+// P1 canal vanishing-line estimate. The distance is a framing choice, not
+// inferred world scale. Keep the editor heading as for the courtyard lens.
+export const riverLens: PreviewCamera = { fov: 29, pitch: 42, distance: 25 };

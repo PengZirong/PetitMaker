@@ -95,7 +95,11 @@ export function plankBridge(parts: ModelPart[]): void {
   for (const p of parts) {
     if (p.shape !== 'cylinder') continue;
     if (p.rotX === 90) {
-      const i = Math.round(p.pos[0] * 13) + 6;
+      // The end logs sit partly over dry turf. Lift the two pairs at each
+      // landing above the span clearance and taper back to the water run.
+      const [x, y, z] = p.pos;
+      p.pos = [x, y + (Math.abs(x) > .42 ? .089 : Math.abs(x) > .34 ? .047 : 0), z];
+      const i = Math.round(x * 13) + 6;
       if (p.size[1] > .8) p.color = timber[(i * 3 + Math.floor(i / 5)) % timber.length]!;
       else p.color = p.size[1] < .01 ? '#ffdc77' : '#976439';
       continue;
