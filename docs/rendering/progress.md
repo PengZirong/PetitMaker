@@ -19,3 +19,9 @@
 最近渲染提交 a06117777696406f4b3fbe9e327dafe601cc1a14。各开发及评审分工已交付。执行方式见[复测](visual-regression.md)。交付目录 artifacts 下的 visual-regression 按阶段和场景保留 PNG、MP4 与同名 JSON。pairs 是 A–F 对照，A、B 使用 recheck 的最后一轮 HQ，C–E 使用 M8 的连续切图，F 使用全岛俯视。各阶段 SHA 以同名 JSON 为准。源码库不包含大体积二进制结果。
 
 静态小计从 Classic 30.1、一期 37.3 提升到 M7 54.1、M8 55.6，分母均为 97。[评审](visual-gap-analysis.md)保留局部数据与失败样例。后续优先在真机复测，检查树种差异、模型覆盖和边缘命中，见[剩余差距](remaining-gaps.md)及[性能报告](benchmarks.md)。
+
+## 实际验收
+
+- M8 的河谷 HQ 独立评分含动态为 57.1/100，未达 85。新增 4K/A-medium-{classic,ultra}.png 是另一对同机位截图，不代替 HQ 样本。sky 目录包含最终天气组合。30 秒视频由 150 帧组成。
+- a0611777 在 Node 24.22.3 上通过 npm run build，类型检查、Vite 打包与法律页面生成均成功。通过 HTTP 启动 dist，Playwright 点击关闭更新提示、切换 3D、启用 HQ。生产包截图见 production/。解压后从 dist 的上级运行 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist。
+- Chromium 中完整档、轻量档各通过河谷编辑 27 项断言、画质切换、A/B 和上下文恢复。测试与软件渲染期间的帧率不能代表物理设备。
