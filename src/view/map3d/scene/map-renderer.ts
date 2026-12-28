@@ -693,6 +693,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       numbersShown: () => this.passive.numbers, gridUniforms: this.gridUniforms,
     });
     this.roads = new RoadSurfaces3D({
+      clock: this.streamTime,
       scene: this.scene, state: () => this.liveState, hiddenLayers: () => this.hiddenLayers,
       maxAnisotropy: () => this.renderer.capabilities.getMaxAnisotropy(),
       disposed: () => this.disposed, requestRender: this.requestRender,

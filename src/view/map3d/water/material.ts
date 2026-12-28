@@ -65,10 +65,10 @@ float gravel(vec2 p, float pixel) {
   return clamp(variation,-.51,.48);
 }
 
-vec3 riverCells(vec2 coord, float time) {
+vec4 riverCells(vec2 coord, float time) {
   vec2 tile = floor(coord);
   vec2 uv = fract(coord);
-  float nearest = 10., nextSite = 10., seed = .5;
+  float nearest = 10., nextSite = 10., third = 10., seed = .5;
   for(int row=-1;row<=1;row++) for(int col=-1;col<=1;col++) {
     vec2 cell = vec2(float(col),float(row));
     vec2 id = tile + cell;
@@ -77,13 +77,16 @@ vec3 riverCells(vec2 coord, float time) {
     vec2 r = fract((h.xx+h.yz)*h.zy);
     vec2 samplePoint = cell + .19 + .62*r + .13*sin(time+6.28*r.yx);
     float distSq = dot(uv-samplePoint, uv-samplePoint);
+    // Carry the third Voronoi site through the same search. A caustic
+    // junction is where all three distances coincide.
+    third = min(third, max(distSq,nextSite));
     if (distSq < nearest) {
       nextSite=nearest;
       nearest=distSq;
       seed=r.x;
     } else nextSite=min(nextSite,distSq);
   }
-  return vec3(sqrt(nearest),sqrt(nextSite)-sqrt(nearest),seed);
+  return vec4(sqrt(nearest),sqrt(nextSite)-sqrt(nearest),seed,third-nearest);
 }
 `;
 
@@ -133,12 +136,13 @@ if (uWaterFlags.x > .5) {
     // Fully marine fragments have no river gravel. Skip the four local stones.
     if (sea < .9999) {
       vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
-      float bed = gravel(bottom*2.98,footprint);
+      float bed = gravel(bottom*3.48,footprint);
       float shoals = smoothstep(.14,.76,meadowNoise(p*.74+4.11));
-      pool += pool * bed * resolve * (1.-sea) * (.16+1.26*shoals)*(1.-.24*depth);
+      pool += pool * bed * resolve * (1.-sea) * (.24+1.67*shoals)*(1.-.18*depth);
     }
     vec2 lensUV = p*1.24 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
-    vec3 lens = riverCells(lensUV,t*1.08);
+    vec4 lens = riverCells(lensUV,t*1.08);
+    float junction = (1.-sea) * (1.-smoothstep(.013,.119,lens.w));
     float lensBlur = clamp(footprint * 2.,.0,.2);
     float glow = (1.-smoothstep(.0,.112+lensBlur,lens.y))*.25
       + (1.-smoothstep(.0,.027+lensBlur,lens.y))*.75;
@@ -152,6 +156,8 @@ if (uWaterFlags.x > .5) {
     // Thin green filaments flicker on the shaded bed. Leave broader
     // shafts of light to the wave crests, especially on the open sea.
     pool += vec3(.093,.176,.077)*lightNet*(.21+.69*knot+.49*broad);
+    float flash = junction * glow * resolve * (.51+.49*broad);
+    pool += vec3(.38,.463,.212)*flash;
     float focus = lightNet*smoothstep(.53,.84,crossWave+.15*swell);
     pool += vec3(.23,.22,.126)*focus*focus*(1.-sea);
   }
@@ -160,17 +166,17 @@ if (uWaterFlags.x > .5) {
   // directional tint, with no dependency on a second scene render.
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
   float shadeBank = (1.-smoothstep(.19,.946,shore-.32*grad.x-.18*grad.y));
-  pool *= 1. - (vec3(.21,.416,.287) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
+  pool *= 1. - (vec3(.275,.486,.349) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
   // The lip darkens gradually beneath the last few centimetres of
   // running water. A warmer sliver of submerged bank precedes the curl.
   float lip = vLip*uWaterFlags.z;
   float arcLine = lip + (.069*grad.x+.048*grad.y)*lip;
   float approaching = smoothstep(.62,.89,arcLine) * (1.-smoothstep(.89,1.,arcLine));
   float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
-  float rimLight = 1.-smoothstep(.014,.138,abs(arcLine-.81));
+  float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
   float curlShadow = smoothstep(.58,1.,arcLine);
   pool = mix(pool,vec3(.024,.098,.037),.75*curlShadow);
-  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.28+.34*swell));
+  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.32+.37*swell));
   pool += vec3(.032,.058,.025)*approaching*streak*fine;
   // A narrow warm reflection against the exposed earth. The changing
   // width follows the water normals rather than the grid tessellation.

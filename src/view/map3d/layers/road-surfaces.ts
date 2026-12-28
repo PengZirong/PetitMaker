@@ -21,6 +21,7 @@ import { toGeometry } from '../draw/mesh-upload';
 
 /** What the road surfaces read from the scene that holds them. */
 interface RoadSurfacesHost {
+  readonly clock?: THREE.IUniform<number>;
   /** What the surfaces are added to: the scene, or a placement ghost's group. */
   readonly scene: THREE.Object3D;
   /** The live map. */
@@ -101,7 +102,7 @@ export class RoadSurfaces3D {
     this.preview = enabled;
     if (this.finishes.size) this.host.rebuildOwed();
     for (const mat of [this.material, ...this.tileMats.values()]) {
-      softenRoadEdge(mat, enabled, this.finishes.get(mat));
+      softenRoadEdge(mat, enabled, this.finishes.get(mat), this.host.clock);
       mat.needsUpdate = true;
     }
   }
@@ -179,7 +180,7 @@ export class RoadSurfaces3D {
     mat.color.setRGB(1, 1, 1);
     const finish = roadFinish(part.material, part.pattern);
     if (finish) this.finishes.set(mat, finish);
-    softenRoadEdge(mat, this.preview, finish);
+    softenRoadEdge(mat, this.preview, finish, this.host.clock);
     if (canvas) {
       const tex = new THREE.CanvasTexture(canvas);
       if (part.pattern) roadMaterialTexture(part.pattern, () => {

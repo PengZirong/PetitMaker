@@ -155,10 +155,13 @@ it('varies stone shoulders within the plot while preserving the bridge end and w
 
 it('filters masonry courses before row staggering and independently of fine grain', () => {
   const mat = new THREE.MeshLambertMaterial();
-  softenRoadEdge(mat, true, 'garden');
+  const clock = { value: 12 };
+  softenRoadEdge(mat, true, 'garden', clock);
   const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
   mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
   const code = shader.fragmentShader;
+  expect(shader.uniforms.uRoadTime).toBe(clock);
+  expect(code).toContain('#define CLOUD_TIME uRoadTime');
   expect(code.indexOf('dFdx(course)')).toBeGreaterThan(0);
   expect(code.indexOf('dFdx(course)')).toBeLessThan(code.indexOf('mod(floor(course.y)'));
   expect(code).toContain('mix(average,laid,courses)');

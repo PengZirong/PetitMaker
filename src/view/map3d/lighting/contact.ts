@@ -36,7 +36,7 @@ export class ContactLayer {
         float root = 1.-smoothstep(.12,1.,length(coord));
         root = max(root, .47*(1.-smoothstep(.21,.91,length(coord*vec2(1.,1.51)))));
         vec2 edge = abs(coord);
-        float deck = (1.-smoothstep(.51,1.,edge.x)) * (1.-smoothstep(.29,1.,edge.y));
+        float deck = (1.-smoothstep(.43,1.,edge.x)) * (1.-smoothstep(.16,1.,edge.y));
         // Paired wooden anchors at either end. Overlap the deck shadow
         // without extending the solid band across the whole stream.
         vec2 anchor = (edge - vec2(.31,.71)) * vec2(6.,5.);
@@ -110,7 +110,7 @@ export class ContactLayer {
         this.local.makeScale(this.extent.x + margin, 1, this.extent.z + margin);
       } else {
         const size = tree ? 1.51 : lamp ? 1.19 : .73;
-        this.local.makeScale(bridge ? 1.32 : size, 1, bridge ? 2.68 : size);
+        this.local.makeScale(bridge ? 1.34 : size, 1, bridge ? 2.86 : size);
       }
       // The paving overlay sits above the grass plane. Keep the small
       // object contacts visible on either substrate, including at seams.

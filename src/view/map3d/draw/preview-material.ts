@@ -55,8 +55,9 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat, shader, renderer);
     shader.uniforms.uSceneStyle = sceneStyle(time);
+    shader.uniforms.uSkyTime = time;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>',
-      '#include <common>\nuniform vec2 uSceneStyle;');
+      '#include <common>\nuniform vec2 uSceneStyle;\nuniform float uSkyTime;\n#define CLOUD_TIME uSkyTime\n');
     if (surface === 'ground') {
       shader.fragmentShader = '#define HQ_TURF\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
         float upness = max(0.,inverseTransformDirection(normal,viewMatrix).y);

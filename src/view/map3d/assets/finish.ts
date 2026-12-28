@@ -79,12 +79,12 @@ const wake = /* glsl */ `
           vec2 delta = abs(vFacing.xy) - .196;
           edge = length(max(delta,0.)) + min(max(delta.x,delta.y),0.) - .072;
         }
-        float band = .047 + .031*swell + .018*chop;
+        float band = .071 + .034*swell + .023*chop;
         float crest = 1.-smoothstep(band-.018, band+.014, edge);
-        float trail = 1.-smoothstep(.003,.015,abs(edge-band-.026));
+        float trail = 1.-smoothstep(.005,.024,abs(edge-band-.038));
         float foam = max(crest, trail * smoothstep(-.16,.68,chop+swell));
         if (foam < .14 || (vFacing.z < -1.5 && chop*.56+swell < -.34)) discard;
-        diffuseColor.rgb = mix(vec3(.065,.27,.28),vec3(.56,.89,.91),foam);
+        diffuseColor.rgb = mix(vec3(.065,.27,.28),vec3(.68,.96,.93),foam);
       }
 `;
 
@@ -95,7 +95,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
   mat.customProgramCacheKey = () => finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4';
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
-    s.fragmentShader = '#define HQ_SUN\n' + s.fragmentShader;
+    s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
     s.uniforms.uFinish = { value: finish === 'villa' ? 0 : surfaces.indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.uniforms.uAssetWind = breeze;
@@ -174,12 +174,16 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       // Longitudinal fibres on crosswise logs and upright fence stakes, even on mirrored joins.
       if (logDeck) craftUV = vLocalPart.zx;
       if (fence) craftUV = vec2(vLocalPart.y, dot(vLocalPart.xz,vec2(.76,.65)));
+      ${finish === 'villa' ? `
+      if (vLocalPart.z < -.78 && abs(vLocalPart.x) < .7 && vLocalPart.y < 2.11) {
+        craftUV = vec2(vLocalPart.y*.64, vLocalPart.x*1.51+.08*vLocalPart.z);
+      }` : ''}
       vec3 detail = texture2D(uAtlas, craftUV + vec2(vPatina,0.)).rgb - .5;
       vec3 c = diffuseColor.rgb;
       bool glaze = uFinish == .0 && c.g > c.r * 1.28 && c.b > c.r;
       bool wood = logDeck || fence || uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
       bool glassPane = glaze && c.b > c.g * 1.18;
-      float grain = glaze ? detail.b * .11 : wood ? detail.r * .38 : uFinish == 3. ? .0 : detail.g * .18;
+      float grain = glaze ? detail.b * .11 : wood ? detail.r * (uFinish == .0 ? .218 : .38) : uFinish == 3. ? .0 : detail.g * .18;
       if (uFinish == 6.) grain = c.g > c.r ? detail.g * .032 : detail.r * .21;
       float ground = smoothstep(-.025,.29,vLocalPart.y);
       // Deck timbers sit below their local origin, so ground-level occlusion applied
@@ -301,10 +305,14 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
                       * (1.-smoothstep(.2,.56,abs(local.z+1.056))) * (1.-vFacing.y);
       outgoingLight *= 1. - .59*stack - .53*stepShadow - .31*beneath;
       float run = dot(vec2(abs(local.x)-.064,3.61-local.y),vec2(.688,.726));
-      if (glaze && abs(local.x) < 1.57 && local.y > 2.06) {
-        float seam = fract((run-.146)/.32);
-        float width = clamp(fwidth(run)*3.125,.018,.37);
-        outgoingLight *= .77+.23*smoothstep(.0,.17+width,seam);
+      // Follow each scallop, excluding both the central ridge and
+      // the chimney cap. The end of a course casts only a narrow line.
+      float column = abs(fract(local.z * 2.94 + .5) - .5);
+      float seam = fract((run-.12)/.32 + column*column*.39);
+      float width = clamp(fwidth(run)*3.125,.018,.37);
+      if (glaze && abs(local.x) > .21 && abs(local.x) < 1.57 && local.y > 2.06
+        && (local.x < 1.18 || local.y < 3.25)) {
+        outgoingLight *= .868+.132*smoothstep(.0,.097+width,seam);
       }
       if (local.z < -.89 && abs(local.x) < 1.25) {
         float light = max(0.,1.-length((local-vec3(0.,2.8,-1.52))*vec3(1.46,1.25,1.9)));

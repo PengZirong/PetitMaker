@@ -25,7 +25,7 @@ function tile(left: number, right: number, upper: boolean): ModelPart['mesh'] {
 }
 
 export function cottageRoof(parts: ModelPart[]): ModelPart[] {
-  const palette = ['#408674', '#69b49b', '#58a08b', '#53977c', '#73b59d'];
+  const palette = ['#498e7e', '#67ac94', '#5b9f8c', '#53977c', '#6cb09a'];
   const courses = [true,false].map(upper => {
     const joint = upper ? -.044 : .044;
     return {
@@ -34,6 +34,20 @@ export function cottageRoof(parts: ModelPart[]): ModelPart[] {
     };
   });
   return parts.flatMap((p,i): ModelPart[] => {
+    // Broader rolled cap. A shallow crown clears the first course while
+    // retaining the catalog height, including its end faces.
+    if (p.shape === 'box' && p.rotZ === 45 && p.pos[1] > 3.4) {
+      const profile = [[-.5,.16],[-.5,.45],[-.28,.91],[0,1],[.28,.91],[.5,.45],[.5,.16],[0,0]];
+      const vertices: Point[] = [], triangles: Point[] = [];
+      for (const z of [-.5,.5]) for (const [x,y] of profile) vertices.push([x!,y!,z]);
+      for (let j=0;j<8;j++) {
+        const k = (j+1)%8;
+        triangles.push([j,j+8,k],[k,j+8,k+8]);
+        if (j>0 && k) triangles.push([0,j,k],[8,k+8,j+8]);
+      }
+      return [{shape:'mesh', color:p.color, pos:[0,3.391,p.pos[2]],
+        size:[.501,.300,p.size[2]], mesh:{vertices,triangles}}];
+    }
     if (p.shape !== 'petal') return [p];
     // Main roof anchors advance .4403 across and .4645 down per
     // pair. Align both faces with that pitch and lift along its normal

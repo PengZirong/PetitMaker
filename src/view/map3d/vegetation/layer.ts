@@ -24,7 +24,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   mat.customProgramCacheKey = () => 'vegetation-v7';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
-    shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader;
+    shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
     shader.uniforms.uLeafPaint = { value: paint };
     shader.uniforms.uPlantTime = time;
     shader.uniforms.uWind = wind;

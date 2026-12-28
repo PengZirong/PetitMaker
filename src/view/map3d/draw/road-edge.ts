@@ -143,14 +143,15 @@ const edge = /* glsl */ `
 `;
 
 /** A continuous field in map coordinates, independent of the camera and of mesh batching. */
-export function softenRoadEdge(material: Material, preview = false, finish?: Finish): void {
+export function softenRoadEdge(material: Material, preview = false, finish?: Finish, clock = { value: 0 }): void {
   material.onBeforeCompile = (shader) => {
     if (preview) {
       const varyings = 'varying vec2 vRoadPoint;\n' + (finish ? 'varying vec2 vRoadGrid;\n' : '');
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + varyings)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadPoint = (modelMatrix * vec4(transformed, 1.)).xz;\n' + (finish ? 'vRoadGrid = uv;' : ''));
-      shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + (finish ? field : ''));
+      shader.uniforms.uRoadTime = clock;
+      shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uRoadTime\nuniform float uRoadTime;\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + (finish ? field : ''));
     }
     const fragment = /* glsl */ `
     {

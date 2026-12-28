@@ -172,7 +172,7 @@ export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.
     compile.call(mat,shader,renderer);
     // Three finishes Lambert's direct light loop with the scene's sun.
     // Reuse its filtered irradiance, so the glow follows the cast shadow.
-    shader.fragmentShader = '#define HQ_SUN\nvarying float vTissue;\n' + shader.fragmentShader
+    shader.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\nuniform vec2 uAssetWind;\nvarying float vTissue;\n' + shader.fragmentShader
       .replace('#include <opaque_fragment>', `
         float petal = max(0.,vTissue);
         float sepal = max(0.,-vTissue);

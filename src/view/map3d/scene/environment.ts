@@ -91,14 +91,26 @@ function softenLambert(): void {
       // orbiting. Cool skylight remains visible even in the deeper pockets.
       vec3 site = cameraPosition - vViewPosition * mat3(viewMatrix);
       vec2 cloud = site.xz - site.y * vec2(-.94,.23) / 1.23;
+      // Move the same front over roofs, trees, terrain and roads. Anchor
+      // in world space, independent of camera and pause on the scene clock.
+      #ifdef CLOUD_TIME
+        cloud -= vec2(.171,.068) * CLOUD_TIME;
+      #endif
       float bands = sin(dot(cloud,vec2(.255,.136))) + .64*cos(dot(cloud,vec2(-.22,.325)))
         + .37*sin(dot(cloud,vec2(.612,.37)));
-      float veil = smoothstep(.18,1.73,bands);
+      float veil = smoothstep(.19,1.71,bands);
+      #ifdef HQ_TURF
+        // A receiver turned away from the sun cannot gain direct light
+        // through gaps between shadow texels. Preserve its warm bounce.
+        float incidence = dot(geometryNormal,directLight.direction);
+        float steep = 1.-smoothstep(.22,.77,abs(dot(geometryNormal,viewMatrix[1].xyz)));
+        visibility *= 1.-steep*(1.-smoothstep(-.1,.23,incidence));
+      #endif
       // Light grazes the tips and a soft warm return bounces from soil
       // onto protected vertical faces. Avoid tinting fully lit planes.
       float up = dot(geometryNormal, viewMatrix[1].xyz);
       float shelter = (1.-visibility) * (1.-abs(up));
-      directLight.color *= (1.053 - veil * vec3(.41,.34,.21))
+      directLight.color *= (1.072 - veil * vec3(.448,.373,.243))
         * (mix(vec3(.038,.079,.143),vec3(1.),visibility)
           + vec3(.124,.061,.023)*shelter);
     }

@@ -74,6 +74,29 @@ export function cloudSky(env: RenderProfile['environment']): THREE.Texture {
   horizon.addColorStop(1, palette.horizon);
   c.fillStyle = horizon;
   c.fillRect(0, 72, 1024, 440);
+  // At a downward pitch the ocean perimeter fades onto this part of the
+  // backdrop, below the cloud bank. Layer distant haze and narrow glints.
+  // Wrap each stroke, so a camera crossing north never sees a seam.
+  const sea = c.createLinearGradient(0,76,0,192);
+  sea.addColorStop(0, palette.horizon+'00');
+  sea.addColorStop(.34, palette.horizon+'83');
+  sea.addColorStop(.53, palette.sky+'44');
+  sea.addColorStop(1, palette.sky+'00');
+  c.fillStyle = sea;
+  c.fillRect(0,76,1024,116);
+  c.fillStyle = palette.cloud;
+  for (let i=1; i<=190; i++) {
+    const x = random(i*271)*1024, y = 104+74*random(i*133);
+    const width = 2 + 22*random(i*31);
+    c.globalAlpha = (.13 + .27*random(i*14)) * (1 - Math.abs(141-y)/37);
+    for (const cx of [x,x-1024,x+1024]) {
+      if (cx < -width || cx > 1024+width) continue;
+      c.beginPath();
+      c.ellipse(cx, y, width, .32+.64*random(i*127), 0,0,2*Math.PI);
+      c.fill();
+    }
+  }
+  c.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
   texture.name = 'preview-sky-strip';
   texture.wrapS = THREE.RepeatWrapping;
