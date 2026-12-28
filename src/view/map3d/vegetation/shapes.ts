@@ -126,20 +126,23 @@ export class PlantShape {
     const vertical = new THREE.Vector3().crossVectors(right, facing);
     const heart = new THREE.Color('#dc426f');
     const pink = new THREE.Color('#ffa5ad').lerp(new THREE.Color('#ffded0'), 0.41 + 0.39 * Math.sin(angle * 3));
-    const cup = 0.22 + 0.095 * Math.cos(angle * 2);
+    const opening = THREE.MathUtils.smoothstep(radius, 0.136, 0.36);
+    const cup = 0.58 - 0.42 * opening + 0.095 * Math.cos(angle * 2);
     const gold = new THREE.Color('#fff490');
     const k = this.vertex(center, facing, heart, bend, 0, 0, -1);
     for (let i = 0; i < 5; i++) {
       const a = angle + i * Math.PI * 0.4;
-      const length = radius * (0.95 + 0.09 * Math.cos(3 * angle + i * 4));
+      const length = radius * (0.94 + 0.09 * Math.cos(3 * angle + i * 4));
+      const width = radius * (0.31 + 0.083 * opening);
+      const curl = cup + 0.11 * Math.sin(a * 2);
       const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
       const side = new THREE.Vector3().crossVectors(facing, axis);
       for (let j = 0; j < PETAL_EDGE.length; j++) {
         const [x, t] = PETAL_EDGE[j]!;
-        const p = center.clone().addScaledVector(axis, t * length).addScaledVector(side, x * radius * 0.49)
-          .addScaledVector(facing, t * t * radius * cup);
-        const n = facing.clone().addScaledVector(axis, -cup * t).addScaledVector(side, x * 0.22).normalize();
-        const index = this.vertex(p, n, heart.clone().lerp(pink, t), bend, 0, 0, -1);
+        const p = center.clone().addScaledVector(axis, t * length).addScaledVector(side, x * width)
+          .addScaledVector(facing, t * t * radius * curl);
+        const n = facing.clone().addScaledVector(axis, -curl * t).addScaledVector(side, x * 0.22).normalize();
+        const index = this.vertex(p, n, heart.clone().lerp(pink, t * t), bend, 0, 0, -1);
         if (j) this.indices.push(k, index - 1, index);
       }
     }
@@ -181,7 +184,7 @@ export class PlantShape {
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
       p.y += width * (0.57 * t * (1 - t) - 0.19 * x * x + tilt * x);
       const normal = n.clone().addScaledVector(side, x * 0.35).normalize();
-      this.vertex(p, normal, base.clone().lerp(tip, 0.3 + 0.7 * t), bend * (0.8 + 0.2 * t));
+      this.vertex(p, normal, base.clone().lerp(tip, 0.14 + 0.86 * t).multiplyScalar(1 - 0.12 * Math.abs(x)), bend * (0.8 + 0.2 * t));
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
     }
   }

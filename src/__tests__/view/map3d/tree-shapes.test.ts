@@ -55,3 +55,35 @@ it('keeps a pickable fruit canopy at full and reduced detail, with moving leaf l
     mat.dispose();
   }
 });
+
+it('varies flowering and golden tree habits without new batches, then restores the editor transforms', async () => {
+  const { varyTrees } = await import('../../../view/map3d/vegetation/variation');
+  const { composeInstance } = await import('../../../view/map3d/layers/object-layer');
+  const instances = Array.from({ length: 32 }, (_, x) => ({ x, y: 1, z: 4, rotationY: .3,
+    scaleX: 1, scaleY: 1, scaleZ: 1, color: [1, 1, 1] as const }));
+  const geo = new THREE.BoxGeometry();
+  const material = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, material, instances.length);
+  const group = { geo, mesh, isModel: true, capacity: instances.length, instances, boundsStale: false };
+  const matrix = new THREE.Matrix4();
+  instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(matrix, inst)));
+  const before = mesh.instanceMatrix.array.slice();
+  for (const name of ['m:tree-peach', 'm:tree-ginkgo', 'm:tree-apple']) {
+    mesh.name = name;
+    varyTrees(group);
+    const aspects = new Set<string>();
+    const scale = new THREE.Vector3();
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      scale.setFromMatrixScale(matrix);
+      aspects.add((scale.x / scale.z).toFixed(2));
+      expect(matrix.elements[12]).toBe(i);
+    }
+    expect(aspects.size).toBe(name.endsWith('apple') ? 1 : 3);
+    varyTrees(group, true);
+    expect(mesh.instanceMatrix.array).toEqual(before);
+  }
+  mesh.dispose();
+  material.dispose();
+  geo.dispose();
+});
