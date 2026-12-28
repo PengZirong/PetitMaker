@@ -243,6 +243,16 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
             blade.multiplyScalar(.88);
           }
           g.fan(anchor, blade, width, [low, warm], 0.026 * h, kind, roll);
+          if (detail >= 2 && id === 'tree-ginkgo' && !row && (k+i)%3 === 0) {
+            // A short new leaf breaks through the outside edge. Its parent
+            // already supplies the shadow, so skip it in the depth pass.
+            g.castsShadow = false;
+            const sprout = anchor.clone().addScaledVector(blade,.56);
+            sprout.y += .047;
+            const bud = warm.clone().multiplyScalar(1.18);
+            g.fan(sprout, radial(a-.51,length*.63,slope*.49), width*.59,
+              [warm,bud], .032*h, (kind+1)%3, -.42+roll);
+          }
         }
       }
     }
@@ -280,18 +290,18 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const count = detail ? [1, 2, 3, 5][detail]! + habit.extra : Number(i % 4 === 1);
       for (let b = 0; b < count; b++) {
         const n = i * 13 + b;
-        const a = phase + (b % 2 ? 1 : -1) * b * 1.16 + 0.48 * seedHash01(seed, n + 5);
+        const a = phase + (b % 2 ? 1 : -1) * b * 1.16 + 0.79 * seedHash01(seed, n + 5);
         const y = (b === 2 || b === 4 ? 0.60 : -0.06) + 0.37 * seedHash01(seed, n + 11);
         const r = Math.sqrt(1 - y * y);
         const outward = radial(a, r, y + 0.3).normalize();
-        const normal = radial(a + 0.48 * (seedHash01(seed, n + 41) - 0.5),
+        const normal = radial(a + 0.81 * (seedHash01(seed, n + 41) - 0.5),
           r, y + 0.08 + 0.56 * seedHash01(seed, n + 51)).normalize();
         const anchor = radial(a, spread * r * (1 + y * taper), y * height)
           .add(center).addScaledVector(outward, 0.052);
         const roll = 2 * Math.PI * seedHash01(seed, n + 56);
         // A prominent open flower and younger buds share the same spray.
         const mature = b === 0 || b === 2;
-        const radius = (mature ? 0.253 : 0.136) + 0.11 * seedHash01(seed, n + 33);
+        const radius = (mature ? 0.224 : 0.111) + 0.14 * seedHash01(seed, n + 33);
         g.blossom(anchor, normal, roll, radius, 0.022 * h, detail === 3);
       }
     } else if (id === 'tree-flame' && detail >= 2) {

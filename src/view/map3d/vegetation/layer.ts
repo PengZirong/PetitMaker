@@ -92,7 +92,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
         vFoliage * uSnowDust * powdered);
       outgoingLight *= mix(1.0, paintLight, max(0.0, vLeafPaint.z) * (1.0 - .68 * uSnowDust * powdered));
-      outgoingLight += .25 * bloom * diffuseColor.rgb;
+      outgoingLight += .084 * bloom * diffuseColor.rgb;
       vec3 eyeDir = normalize(vViewPosition);
       float rim = 1.0 - abs(dot(normal, eyeDir));
       #if NUM_DIR_LIGHTS > 0
@@ -100,6 +100,8 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
         // Keep it on the painted parts, and let snow suppress it.
         vec3 sunDir = directionalLights[0].direction;
         float through = smoothstep(-.05,.79,-dot(normal,sunDir));
+        outgoingLight += bloom * diffuseColor.rgb * directLight.color
+          * (.023 + .114 * through) * vec3(1.,.752,.58);
         float forward = smoothstep(-.55,.8,-dot(eyeDir,sunDir));
         float leaf = max(0.0,vLeafPaint.z) * (1.0-uSnowDust*powdered);
         // Reuse the shadowed sun in Lambert's final directional pass.
