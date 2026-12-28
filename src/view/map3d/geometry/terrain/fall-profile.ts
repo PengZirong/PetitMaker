@@ -8,3 +8,9 @@ export function fallPulse(across: number, lip: number, top: number): number {
     + .16 * Math.cos(across * 6.1 - seed);
   return Math.min(1, Math.max(0, wave));
 }
+
+/** Unconstrained forward throw shared by sheet and foam. The outermost
+ * columns of a sheet tuck inward where a bank closes the flow. */
+export function landingOffset(height: number, pulse: number): number {
+  return Math.min(.49, .46 * Math.sqrt(height)) * (.17 + .83 * pulse);
+}

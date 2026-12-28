@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fallPulse } from '../geometry/terrain/fall-profile';
+import { fallPulse, landingOffset } from '../geometry/terrain/fall-profile';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
 
 /** Merge every landing in a bucket. Local coordinates encode either the foam strip or the
@@ -11,6 +11,9 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
     const span = Math.hypot(a[0] - b[0], a[1] - b[1]);
     const count = Math.ceil(span * 12);
     const reach = Math.min(1.18, .68 + (top - landing) * .34);
+    // The falling sheet lands forward of the lip, even on a quiet jet.
+    // Store the free landing as a fraction of this strip in its unused
+    // phase slot. A band measured only from the lip can hide behind the sheet.
     const lip = a[0]*out[0]+a[1]*out[1];
     const pulseAt = (u: number) => fallPulse((a[0]+(b[0]-a[0])*u)*out[1] -
       (a[1]+(b[1]-a[1])*u)*out[0],lip,top);
@@ -22,7 +25,7 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
         const forward = kind ? .115 + pulse * .34 + .063*phase : y * reach;
         positions.push(a[0] + (b[0]-a[0])*u + out[0]*forward, landing+.017,
           a[1] + (b[1]-a[1])*u + out[1]*forward);
-        properties.push(x,y,phase,kind);
+        properties.push(x,y,kind ? phase : landingOffset(top - landing,pulse) / reach,kind);
         pulses.push(pulse);
         normals.push(out[0],out[1]);
       }
@@ -76,7 +79,7 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
         vec3 p = position;
         vCross = dot(p.xz,vec2(aDirection.y,-aDirection.x));
         vLanding = aDirection * dot(position.xz,aDirection);
-        vDrop = vec4(aDrop.xy,phase,aDrop.w);
+        vDrop = vec4(aDrop.xy,aDrop.w > .5 ? phase : aDrop.z,aDrop.w);
         if (lobe) {
           p.y += (.052 + .036*roll)*aPulse;
           p.xz += aDirection*(.023 + .043*roll);
@@ -108,14 +111,14 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
         float t = uStreamTime * uWaterFlags.y;
         float opacity;
         vec3 whitewater = vec3(.78,.98,.97);
+        float radius = length(vDrop.xy-.5);
+        float aa = min(.17,fwidth(radius));
+        float detail = 1.-smoothstep(.045,.22,fwidth(vCross));
         if (vDrop.w > 2.5) {
-          float radius = length(vDrop.xy-.5);
-          float aa = min(.17,fwidth(radius));
           opacity = .87*(1.-smoothstep(.32-aa,.5+aa,radius));
           whitewater *= .69+.29*vDrop.y+.12*(1.-radius*2.);
         } else if (vDrop.w > .5) {
-          float r = length(vDrop.xy-.5);
-          float sprite = vDrop.w > 1.5 ? .38*(1.-smoothstep(.0,.5,r)) : 1.-smoothstep(.16,.5,r);
+          float sprite = vDrop.w > 1.5 ? .38*(1.-smoothstep(.0,.5,radius)) : 1.-smoothstep(.16,.5,radius);
           opacity = sprite * sin(vDrop.z*3.14159)*(.08+.92*vPulse);
         } else {
           float u = vDrop.y;
@@ -124,14 +127,13 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           // Form pockets under the strongest jets. Both waves use world
           // coordinates so adjoining sheets keep a single moving boundary.
           float power = smoothstep(.14,.88,vPulse+.076*sin(3.6*vCross + 2.9*impact + sin(vCross*1.8+t)));
-          float crest = .21+.48*power+.087*sin(along*6.2+t*1.8)+.05*cos(along*14.-t*3.1);
-          float detail = 1.-smoothstep(.045,.22,fwidth(vCross));
+          float crest = vDrop.z+.205+.055*power+.068*sin(along*6.2+t*1.8)+.05*cos(along*14.-t*3.1);
           float churn = .5+.5*sin(u*21.+along*4.+sin(vCross*12.)-t*5.);
           float eddy = sin(along*8.1 + .86*sin(t*1.7+impact)) * cos(14.*u-t*3.3);
           float bubbles = smoothstep(.59,.85,eddy)*detail;
           float band = smoothstep(.035,.11,abs(u-crest-.18));
           opacity = (.72+.24*churn)*(1.-smoothstep(crest-.18,crest+.06,u)) + .59*(1.-band)*churn*detail;
-          opacity = max(opacity * (.16+.84*power), bubbles * (.22+.37*power));
+          opacity = max(opacity * (.74+.26*power), bubbles * (.22+.37*power));
           opacity *= 1.-smoothstep(.82,1.,u);
         }
         #ifdef USE_FOG

@@ -18,7 +18,7 @@ import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, stillSide } from './terrain-water-faces';
 import { emitStrata, neighborsOf, pushBevelQuads, pushRevealBacking } from './terrain-mountain';
-import { fallPulse } from './fall-profile';
+import { fallPulse, landingOffset } from './fall-profile';
 import { fallRecess, fallSides, massTop } from './ground-top';
 
 const FALL_PROUD = 0.04;    // a cascade stands this far out from the wall under its lip, never in its plane
@@ -57,15 +57,15 @@ function cascade(
       const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
       const seed = top * 4.18 + lip * 1.82;
       const jet = fallPulse(across, lip, top);
+      const advance = landingOffset(top - landing, jet);
       const end = (drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0);
       return Array.from({ length: steps + 1 }, (_, j) => {
         const t = j / steps;
         const y = j === steps ? landing : top - (top - landing) * t * t;
-        const reach = Math.min(.49, .46 * Math.sqrt(top - landing));
         // Broader curls on active jets. Total reach at the lip is
         // [.098,.186], keeping the half-fan triangulation monotone.
         const crown = (.058+.088*jet*jet)*(1-t)*(1-t);
-        const d = FALL_PROUD + crown + reach * (.17 + .83 * jet) * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
+        const d = FALL_PROUD + crown + advance * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
         q[0] += (b2[0] - b1[0]) * tuck;

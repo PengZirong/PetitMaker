@@ -87,6 +87,18 @@ describe('water preview', () => {
     }
     expect(contact.size).toBeGreaterThan(2);
     expect(crown.size).toBeGreaterThan(2);
+    // At the centre of a run the start of the foam follows each jet's
+    // actual lower edge, including the weak jets between visible surges.
+    const foam = splashGeometry([middle]);
+    const front = foam.getAttribute('aDrop'), centres = foam.getAttribute('position');
+    for (let i=0; i<16; i+=4) {
+      for (const side of [0,1]) {
+        const a = i+side, b = i+3-side;
+        const target = centres.getZ(a) + front.getZ(a)*(centres.getZ(b)-centres.getZ(a));
+        expect(Math.min(...Array.from(contact,v=>Math.abs(target-v)))).toBeLessThan(.00001);
+      }
+    }
+    foam.dispose();
     const geo = splashGeometry(sheets);
     const drops = geo.getAttribute('aDrop');
     expect(Array.from({length:drops.count},(_,i)=>drops.getW(i))).toContain(2);

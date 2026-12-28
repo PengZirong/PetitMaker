@@ -92,7 +92,7 @@ export class CoastField {
   bind(material: THREE.Material, wet: boolean, flags = new THREE.Vector4(1,1,1,1)): void {
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => key + '|coast-rg-foam';
+    material.customProgramCacheKey = () => key + '|coast-rg-return';
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       shader.uniforms.uTideFlags = { value: flags };
@@ -129,7 +129,9 @@ export class CoastField {
         }
         uniform vec2 uCoastSize;
         float coastDistance(vec2 p) {
-          return (texture2D(uCoast, p / uCoastSize + .5).r * 2. - 1.) * ${REACH.toFixed(1)};
+          // This single-level field also runs behind per-fragment
+          // river / sea branches. Do not infer derivatives there.
+          return (textureLod(uCoast, p / uCoastSize + .5, 0.).r * 2. - 1.) * ${REACH.toFixed(1)};
         }`);
       if (!wet) shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', wetSand);
     };
@@ -144,7 +146,7 @@ const wetSand = /* glsl */ `
 // coatings, cliff tops, submerged riverbeds and the editing grid stay intact.
 float coastPixel = length(fwidth(vGridW.xz));
 if (vGridW.y < .09 && uLand.y > 0.) {
-  vec2 edge = texture2D(uCoast, vGridW.xz / uCoastSize + .5).rg * 2. - 1.;
+  vec2 edge = textureLod(uCoast, vGridW.xz / uCoastSize + .5, 0.).rg * 2. - 1.;
   float beach = edge.r * ${REACH.toFixed(1)};
   float overlap = 1. - smoothstep(.42, .95, abs(edge.g));
   float sandShare = float(diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b);
@@ -181,9 +183,9 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float lip = 1.-smoothstep(.038,.185+coastPixel,abs(drift+2.24));
     float apron = smoothstep(.45,.94,edge.g);
     float slope = 1. - smoothstep(${SEA_Y.toFixed(3)}, ${GROUND_SLAB_Y.toFixed(3)},vGridW.y);
-    vec3 dampSand = vec3(.495,.201,.102)*(1.+.36*eddy+.158*sandGrain);
+    vec3 dampSand = vec3(.417,.164,.074)*(1.+.36*eddy+.158*sandGrain);
     vec3 wading = vec3(.279,.362,.184)*(1.+.21*eddy);
-    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.83);
+    diffuseColor.rgb = mix(diffuseColor.rgb,dampSand,wash*apron*.91);
     diffuseColor.rgb += vec3(.081,.062,.038)*lip*apron*sandShare;
     float waterFilm = smoothstep(-.62,.52,tide+.61*eddy+.13*sandGrain);
     diffuseColor.rgb = mix(diffuseColor.rgb,wading,max(slope,waterFilm*.53)*apron*sandShare);
@@ -195,12 +197,16 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float split = swashFork(s,washTime);
     // Follow the actual fall of the mesh at a headland. A smoothed
     // distance alone can cut across the crest and strand a dry square.
-    float contact = mix(tide,beach,.62);
+    float shoal = smoothstep(-.54,.35,tide+.25*eddy) * smoothstep(.04,.48,tide-beach);
+    float contact = mix(tide,beach,.62) + .26*shoal;
     // A convex corner in the centre-sampled distance field can be
     // classified as open water even on flat, dry land. Clamp the film
     // to the curved mesh and carry the toe whitewater up the slope.
     contact = mix(min(contact,.025),.406*slope,smoothstep(.0,.38,slope));
-    float flow = contact - runup + .173*sandGrain + .088*eddy;
+    // A second, lower front spills along the visible side of a sand
+    // spit. Let it bend back toward wetter sand on the exposed face.
+    float edgeWrap = smoothstep(.0,.42,slope)*(.32+.68*shoal);
+    float flow = contact - runup + .173*sandGrain + .088*eddy - .074*edgeWrap;
     float rimFoam = 1.-smoothstep(.051,.224+coastPixel,abs(flow));
     float branch = 1.-smoothstep(.016,.089+coastPixel,abs(flow-.09-split));
     float spume = smoothstep(.24,.78,meadowNoise(9.6*s+vec2(eddy,flow)));
@@ -209,15 +215,22 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float turn = smoothstep(.07,.43,beach-tide);
     if (film > .0) {
       float backwash = coastFroth(s,washTime,coastPixel);
-      float cells = backwash*(.57+.39*spume)*smoothstep(.0,.54,film);
+      float cells = backwash*(.64+.36*spume)*smoothstep(.0,.42,film);
+      float curl = 1.-smoothstep(.017,.167+coastPixel,
+        abs(slope-.58-.23*sin(2.4*washTime+3.2*s.x-2.1*s.y)-.36*sandGrain));
       float lipFoam = smoothstep(.17,.82,slope+.28*sandGrain)*(.26+.43*spume);
       foamEdge = max(foamEdge,max(cells,lipFoam));
+      foamEdge = max(foamEdge,curl*(.44+.56*spume));
     }
     // Keep a warm patch on the dry crest, even in profile.
-    vec3 swashTint = mix(vec3(.33,.348,.202),vec3(.17,.458,.332),slope);
-    diffuseColor.rgb = mix(diffuseColor.rgb,swashTint,film*(.68-.19*turn));
+    vec3 swashTint = mix(vec3(.164,.384,.252),vec3(.096,.491,.379),slope);
+    swashTint *= .89+.27*spume+.09*eddy;
+    diffuseColor.rgb = mix(diffuseColor.rgb,swashTint,film*(.87-.11*turn));
     diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.89,.982,.922),
-      foamEdge*apron*sandShare*uTideFlags.x*(.84+.25*sandGrain+.16*eddy));
+      foamEdge*apron*sandShare*uTideFlags.x*(.79+.21*sandGrain+.14*eddy));
+    // Light reflected off the breaking wave reaches the steep inside
+    // face as well. Remain in albedo space so night lighting still applies.
+    diffuseColor.rgb *= 1.+vec3(.16,.36,.42)*film*edgeWrap;
 
     // Jittered pairs of shell chips cast a tiny warm shadow in the drift
     // line. Fade the print before its narrow axis falls below a pixel.
