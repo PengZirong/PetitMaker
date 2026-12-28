@@ -66,3 +66,7 @@ R11 河谷附加镜头的方位是 37.5°，从 R12 开始采用 −37.5° 以�
 - PetitMaker-iterations.mp4 为 48 秒的八轮河谷中景。每轮 6 秒，依次为 R9 至 R16，时间点为 0、6、12、18、24、30、36、42 秒。
 - hedge-detail.png 是同一位置的两版局部放大图。parasol-detail.png 是两版原比例裁切。两者仅供定位缺陷，不参与评分。
 - verified.txt 为逐轮校验输出。R15 是带已知错误的历史中间版本，D 场景误将木杆当成绿篱，R16 已修复。
+
+### 生产版与模式比较
+
+将生产构建放到本地静态 HTTP 服务上。在 Chromium 中等待启动页退出，关闭引导提示，通过普通界面从 2D 进入 3D，依次核验 Classic、HQ、Ultra、Classic 的选中状态与实际截图。production16 目录保留五张界面图。开发环境的 A 地图则另外固定机位切换 HQ 与 Classic，横向对照见 visual-regression/modes16/compare.png，左侧为 Classic。
