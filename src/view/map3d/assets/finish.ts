@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SEA_Y, GROUND_SLAB_Y } from '../geometry/coords';
 import { hashInts01 } from '../../../core/base/hash';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 
@@ -76,6 +77,13 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
       vPatina = fract(dot(instanceMatrix[3].xz,vec2(.692,.318)));
+      if (uFinish == 9. && position.z < 8.3 && position.y < .04 && (position.y > .012 || color.r < .25)) {
+        // The station is anchored on sand. Drop only the feet and the
+        // separate wash strips, never the toe of the boarding ramp.
+        float sea = ${(SEA_Y - GROUND_SLAB_Y).toFixed(4)};
+        transformed.y = sea + (position.y > .012 ? .021 : -.084);
+        vLocalPart.y = transformed.y;
+      }
       if (uFinish == 10.) {
         // A stable lean and a different balance of the two slabs, with both
         // feet still planted. No variation exceeds the catalog envelope.
@@ -159,6 +167,10 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         // Restrict fibres to the deck. The station vehicle and painted
         // steel trim should never pick up the grain of the boards below.
         grain = c.r > c.b && vLocalPart.y < 1.08 ? detail.r * .125 : .0;
+        if (vLocalPart.z < 8.3 && vLocalPart.y < .08 && c.g < .34) {
+          float tide = ${(SEA_Y - GROUND_SLAB_Y).toFixed(4)} + .135 + .025*sin(19.*vLocalPart.x + 17.*vLocalPart.z);
+          diffuseColor.rgb *= mix(vec3(.36,.51,.56),vec3(1.),smoothstep(tide-.028,tide+.025,vLocalPart.y));
+        }
         // Distant LOD retains the original smooth slab. Keep it wood coloured.
         if (c.r > .75 && c.g > .51 && c.b < .025) diffuseColor.rgb = vec3(.51,.22,.12);
       }
@@ -195,6 +207,7 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         }
       #endif
       if (uFinish == 9.) {
+        if (vLocalPart.y < -.18 && c.g > .7) outgoingLight += vec3(.34,.55,.53);
         // Sky reflection on the rolled steel edges, cool water bounce on
         // the shadowed faces under the deck. Leave the painted wood matte.
         if (c.b > c.r*1.3) outgoingLight += vec3(.024,.058,.117)*(.72+.8*sheen);

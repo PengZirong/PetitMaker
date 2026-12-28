@@ -33,6 +33,26 @@ const cap: ModelPart['mesh'] = {
     [2, 6, 3], [3, 6, 7], [3, 7, 0], [0, 7, 4]],
 };
 
+/** Broken foam lips around the exposed faces of one pile. They share its
+ * footprint and local transform. The HQ shader seats this flat strip at the
+ * sea plane; the original calibrated bounds and ray geometry stay intact. */
+function wash(x: number, z: number, half: number): ModelPart {
+  const sign = Math.sign(x);
+  const side = .063 + .024 * Math.sin(x * 12.1 + z * 7.3);
+  const vertices: Point[] = [
+    [-.87 * half, 0, half], [.19 * half, 0, half + side], [.61 * half, 0, half],
+    [.47 * half, 0, half], [half, 0, half], [half + side, 0, half + .042],
+    [half, 0, -.56 * half], [half + side, 0, .32 * half],
+    [-.72 * half, 0, half + .075], [-.26 * half, 0, half + .107], [-.18 * half, 0, half + .065],
+  ];
+  const triangles: Point[] = [[0, 1, 2], [3, 5, 4], [4, 5, 7], [4, 7, 6], [8, 9, 10]];
+  if (sign < 0) {
+    for (const point of vertices) point[0] *= -1;
+    for (const face of triangles) face.reverse();
+  }
+  return { shape: 'mesh', pos: [x, -.42, z], size: [1, 1, 1], mesh: { vertices, triangles }, color: '#bcf4f0' };
+}
+
 /** The original gangway points along local +Z toward the beach. Work in the station's
  * authored units, including the submerged baseline (-.45) and walking surface (.8). */
 export function pier(parts: ModelPart[]): void {
@@ -142,14 +162,15 @@ export function pier(parts: ModelPart[]): void {
       block([side * 1.924, .511, 7.233], [.093, .049, 2.45], '#9bd4ee'),
       block([side * 4.106, .601, 5.982], [4.215, .063, .033], '#bf8767'));
     for (const z of [-9.62, -6.63, -3.63, -.63, 2.37, 5.62]) {
-      deck.push(block([side * 5.86, -.45, z], [.54, .92, .52], '#605755'),
+      deck.push(wash(side * 5.86, z, .266), block([side * 5.86, -.45, z], [.54, .92, .52], '#605755'),
         block([side * 5.86, .145, z], [.64, .136, .61], '#434e5e'));
     }
+    deck.push(wash(side * 1.69, 5.67, .232));
     for (const z of [5.67, 7.94]) deck.push(block([side * 1.69, -.45, z], [.46, .93, .46], '#476482'));
   }
   // Two intermediate bearing posts under the long shore beam.
   for (const sign of [-1, 1]) {
-    deck.push(block([sign * 3.82, -.45, 5.68], [.441, .88, .432], '#6a5650'),
+    deck.push(wash(sign * 3.82, 5.68, .221), block([sign * 3.82, -.45, 5.68], [.441, .88, .432], '#6a5650'),
       block([sign * 3.82, .126, 5.68], [.524, .118, .501], '#47515c'));
   }
   rail([-5.97, -9.68], [2.388, 0], 5, 'both');
