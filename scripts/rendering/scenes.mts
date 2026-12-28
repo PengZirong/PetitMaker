@@ -26,7 +26,7 @@ const bounds = islandBounds(DEFAULT_MAP, 0);
 const trees = ['tree-fir', 'tree-apple', 'tree-peach', 'tree-ginkgo', 'tree-plum'];
 const flowers = ['flower-daisy-yellow', 'flower-violet', 'flower-rose', 'decoration-wildgrass'];
 
-for (const key of 'ABCDEF') {
+for (const key of process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
   const state = createGridState(DEFAULT_MAP);
   const registry = createDefaultRegistry();
   const exec = createExecutor(state, registry);
@@ -45,6 +45,12 @@ for (const key of 'ABCDEF') {
   // Look along the shore, with open water behind the parasols.
   if (key === 'D') {
     for (const shot of [cameras.medium, cameras.play, cameras.close]) shot.az += 130;
+  }
+  if (key === 'G') {
+    cameras.medium = { az: -6, el: 28, dist: .102, tx, tz: tz + 1 };
+  }
+  if (key === 'H') {
+    cameras.medium = { az: 30, el: 33, dist: .121, tx, tz: tz - 1.5 };
   }
   views[key] = cameras;
   let seq = 0;
@@ -143,6 +149,52 @@ for (const key of 'ABCDEF') {
     generateTerrain({ state, execute: cmd => exec.execute(cmd), reg: registry },
       defaultConfig('designed', { mode: 'mixed', maxElevation: 3, seed: 42, richness: 0.8 }));
   }
+  if (key === 'G') {
+    // Orchard walk. Leave a clear corridor through two staggered rows.
+    for (let y = -19; y <= 17; y++) {
+      const turn = Math.round(1.23 * Math.sin(y / 5));
+      for (const x of [turn, turn+1]) place('path-rustic-dirt',x,y);
+      if (y%3 === 0) for (const side of [-1,1]) {
+        const edge = turn + side*3;
+        place(side > 0 ? 'tree-apple' : 'tree-mango', edge, y);
+        place(flowers[(y+24+side)%4]!, edge, y+1);
+        place('decoration-wildgrass',edge+side,y-1);
+        place(trees[(y+26-side)%5]!,edge+side*4,y+1);
+      }
+      if (y%5 === 0) {
+        place('outdoor-rustic-wooden-fence', turn-2, y+1);
+        place('greenery-colorful-daisy-box',turn+3,y+2);
+      }
+    }
+    for (let x = -15; x <= 14; x+=3) place('tree-peach', x, -21);
+  }
+  if (key === 'H') {
+    // Curved pond with a small cascade, terraced cottages and a picnic lawn.
+    for (let y=-22; y<=16; y++) for (let x=-22; x<=23; x++) {
+      const e = y < -10 ? 2 : y < -6 ? 1 : 0;
+      const water = ((x-2)/6.6)**2 + ((y+1)/4.7)**2 < 1 || (y<-2 && y>=-18 && x>=1 && x<=3);
+      if (water || e) state.cells[cy+y]![cx+x]!.terrain =
+        { type: water ? TerrainType.Water : TerrainType.Mountain, elevation:e };
+    }
+    state.cellsVersion++;
+    place('building-pine-cabin',-7,-14);
+    place('building-peach-cabin',10,-14);
+    place('furniture-afternoon-garden-table',-6,2);
+    place(bench, -6, 4);
+    for (let x=-16;x<=16;x++) {
+      const curve = Math.round(Math.cos(x/4)*1.45)+5;
+      place('path-garden-stone',x,curve);
+      if (x%3===0) {
+        place(flowers[(x+16)%4]!,x,curve+1);
+        if (Math.abs(x-2)>2) place('tree-peach',x,-9);
+        if (Math.abs(x-2)>6) place(trees[(x+17)%5]!,x,-4);
+      }
+    }
+    for (let j=0;j<86;j++) {
+      const x=(j*11%35)-16, y=(j*13%17)-8;
+      if (Math.abs(x-2)>8 || y>3) place(flowers[j%4]!,x,y);
+    }
+  }
   const violations = stroke.commit();
   assert.deepEqual(violations, []);
   const save = buildSaveFile(state, { view3d: cameras.medium });
@@ -162,6 +214,8 @@ for (const key of 'ABCDEF') {
     D: ['decoration-green-street-patio-umbrella', 'decoration-stone-garden-mossy-rock'],
     E: ['ramp-park-steps', 'bridge-light-wood', 'building-peach-cabin', 'path-cobblestone'],
     F: ['building-myhouse', 'tree-fir'],
+    G: ['tree-apple', 'tree-mango', 'path-rustic-dirt'],
+    H: ['building-pine-cabin', 'building-peach-cabin', 'path-garden-stone'],
   };
   for (const id of required[key]!) assert(ids.has(id), key + ': missing ' + id);
   if (key === 'F') assert(save.objects.length > 3000);
