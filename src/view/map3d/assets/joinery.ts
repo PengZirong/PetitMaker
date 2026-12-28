@@ -65,6 +65,30 @@ export function cottageTrim(parts: ModelPart[]): void {
         box([s * .141, 2.673, -1.485 + side * .126], [.033, .26, .032], '#695238'));
     }
   }
+  // A shallow drip moulding catches light below the glass. Use the same
+  // opening as the original door so neither the pane nor handle is covered.
+  parts.push(box([0, .147, -1.376], [1.436, .028, .078], '#ddbe97'),
+    box([.48, .785, -.98], [.099, .45, .031], '#895631'),
+    box([.48, .826, -1.002], [.058, .373, .038], '#f1bb59'),
+    box([.392, 1.065, -1.027], [.27, .053, .074], '#ffc96b'));
+  for (const side of [-1, 1]) {
+    const x = side * 1.985;
+    parts.push(box([x, 1.375, -1.26], [.775, .035, .153], '#ffe0aa'),
+      box([x, 1.292, -1.226], [.684, .027, .133], '#633e2c'));
+  }
+  // Staggered courses around the chimney, with a darker flashing under the cap.
+  parts.push(box([1.62, 3.203, .5], [.737, .07, 1.014], '#745545'),
+    box([1.62, 3.257, .5], [.786, .036, 1.043], '#cca17a'));
+  for (let row = 0; row < 3; row++) {
+    const y = 2.752 + row * .15;
+    for (const sign of [-1, 1]) {
+      const tint = (row + sign) % 2 ? '#ba8567' : '#cb9974';
+      parts.push(box([1.62 + sign * .167, y, .026], [.323, .139, .036], tint),
+        box([1.62 + sign * .332, y, .49], [.031, .139, .943], tint));
+      const z = .47 + (row % 2 ? .15 : -.15);
+      parts.push(box([1.62 + sign * .349, y, z], [.007, .139, .02], '#936e58'));
+    }
+  }
   // The front paving ends at -2.4175. A shallow nosing sits below the porch
   // and within the villa's five-cell plot, even when there is no path in front.
   for (let i = -2; i <= 2; i++) {

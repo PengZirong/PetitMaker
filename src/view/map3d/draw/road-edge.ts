@@ -33,7 +33,9 @@ const garden = /* glsl */ `
   vec2 warp = 4. * seam * (1.-seam);
   vec2 row = vec2(roadNoise(vec2(course.y-.5,4.)),roadNoise(vec2(course.x-.5,7.)));
   vec2 shift = (row-.5)*.6 + .048 * sin(course.yx*5.);
-  course += warp * shift;
+  // Keep edge stones intact, but offset interior joints across cell lines.
+  // Otherwise long avenues expose an unbroken checkerboard at every junction.
+  course += mix(warp, vec2(.86), .5*smoothstep(.06,1.,a)) * shift;
   vec2 stone = floor(course);
   float hue = roadSeed(stone);
   float wear = roadSeed(stone + 3.15);
@@ -50,7 +52,10 @@ const garden = /* glsl */ `
   float light = clamp(-q.x - q.y, -.61, .61);
   rock *= 1.+.07*light + rim*(.47*light-.1) + .12*(grit-.5);
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
+  sand *= .87 + .13 * cloud;
   vec3 laid = mix(sand,rock,face);
+  // Grass tucks under individual cobbles, most visibly at a loose corner.
+  a *= 1. - margin * (1.-face) * .53 * nearby;
   diffuseColor.rgb = mix(vec3(.566,.389,.26),laid,nearby) * (.96 + .08*diffuseColor.g);
 `;
 
@@ -61,11 +66,13 @@ const earth = /* glsl */ `
   vec2 cell = floor(sites);
   float rng = roadSeed(cell);
   vec2 pebble = fract(sites) - .5 - (vec2(roadSeed(cell+1.76), roadSeed(cell+9.11))-.5)*.58;
+  pebble.x += pebble.y * (roadSeed(cell+3.28)-.5);
   float d = length(pebble*vec2(.85,1.27)) - (.032+.096*rng);
   float aa = min(.16, max(.01,pixel*1.5));
   float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.54,.86,rng)*nearby;
   vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
-  clay *= 1. + .16*(grit-.5)*nearby;
+  clay *= 1. + .2*(grit-.5)*nearby;
+  a *= 1. - margin * (.12 + .27 * smoothstep(.43,.92,grit)) * nearby;
   diffuseColor.rgb = mix(clay, vec3(.42,.234,.113) * (1.-pebble.y*3.5),chip);
 `;
 

@@ -5,7 +5,8 @@
  */
 import * as THREE from 'three';
 import type { RoadMaterialSpec } from '../../../config/catalog/road-material';
-import type { GridState } from '../../../core/model/types';
+import { hasLanding } from '../geometry/roads/landings';
+import type { GridState, PlacedObject } from '../../../core/model/types';
 import type { RoadLookup } from '../../../core/domain/edge-cut/road-lookup';
 import type { MeshData } from '../geometry/types';
 import { coatingLayer } from '../../../core/model/catalog/traits';
@@ -89,6 +90,12 @@ export class RoadSurfaces3D {
   private preview = false;
   private finishes = new Map<THREE.Material, ReturnType<typeof roadFinish>>();
 
+  private readonly landingIds = new Set<string>();
+
+  affectsLandings(change: { removed?: readonly string[]; added?: readonly PlacedObject[] }): boolean {
+    return this.preview && !!(change.removed?.some(id => this.landingIds.has(id)) || change.added?.some(hasLanding));
+  }
+
   setPreview(enabled: boolean): void {
     if (this.preview === enabled || this.host.paint) return;
     this.preview = enabled;
@@ -104,6 +111,10 @@ export class RoadSurfaces3D {
    *  matrix to back-date. */
   rebuild(offsets?: ReadonlyMap<string, { dx: number; dz: number }>, state = this.host.state()): void {
     this.clear();
+    this.landingIds.clear();
+    if (this.preview) for (const obj of state.objects.values()) {
+      if (hasLanding(obj)) this.landingIds.add(obj.id);
+    }
     const read = {
       roads: this.host.roads?.(state), frame: this.host.origin?.(),
       surface: this.preview ? previewRoadSurface : undefined,
