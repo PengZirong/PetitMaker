@@ -138,9 +138,24 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
       outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
+      if (glassPane) {
+        // Reflect a cool strip of sky above warm ground. The diagonal glint
+        // moves across the opening as the viewer passes the window.
+        vec3 viewRay = normalize(vViewPosition);
+        float strip = dot(craftUV,vec2(.74,.41)) + dot(viewRay,vec3(.21,.08,-.17));
+        float lightBand = 1.-smoothstep(.014,.074,abs(fract(strip)-.5));
+        float upper = smoothstep(.79,2.27,vLocalPart.y);
+        outgoingLight += mix(vec3(.07,.036,.012),vec3(.044,.158,.194),upper)
+          + vec3(.17,.24,.24)*lightBand;
+      }
       #ifdef USE_FOG
         float nightLight = 1.-smoothstep(.06,.22,fogColor.g);
         if (glassPane) outgoingLight = mix(outgoingLight, vec3(1.,.55,.124), .86*nightLight);
+        if (uFinish == .0 && !glaze) {
+          // Warm bounce under the projecting porch and on upward-facing steps.
+          float apron = 1.-smoothstep(.05,.65,abs(vLocalPart.y));
+          outgoingLight += c * vec3(.20,.123,.064)*(.28+apron*vFacing.y);
+        }
       #endif
       if (logDeck && vFacing.z > .98 && c.r > .86) outgoingLight += c * .12;
       if (uFinish == 3. && c.r > .73 && c.g > .56) outgoingLight += c * .65;

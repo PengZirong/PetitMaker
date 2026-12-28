@@ -176,3 +176,30 @@ it('keeps the coastal station pick surface and calibration under the detailed de
   mesh.dispose();
   mat.dispose();
 });
+
+it('uses projected size for the HQ lens and invalidates a changed shadow silhouette only once', async () => {
+  await loadModels(['building-myhouse']);
+  const key = 'm:building-myhouse';
+  const geo = groupModelGeometry(key,'full')!;
+  const mat = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo,mat,1);
+  mesh.castShadow = true;
+  mesh.name = key;
+  const house = { x: 0, y: 0, z: 0, rotationY: 0, scaleX: 1, scaleY: 1, scaleZ: 1, color: [1,1,1] as const };
+  const groups = new Map([[key,{ geo, mesh, isModel: true, capacity: 1, instances: [house], boundsStale: false }]]);
+  let changes = 0;
+  const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => { changes++; });
+  const eye = new THREE.Vector3(0,0,32);
+  layer.update(groups,32,eye,55);
+  expect(mesh.geometry).toBe(geo);
+  layer.update(groups,32,eye,29);
+  layer.update(groups,32,eye,29);
+  expect(mesh.geometry).not.toBe(geo);
+  expect(changes).toBe(1);
+  layer.update(groups,32,eye,55);
+  expect(mesh.geometry).toBe(geo);
+  expect(changes).toBe(2);
+  layer.dispose();
+  mesh.dispose();
+  mat.dispose();
+});

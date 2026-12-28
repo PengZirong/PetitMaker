@@ -98,7 +98,23 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
     + seedHead * vec3(.15,.126,.022), fieldScale);
   float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
   float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
-  lawn += fieldScale * tussock * (vec3(.099,.056,.008) + vec3(.26,.23,.04)*straw);
+  lawn += fieldScale * tussock * (vec3(.072,.044,.006) + vec3(.155,.137,.034)*straw);
+  // Continue low meadow silhouettes with tiny groups of seed heads.
+  // Averages disappear into the pasture colour at whole-island scale.
+  vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;
+  float plot = meadowHash(floor(herbs));
+  vec2 q = fract(herbs) - .5 + vec2(.36*(plot-.5),.44*(fract(plot*27.)-.5));
+  float bladeA = length(q*vec2(1.1,1.81));
+  float bladeB = length((q-vec2(.097,.093))*vec2(1.34,1.81));
+  float bladeC = length((q+vec2(.082,-.092))*vec2(1.08,1.96));
+  float heads = min(min(bladeA,bladeB),bladeC);
+  float blur = min(.15,footprint*.86);
+  float group = smoothstep(.47,.56,plot+.24*(meadow-.55)) * smoothstep(.012,.053,footprint);
+  float stems = 1.-smoothstep(.043,.142+blur,heads);
+  float daisies = 1.-smoothstep(.012,.079+blur,heads);
+  float growth = top*(1.-damp)*group*(1.-smoothstep(.08,.23,footprint))*uLand.y;
+  lawn = mix(lawn,vec3(.064,.194,.022),stems*growth*.65);
+  lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
   // Tiny blades along the adjoining terrace climb the exposed rock face.
   float landing = vBank.y < 0. ? -vBank.y : (vBank.x >= 1. ? .08 : .0);
   float rootLine = p.y - landing + (.5-fringe)*.092 + (.5-grain)*.037;

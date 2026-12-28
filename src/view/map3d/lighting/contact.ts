@@ -75,7 +75,7 @@ export class ContactLayer {
       const bridge = key.startsWith('m:bridge-');
       const tree = key.startsWith('m:tree-');
       const house = /^m:(building-|facility-)/.test(key);
-      const stake = /fence|bench/.test(key) || key === 'm:furniture-sunflower-lounger';
+      const stake = /fence|bench|mossy-rock/.test(key) || key.startsWith('m:flower-') || key === 'm:furniture-sunflower-lounger';
       const lamp = /lamp|streetlight/.test(key);
       if (!group.mesh.visible || !(house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
       const pole = lamp || key.includes('umbrella');
@@ -85,7 +85,7 @@ export class ContactLayer {
         if (!group.geo.boundingBox) group.geo.computeBoundingBox();
         group.geo.boundingBox!.getSize(this.extent);
         group.geo.boundingBox!.getCenter(this.center);
-        const margin = stake ? .47 : .81;
+        const margin = key.startsWith('m:flower-') ? .12 : stake ? .47 : .81;
         this.local.makeScale(this.extent.x + margin, 1, this.extent.z + margin);
       } else {
         const size = tree ? 1.51 : lamp ? 1.19 : .73;

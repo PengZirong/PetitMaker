@@ -81,7 +81,11 @@ export class AssetLayer {
 
   /** A single material and mesh serve each group. Its nearest visible-scale instance sets
    * the LOD so a close shot need not rebuild every building across the island. */
-  update(groups: ReadonlyMap<string, InstanceGroup>, distance: number, eye?: THREE.Vector3): void {
+  update(groups: ReadonlyMap<string, InstanceGroup>, distance: number, eye?: THREE.Vector3, fov = 55): void {
+    // Compare projected sizes, bounded to avoid promoting the entire map for
+    // very long lenses. Lite never supplies an eye inside this range.
+    const lensScale = THREE.MathUtils.clamp(Math.tan(fov * Math.PI / 360) / Math.tan(55 * Math.PI / 360), .69, 1.18);
+    let recast = false;
     for (const [key, group] of groups) {
       const flower = gardenFlower(key);
       if (!group.mesh.count || (!flower && !structuralGroup(key))) continue;
@@ -92,7 +96,7 @@ export class AssetLayer {
           if (!inst) continue;
           squared = Math.min(squared, (eye.x - inst.x) ** 2 + (eye.y - inst.y) ** 2 + (eye.z - inst.z) ** 2);
         }
-        if (Number.isFinite(squared)) range = Math.sqrt(squared);
+        if (Number.isFinite(squared)) range = Math.sqrt(squared) * lensScale;
       }
       const replacement = !flower && range < 40 ? this.replacement(key, group.geo) : null;
       let geometry = group.geo;
@@ -106,7 +110,7 @@ export class AssetLayer {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
       }
-      if (geometry !== group.geo && (key === 'm:facility-station' || key === 'm:furniture-sunflower-lounger')) {
+      if (geometry !== group.geo && (flower || key === 'm:facility-station' || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
@@ -115,10 +119,12 @@ export class AssetLayer {
         ? range < 27 ? (this.petals ??= flowerMaterial(this.fade)) : this.originals.get(group)!
         : replacement?.material ?? this.surface(key);
       if (group.mesh.geometry !== geometry) {
+        recast ||= group.mesh.castShadow;
         group.mesh.geometry = geometry;
         group.boundsStale = true;
       }
     }
+    if (recast) this.invalidate();
     for (const [mesh, pick] of this.pickers) {
       if (groups.get(mesh.name)?.mesh === mesh) continue;
       mesh.raycast = pick;

@@ -40,7 +40,7 @@ const garden = /* glsl */ `
   float hue = roadSeed(stone);
   float wear = roadSeed(stone + 3.15);
   vec2 q = fract(course) - .5;
-  float radius = .20 + .18 * wear;
+  float radius = .124 + .186 * wear;
   vec2 e = abs(q) - (.47-radius);
   float d = length(max(e,0.)) + min(max(e.x,e.y),0.) - radius;
   d += (grit-.5) * .054;
@@ -48,11 +48,14 @@ const garden = /* glsl */ `
   float face = 1.-smoothstep(-aa,aa,d);
   float rim = smoothstep(-.124,-.012,d);
   vec3 rock = mix(vec3(.438,.273,.188),vec3(.713,.525,.379),hue);
-  rock = mix(rock,vec3(.488,.368,.294),.27 * wear);
+  // Small patches of cool slate and warmer brick. Darker grout collects
+  // in the fork of three stones without drawing a grid around each cell.
+  rock = mix(rock,vec3(.374,.332,.314),.55 * smoothstep(.49,.95,wear));
+  rock *= mix(vec3(.85,.73,.67),vec3(1.09,1.05,1.01),cloud);
   float light = clamp(-q.x - q.y, -.61, .61);
-  rock *= 1.+.07*light + rim*(.47*light-.1) + .12*(grit-.5);
+  rock *= 1.+.07*light + rim*(.68*light-.085) + .12*(grit-.5);
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
-  sand *= .87 + .13 * cloud;
+  sand *= .67 + .28 * cloud;
   vec3 laid = mix(sand,rock,face);
   // Grass tucks under individual cobbles, most visibly at a loose corner.
   a *= 1. - margin * (1.-face) * .53 * nearby;
@@ -71,7 +74,9 @@ const earth = /* glsl */ `
   float aa = min(.16, max(.01,pixel*1.5));
   float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.54,.86,rng)*nearby;
   vec3 clay = mix(vec3(.568,.299,.128),vec3(.80,.485,.208),cloud);
-  clay *= 1. + .2*(grit-.5)*nearby;
+  clay *= 1. + .25*(grit-.5)*nearby;
+  clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
+  clay += vec3(.12,.075,.038)*smoothstep(.72,.96,grit)*nearby;
   a *= 1. - margin * (.12 + .27 * smoothstep(.43,.92,grit)) * nearby;
   diffuseColor.rgb = mix(clay, vec3(.42,.234,.113) * (1.-pebble.y*3.5),chip);
 `;
