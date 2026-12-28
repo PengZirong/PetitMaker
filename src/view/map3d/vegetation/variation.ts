@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { hashInts01 } from '../../../core/base/hash';
 import { composeInstance, writeMatrix, type InstanceGroup } from '../layers/object-layer';
 
-const narrow = new THREE.Vector3(0.85, 1, 0.94);
-const spreading = new THREE.Vector3(1, 0.91, 0.86);
+const narrow = new THREE.Vector3(.78, 1, .92);
+const spreading = new THREE.Vector3(1, .84, .84);
 // Fruit trees range from slender upright leaders to broad low forks.
 // No component grows past the catalog dimensions, including during picks.
 const fruitHabits = [
@@ -40,7 +40,8 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     composeInstance(individual, inst, angle + inst.rotationY, width, height);
     // Three stable aspect ratios change the outline from one flowering or
     // golden tree to the next, using the same transforms for picking and shadows.
-    if (mesh.name === 'm:tree-peach' || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame') {
+    if (mesh.name === 'm:tree-peach' || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame'
+      || mesh.name === 'm:tree-fir') {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(spreading);

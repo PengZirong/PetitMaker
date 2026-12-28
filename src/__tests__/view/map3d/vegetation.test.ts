@@ -50,10 +50,21 @@ it('restores the existing tree group, preserves hit ids and never picks ground d
   const group = { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false };
   const groups = new Map([[mesh.name, group]]);
   const focus = new THREE.Vector3();
+  const before = mesh.onBeforeShadow, after = mesh.onAfterShadow;
   const ray = new THREE.Raycaster(new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, -1, 0));
   layer.update(state, groups, focus, 9, { grass: true, trees: true, wind: true });
   expect(layer.animated).toBe(true);
   expect(mesh.geometry).not.toBe(geo);
+  const camera = new THREE.PerspectiveCamera();
+  const args: Parameters<typeof mesh.onBeforeShadow> = [
+    {} as THREE.WebGLRenderer, scene, camera, camera, mesh.geometry, mesh.material, new THREE.Group(),
+  ];
+  const full = mesh.geometry.drawRange.count;
+  mesh.onBeforeShadow(...args);
+  expect(mesh.geometry.drawRange.count).toBeGreaterThan(0);
+  expect(mesh.geometry.drawRange.count).toBeLessThan(mesh.geometry.index!.count * .72);
+  mesh.onAfterShadow(...args);
+  expect(mesh.geometry.drawRange.count).toBe(full);
   expect(ray.intersectObject(mesh)[0]?.instanceId).toBe(0);
   expect(scene.children.length).toBeGreaterThan(0);
   expect(ray.intersectObjects(scene.children)).toHaveLength(0);
@@ -61,6 +72,8 @@ it('restores the existing tree group, preserves hit ids and never picks ground d
   expect(layer.animated).toBe(false);
   expect(mesh.geometry).toBe(geo);
   expect(mesh.material).toBe(material);
+  expect(mesh.onBeforeShadow).toBe(before);
+  expect(mesh.onAfterShadow).toBe(after);
   expect(scene.children).toHaveLength(0);
   layer.dispose();
   mesh.dispose();

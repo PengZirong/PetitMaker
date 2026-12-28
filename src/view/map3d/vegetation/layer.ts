@@ -21,7 +21,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v4';
+  mat.customProgramCacheKey = () => 'vegetation-v5';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader;
@@ -56,6 +56,10 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       }
       vFoliage = smoothstep(.0,.015,aFlex);
       vColor.rgb *= mix(vec3(.91,.98,1.05),vec3(1.12,1.01,.84),variant);
+      if (aLeafPaint.z > 0.0) {
+        float warmth = fract(dot(plant,vec2(.7121,.3769)));
+        vColor.rgb *= mix(vec3(.81,.90,1.16),vec3(1.09,1.08,.82),warmth);
+      }
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -81,6 +85,28 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   return mat;
 }
 
+// Three invokes the shadow hooks immediately around renderBufferDirect.
+// Limit only that pass, leaving the complete index range for picks and colour.
+function installShadowRange(mesh: THREE.InstancedMesh): () => void {
+  const before = mesh.onBeforeShadow, after = mesh.onAfterShadow;
+  let count = Infinity;
+  mesh.onBeforeShadow = function (...args) {
+    before.apply(this, args);
+    const geometry = args[4];
+    count = geometry.drawRange.count;
+    const end: number | undefined = geometry.userData.shadowCount;
+    if (end !== undefined) geometry.drawRange.count = Math.max(0, Math.min(count, end - geometry.drawRange.start));
+  };
+  mesh.onAfterShadow = function (...args) {
+    args[4].drawRange.count = count;
+    after.apply(this, args);
+  };
+  return () => {
+    mesh.onBeforeShadow = before;
+    mesh.onAfterShadow = after;
+  };
+}
+
 /** Reuse the live instance slots (transforms, hidden layers, previews and picking). Never
  * overwrite the shared model cache or group.geo, which remain the editor's sizing reference. */
 export class VegetationLayer {
@@ -88,7 +114,10 @@ export class VegetationLayer {
   private wind = { value: 0 };
   private mat: THREE.MeshLambertMaterial;
   private cache = new Map<string, THREE.BufferGeometry | null>();
-  private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
+  private originals = new Map<InstanceGroup, {
+    material: THREE.Material | THREE.Material[];
+    restoreShadow: () => void;
+  }>();
   private versions = new WeakMap<THREE.InstancedMesh, number>();
   private meadow?: Meadow;
   private meadowFocus = { value: new THREE.Vector3() };
@@ -119,13 +148,18 @@ export class VegetationLayer {
           this.versions.set(group.mesh, group.mesh.instanceMatrix.version);
         }
         if (group.mesh.geometry === geometry) continue;
-        if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
+        if (!this.originals.has(group)) {
+          this.originals.set(group, { material: group.mesh.material, restoreShadow: installShadowRange(group.mesh) });
+        }
         group.mesh.geometry = geometry;
         group.mesh.material = this.mat;
         group.boundsStale = true;
       }
-      for (const group of this.originals.keys()) {
-        if (groups.get(group.mesh.name) !== group) this.originals.delete(group);
+      for (const [group, original] of this.originals) {
+        if (groups.get(group.mesh.name) !== group) {
+          original.restoreShadow();
+          this.originals.delete(group);
+        }
       }
     } else this.restoreTrees();
     if (options.grass && detail >= 2) {
@@ -140,7 +174,8 @@ export class VegetationLayer {
   }
 
   private restoreTrees(): void {
-    for (const [group, material] of this.originals) {
+    for (const [group, { material, restoreShadow }] of this.originals) {
+      restoreShadow();
       varyTrees(group, true);
       this.versions.delete(group.mesh);
       group.mesh.material = material;

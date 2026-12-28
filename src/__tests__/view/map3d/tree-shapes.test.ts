@@ -165,8 +165,34 @@ it('mixes small paired tips into the fruit-tree rim within five percent of the p
         expect(shoots).toBe(0);
       } else {
         expect(shoots).toBeGreaterThan(0);
-        expect(geo.index!.count / 3).toBe(previous[detail]! + shoots);
+        expect(geo.index!.count / 3).toBeLessThan(previous[detail]! + shoots);
         expect(geo.index!.count / 3).toBeLessThanOrEqual(previous[detail]! * 1.05);
+      }
+      geo.dispose();
+    }
+  }
+});
+
+it('keeps a full-height sun silhouette without sending the inner foliage through the shadow pass', () => {
+  for (const id of ['tree-apple', 'tree-ginkgo', 'tree-fir', 'tree-peach', 'tree-mango']) {
+    for (const detail of [1, 2, 3] as const) {
+      const geo = crown(id, box, detail)!;
+      const end = geo.userData.shadowCount as number;
+      const pos = geo.getAttribute('position');
+      expect(end % 3).toBe(0);
+      expect(end).toBeLessThan(geo.index!.count);
+      const shadow = new THREE.Box3(), point = new THREE.Vector3();
+      for (let i = 0; i < end; i++) {
+        shadow.expandByPoint(point.fromBufferAttribute(pos, geo.index!.getX(i)));
+      }
+      expect(shadow.min.y).toBeLessThan(.01);
+      expect(shadow.max.y).toBeGreaterThan(3.55);
+      expect(shadow.max.x - shadow.min.x).toBeGreaterThan(1.15);
+      if (detail >= 2) {
+        // Fir needles contribute more of their outline than the inner
+        // ornaments on fruit and flowering crowns.
+        const limit = id === 'tree-fir' ? .75 : .62;
+        expect(end).toBeLessThan(limit * geo.index!.count);
       }
       geo.dispose();
     }

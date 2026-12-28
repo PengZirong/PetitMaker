@@ -41,7 +41,15 @@ export class PlantShape {
   private colors: number[] = [];
   private flex: number[] = [];
   private paint: number[] = [];
-  private indices: number[] = [];
+  // One index buffer, with the shadow silhouette first. Details remain
+  // available to raycasting and the colour pass, without a second mesh.
+  private silhouette: number[] = [];
+  private ornaments: number[] = [];
+  private indices = this.silhouette;
+
+  set castsShadow(enabled: boolean) {
+    this.indices = enabled ? this.silhouette : this.ornaments;
+  }
 
   vertex(point: THREE.Vector3, normal: THREE.Vector3, color: THREE.Color, bend: number, u = 0, v = 0, mask = 0): number {
     this.paint.push(u, v, mask);
@@ -56,7 +64,11 @@ export class PlantShape {
     [sides, bands]: [number, number], [bend, taper = 0, paint = 0, fluting = 1]: [number, number?, number?, number?]): void {
     const start = this.flex.length;
     const stride = sides + (paint ? 1 : 0);
+    const current = this.indices;
     for (let j = 0; j <= bands; j++) {
+      // Omit the hidden bottom cap of closed, painted crowns in the
+      // overhead sun pass. Keep the equator for oblique lighting.
+      this.indices = j === 0 && paint > 0 && bands >= 4 ? this.ornaments : current;
       const t = j / bands;
       const h = -Math.cos(t * Math.PI);
       for (let i = 0; i < stride; i++) {
@@ -75,6 +87,7 @@ export class PlantShape {
         if (j < bands - 1) this.indices.push(next, next + stride, b + stride);
       }
     }
+    this.indices = current;
   }
 
   branch(start: THREE.Vector3, end: THREE.Vector3, [r0, r1]: [number, number], bark: THREE.Color, sides = 6, bend = 0): void {
@@ -207,13 +220,15 @@ export class PlantShape {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 1.8, axis.z).normalize()
       .addScaledVector(side, -tilt).normalize();
-    const k = this.vertex(root, n, base, bend * 0.8);
+    const u = root.x * .51 + root.y * .19, v = root.z * .51;
+    const k = this.vertex(root, n, base, bend * 0.8, u, v, .61);
     for (let j = 0; j < edge.length; j++) {
       const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
       p.y += width * (0.57 * t * (1 - t) - 0.19 * x * x + tilt * x);
       const normal = n.clone().addScaledVector(side, x * 0.35).normalize();
-      this.vertex(p, normal, base.clone().lerp(tip, 0.14 + 0.86 * t).multiplyScalar(1 - 0.12 * Math.abs(x)), bend * (0.8 + 0.2 * t));
+      const light = base.clone().lerp(tip, .12 + .88 * t).multiplyScalar(1 - .18 * Math.abs(x));
+      this.vertex(p, normal, light, bend * (.8 + .2 * t), u + .15 * x, v + .28 * t, .58 - .31 * t);
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
     }
   }
@@ -235,7 +250,8 @@ export class PlantShape {
 
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
-    g.setIndex(this.indices);
+    g.setIndex(this.silhouette.concat(this.ornaments));
+    if (this.ornaments.length) g.userData.shadowCount = this.silhouette.length;
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
