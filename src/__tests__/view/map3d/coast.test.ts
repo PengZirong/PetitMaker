@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { makeState, setZone, setTerrain } from '../../_support/map-state';
 import { TerrainType } from '../../../core/model/types';
-import { OFF_MAP_ZONE } from '../../../core/game/zones';
+import { GRASS_ZONE, OFF_MAP_ZONE, RIM_ZONE, SAND_ZONE } from '../../../core/game/zones';
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
 import { CoastField } from '../../../view/map3d/water/coast';
@@ -12,7 +12,8 @@ it('carries a continuous signed shelf beyond the outer cells, without uploads fo
   for (let x=0; x<32; x++) setZone(state,x,15,OFF_MAP_ZONE);
   const field = new CoastField(state);
   const { width, height, data } = field.texture.image;
-  const value = (x: number,y: number) => data[(y+(height-16)/2)*width+x+(width-32)/2]!;
+  expect(field.texture.format).toBe(THREE.RGFormat);
+  const value = (x: number,y: number) => data[2*((y+(height-16)/2)*width+x+(width-32)/2)]!;
   expect(value(16,12)).toBeLessThan(value(16,14));
   expect(value(16,14)).toBeLessThan(128);
   expect(value(16,15)).toBeGreaterThan(128);
@@ -104,4 +105,36 @@ it('preserves water depth, lighting and open-sea samples across the HQ frame sea
     for (const i of samples) expect(sample(inner.geometry,i)).toEqual(openSea);
   }
   layer.dispose();
+});
+
+it('blends grass quarters into sand across bucket seams without changing the waterline', () => {
+  const state = makeState(32, 16);
+  for (let y = 0; y < 16; y++) {
+    setZone(state, 16, y, RIM_ZONE);
+    for (let x = 17; x < 32; x++) setZone(state, x, y, SAND_ZONE);
+  }
+  const field = new CoastField(state);
+  const { width, height, data } = field.texture.image;
+  const offset = (x: number) => 2 * ((height / 2) * width + x + (width - 32) / 2);
+  const land = (x: number) => data[offset(x) + 1]!;
+  expect(land(14)).toBe(0);
+  expect(land(15)).toBeGreaterThan(0);
+  expect(land(15)).toBeLessThan(128);
+  expect(land(16)).toBe(128);
+  expect(land(17)).toBeGreaterThan(128);
+  expect(land(18)).toBe(255);
+  const previous = data.slice();
+  const version = field.texture.version;
+  setZone(state, 16, 8, GRASS_ZONE);
+  field.updateBucket(state, 1, 0);
+  expect(data).toEqual(previous);
+  field.flush();
+  expect(field.texture.version).toBe(version + 1);
+  expect(land(15)).toBeLessThan(previous[offset(15)+1]!);
+  expect(land(16)).toBeLessThan(128);
+  expect(data.every((v, i) => i % 2 === 1 || v === previous[i])).toBe(true);
+  field.updateBucket(state, 1, 0);
+  field.flush();
+  expect(field.texture.version).toBe(version + 1);
+  field.dispose();
 });
