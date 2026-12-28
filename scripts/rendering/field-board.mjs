@@ -11,11 +11,12 @@ const sheet = [], records = []
 // Supplementary scenes have no field16 track. Record a fresh Classic
 // baseline beside each current HQ, using the new save for both versions.
 const extra = process.env.EXTRA_SCENES === '1'
-const maps = extra ? 'EGHF' : 'ABCD'
+const study = process.env.STUDY === '1'
+const maps = study ? ['B-approach','B-entry','D-inlet','D-ramp'] : extra ? 'EGHF' : 'ABCD'
 const refs = { E:'P2', G:'P10', H:'P5', F:'P15' }
-const prefix = extra ? 'extra' : 'field'
-const labels = extra ? ['E  阶地', 'G  果园', 'H  池畔', 'F  全岛'] : ['A  河谷', 'B  庭院', 'C  密林', 'D  海岸']
-const columns = ['玩家实机  ·  异图参考','Classic',...(previous?['R'+previous+'  ·  HQ']:[]),'R'+current+'  ·  HQ']
+const prefix = study ? 'slowB' : extra ? 'extra' : 'field'
+const labels = study ? ['R2  庭院','P7  门阶','P11 海湾','P12 栈桥'] : extra ? ['E  阶地', 'G  果园', 'H  池畔', 'F  全岛'] : ['A  河谷', 'B  庭院', 'C  密林', 'D  海岸']
+const columns = [study?'官方与玩家  ·  异图参考':'玩家实机  ·  异图参考',study?'R'+current+'  ·  夕照':'Classic',...(previous?['R'+previous+'  ·  HQ']:[]),'R'+current+'  ·  HQ']
 const w=640,h=360,g=8,p=20,head=64
 const width=2*p+(w+g)*columns.length-g
 const height=head+(h+g)*4+p-g
@@ -23,8 +24,10 @@ const background='#152626'
 const headers=columns.map((name,i)=>'<text x="'+(p+i*(w+g))+'" y="42" fill="'+(i===columns.length-1?'#ffce81':'white')+'">'+name+'</text>').join('')
 sheet.push({input:Buffer.from('<svg width="'+width+'" height="'+head+'"><g font-family="Noto Sans CJK SC" font-size="26" font-weight="700">'+headers+'</g></svg>'),left:0,top:0})
 for(const [row,key] of [...maps].entries()){
- const frame=(r,mode='hq')=>join(root,prefix+r,key+(extra?'-medium-':'-player-')+mode)
- const sources=[extra ? join(root,'extra-refs',refs[key]) : join(root,'players',key),frame(extra?current:16,'classic'),...(previous?[frame(old)]:[]),frame(current)]
+ const frame=(r,mode='hq')=>join(root,prefix+r,key+(study?'-':extra?'-medium-':'-player-')+mode)
+ const ref=study?['extra-refs/R2','players/B','players/D','extra-refs/P12'][row]:
+   extra?'extra-refs/'+refs[key]:'players/'+key
+ const sources=[join(root,ref),study?frame(current,'sunset'):frame(extra?current:16,'classic'),...(previous?[frame(old)]:[]),frame(current)]
  const meta=sources.slice(1).map(load)
  const prime=meta.at(-1)
  for(const m of meta)for(const item of ['map','objects','width','height','time','view','matrix','projection']){
@@ -33,6 +36,10 @@ for(const [row,key] of [...maps].entries()){
  }
  for(const m of meta.slice(1))assert.deepEqual(m.profile,prime.profile)
  const prior=frame(old)+'-video', now=frame(current)+'-video'
+ if(study && !key.endsWith('entry')){
+   const classic=load(frame(current,'classic'))
+   for(const item of ['map','objects','width','height','time','view','matrix','projection'])assert.deepEqual(classic[item],prime[item])
+ }
  if(existsSync(now+'.json')){
    const clip=load(now),other=load(prior)
    assert.equal(clip.sha,prime.sha)

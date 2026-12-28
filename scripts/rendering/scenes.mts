@@ -177,8 +177,8 @@ for (const key of process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
         { type: water ? TerrainType.Water : TerrainType.Mountain, elevation:e };
     }
     state.cellsVersion++;
-    place('building-pine-cabin',-7,-14);
-    place('building-peach-cabin',10,-14);
+    place('building-pine-cabin',-7,-18);
+    place('building-peach-cabin',10,-18);
     place('furniture-afternoon-garden-table',-6,2);
     place(bench, -6, 4);
     for (let x=-16;x<=16;x++) {

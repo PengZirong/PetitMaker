@@ -7,6 +7,12 @@ import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const details={
+  // Supplemental compositions only. Never replace the fixed field tracks.
+  approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.house,distance:16.85},
+  frontage:{map:'B',tx:-31.2,tz:-24.5,...lenses.house,distance:15.7},
+  inlet:{map:'D',tx:-18.35,tz:72.1,azimuth:116,pitch:42,fov:32,distance:12.4},
+  ramp:{map:'D',tx:-47.95,tz:67.85,azimuth:151,pitch:21.5,fov:31,distance:13.3},
+  jetty:{map:'D',tx:-48.4,tz:66.2,azimuth:205,pitch:24,fov:32,distance:17},
   entry:{map:'B',tx:-28,tz:-23.35,azimuth:-4,pitch:35,fov:38.5,distance:10.6},
   house:{map:'B',tx:-28,tz:-27.5,...lenses.house},
   shore:{map:'D',tx:-17,tz:64.5,...lenses.shore},
@@ -70,7 +76,7 @@ for(const map of maps){
  })
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
- const sequence=views.split(',')
+ const sequence=views==='study' ? ({B:['player','entry','approach'],D:['inlet','ramp']}[map]) : views.split(',')
  if(process.env.COAST_DETAILS && map==='D')sequence.push('pier','surf')
  if(process.env.DETAILS && map==='B')sequence.push('house')
  if(process.env.DETAILS && map==='D')sequence.push('shore')
@@ -92,7 +98,7 @@ for(const map of maps){
    if(!liveScene().calibrate(view==='river'?riverLens:courtyardLens))throw Error('Calibration rejected')
  },view)
  let matrix
- const modes=process.env.TOUR?({A:'hq',B:'sunset',D:'night',F:'hq'}[map]||'snow'):(process.env.MODES||'classic,hq')
+ const modes=views==='study' ? (view==='player'?'hq': view==='entry'?'hq,sunset':'classic,hq,sunset') : process.env.TOUR?({A:'hq',B:'sunset',D:'night',F:'hq'}[map]||'snow'):(process.env.MODES||'classic,hq')
  for(const mode of modes.split(',')){
  const before=Date.now()
  await page.evaluate(mode=>{
