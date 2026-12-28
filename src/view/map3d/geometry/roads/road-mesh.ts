@@ -220,7 +220,7 @@ export function buildRoadTrimMeshes(
     const part = partFor(region.material, banded ? spec.edge.pattern : undefined);
     const m = part.mesh;
     const col: Rgb = banded ? hexToRgb01(spec.edge.color)
-      : spec ? hexToRgb01(item.color ?? spec.edge.color)
+      : spec ? hexToRgb01(item?.color ?? spec.edge.color)
         : part.icon ? [1, 1, 1] : objectColor(region.members[0]!, item);
     const dx = origin.x + frame.x + (off?.dx ?? 0), dz = origin.z + frame.y + (off?.dz ?? 0);
     const place = (pts: readonly (readonly [number, number])[]): Pt[] =>
