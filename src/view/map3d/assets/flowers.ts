@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { hashInts01 } from '../../../core/base/hash';
 import { getCatalogItem } from '../../../state/catalog/catalog';
@@ -15,7 +16,7 @@ export function gardenFlower(key: string): boolean {
 
 // Each petal has a pinched throat, a recessed midrib and two rolled margins.
 // Local +Y points away from the receptacle, local -Z faces the blossom.
-function blade(leaf: boolean, curl: number): Mesh {
+function blade(leaf: boolean, curl: number): Mesh & { petal: boolean } {
   const vertices: Mesh['vertices'] = [[0,0,0]], triangles: Mesh['triangles'] = [];
   const bands: [number,number][] = leaf ? [[.34,.49],[.72,.37]] : [[.29,.349],[.66,.515],[.91,.372]];
   for (const [y,w] of bands) {
@@ -30,7 +31,7 @@ function blade(leaf: boolean, curl: number): Mesh {
   const tip = vertices.length;
   vertices.push([leaf ? .035 : -.04,1,leaf ? .25 : -curl-.17]);
   triangles.push([tip-3,tip,tip-2],[tip-2,tip,tip-1]);
-  return { vertices, triangles };
+  return { vertices, triangles, petal: !leaf };
 }
 
 /** Leaves rise in small fans rooted at the individual stalks, leaving open
@@ -121,14 +122,20 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   geo.deleteAttribute('aObjFade');
   geo.setAttribute('aShoot', new THREE.BufferAttribute(phase, 1, true));
   const colors = geo.getAttribute('color');
+  // Signed, local blade weight. Stems and pollen stay opaque, positive
+  // values mark thin petals and negative values mark the greener sepals.
+  const tissue = new Int8Array(colors.count);
   let end = colors.count;
   for (let i=blades.length-1;i>=0;i--) {
-    const { vertices, triangles } = blades[i]!.mesh!;
+    const mesh = blades[i]!.mesh!;
+    const { vertices, triangles } = mesh;
+    const pigment = 'petal' in mesh && mesh.petal ? 1 : -1;
     end -= triangles.length*3;
     let j = end;
     for (const face of triangles) for (const index of face) {
       const [x,y] = vertices[index]!;
       const light = .44 + .66*y + .22*Math.abs(x);
+      tissue[j] = pigment * Math.round(127 * Math.min(1, .89*y + .55*Math.abs(x)));
       colors.setXYZ(j, colors.getX(j)*light, colors.getY(j)*light, colors.getZ(j)*light);
       j++;
     }
@@ -144,25 +151,59 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   for (let i=0;i<position.count;i++) radius = Math.max(radius,Math.hypot(position.getX(i),position.getZ(i)));
   const scaleY = spec.heightInLayers ? spec.heightInLayers*LAYER_HEIGHT/height : 1;
   geo.scale(.5/radius,scaleY,.5/radius);
-  ensureFadeRadius(geo);
-  return geo;
+  // The generic builder emits one normal per face. Weld only after
+  // colouring so folds become smooth without merging distinct shoots or
+  // pigments. Indexed vertices also share the wind work across triangles.
+  geo.setAttribute('aTissue', new THREE.BufferAttribute(tissue, 1, true));
+  geo.deleteAttribute('normal');
+  const indexed = mergeVertices(geo, 1e-6);
+  geo.dispose();
+  indexed.computeVertexNormals();
+  ensureFadeRadius(indexed);
+  return indexed;
 }
 
 export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.Vector2() }): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   addProximityFade(mat,fade);
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'garden-flower-v2';
+  mat.customProgramCacheKey = () => 'garden-flower-v3';
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat,shader,renderer);
-    shader.fragmentShader = '#define HQ_SUN\n'+shader.fragmentShader;
+    // Three finishes Lambert's direct light loop with the scene's sun.
+    // Reuse its filtered irradiance, so the glow follows the cast shadow.
+    shader.fragmentShader = '#define HQ_SUN\nvarying float vTissue;\n' + shader.fragmentShader
+      .replace('#include <opaque_fragment>', `
+        float petal = max(0.,vTissue);
+        float sepal = max(0.,-vTissue);
+        outgoingLight += reflectedLight.indirectDiffuse *
+          (petal * vec3(.52,.38,.57) + sepal * vec3(-.15,.05,.19));
+        #if NUM_DIR_LIGHTS > 0
+          float back = smoothstep(-.15,.87,-dot(normal,directLight.direction));
+          vec3 light = diffuseColor.rgb * directLight.color;
+          outgoingLight += light * (.022+.233*back) *
+            (vec3(1.,.94,.83)*petal + vec3(.65,.75,.29)*sepal);
+        #endif
+        #include <opaque_fragment>
+      `);
     shader.uniforms.uAssetWind = breeze;
     // Bend the whole stem continuously. The lower leaves and origin stay put.
-    shader.vertexShader = 'uniform vec2 uAssetWind;\n' + poseFlower(shader.vertexShader)
+    shader.vertexShader = `
+      uniform vec2 uAssetWind;
+      attribute float aTissue;
+      varying float vTissue;
+    ` + poseFlower(shader.vertexShader)
       .replace('#include <project_vertex>', `
-        float gust = sin(dot(instanceMatrix[3].xz,vec2(.48,.32))+uAssetWind.x*1.72);
-        float shelter = clamp((.5-length(transformed.xz))/.065,0.,1.);
-        transformed.xz += vec2(.052,.024)*shelter*gust*pow(clamp(transformed.y,0.,1.),2.)*uAssetWind.y;
+        vTissue = aTissue;
+        if (uAssetWind.y > 0.) {
+          float phase = dot(instanceMatrix[3].xz,vec2(.48,.32))+uAssetWind.x*1.72;
+          float gust = sin(phase + .48*aShoot);
+          float nod = sin(phase*1.87 + aShoot*6.28);
+          float shelter = clamp((.5-length(transformed.xz))/.076,0.,1.);
+          float lift = clamp(transformed.y,0.,1.);
+          transformed.xz += (vec2(.054,.024)*gust + vec2(-.006,.014)*nod) * shelter*lift*lift;
+          transformed.y *= 1. - .019*gust*gust*lift;
+        }
         #include <project_vertex>
       `).replace('#include <beginnormal_vertex>', `
       #include <beginnormal_vertex>

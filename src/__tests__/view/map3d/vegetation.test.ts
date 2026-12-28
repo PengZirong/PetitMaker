@@ -232,3 +232,20 @@ it('keeps the same meadow placements while zooming, then retires the faded batch
   expect(scene.children).toHaveLength(0);
   plants.dispose();
 });
+
+it('keeps the upper ginkgo canopy more amber than its lower fans across detail levels', () => {
+  const box = new THREE.Box3(new THREE.Vector3(-1,0,-1),new THREE.Vector3(1,4,1));
+  for (const detail of [0,1,2,3] as const) {
+    const g = crown('tree-ginkgo', box, detail)!;
+    const color = g.getAttribute('color'), position = g.getAttribute('position'), flex = g.getAttribute('aFlex');
+    const lower = new THREE.Vector3(), upper = new THREE.Vector3(), rgb = new THREE.Vector3();
+    for (let i = 0; i < color.count; i++) {
+      if (flex.getX(i) <= 0) continue;
+      const y = position.getY(i);
+      if (y < 2.6) lower.add(rgb.fromBufferAttribute(color, i));
+      if (y > 3.45) upper.add(rgb.fromBufferAttribute(color, i));
+    }
+    expect(lower.y / lower.x).toBeGreaterThan(upper.y / upper.x);
+    g.dispose();
+  }
+});

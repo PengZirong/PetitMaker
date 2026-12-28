@@ -162,6 +162,13 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     const center = radial(phase, offset, h);
     const low = shade.clone().lerp(sun, 0.1 * layer);
     const high = shade.clone().lerp(sun, 0.62 + 0.38 * layer);
+    if (id === 'tree-ginkgo') {
+      // Amber crown above lemon-yellow lower forks. Carry the gradient
+      // onto the proxy hull as well as the separate fan-shaped blades.
+      const tint = detail ? 1 : 1.3 - .58 * layer;
+      high.g *= (1.22 - .47 * layer * layer) * tint;
+      low.g *= (1.32 - .35 * layer) * tint;
+    }
     if (broad) {
       low.multiplyScalar(.75 + .19 * layer);
       high.multiplyScalar(.86 + .25 * seedHash01(seed, i + 39));
@@ -219,13 +226,23 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
             + 0.13 * (seedHash01(seed, n + 9) - 0.5);
           const warm = low.clone().lerp(sun, 0.47 + 0.38 * seedHash01(seed, n + 2) + tier * 0.2);
           // Ripe upper leaves warm towards amber. The underside remains ochre.
-          warm.g *= .84 + .26 * layer + .12 * Math.cos(phase);
+          warm.g *= id === 'tree-ginkgo'
+            ? 1.27 - .59 * layer * layer + .064 * Math.cos(phase)
+            : .84 + .26 * layer + .12 * Math.cos(phase);
           warm.multiplyScalar(.90 + .07 * tier + .16 * flank + .09 * size);
           const curl = habit.twist + 0.25 * Math.sin(phase - a);
           const roll = 0.51 * (seedHash01(seed, n + 19) - 0.5);
-          const width = length * (.38 + .18 * seedHash01(seed, n + 72));
+          // Keep the outer silhouette, but bring the base of the ginkgo
+          // fans forward. Broad, rounded tips overlap along the side lip.
+          const shoulder = id === 'tree-ginkgo' ? .44 : .38;
+          const width = length * (shoulder + .18 * seedHash01(seed, n + 72));
           const kind = Math.floor(seedHash01(seed, n + 100) * 3);
-          g.fan(anchor, radial(a + curl, length, slope), width, [low, warm], 0.026 * h, kind, roll);
+          const blade = radial(a + curl, length, slope);
+          if (id === 'tree-ginkgo' && !row) {
+            anchor.addScaledVector(blade, .12);
+            blade.multiplyScalar(.88);
+          }
+          g.fan(anchor, blade, width, [low, warm], 0.026 * h, kind, roll);
         }
       }
     }

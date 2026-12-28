@@ -21,7 +21,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v6';
+  mat.customProgramCacheKey = () => 'vegetation-v7';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader;
@@ -39,22 +39,28 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       uniform float uWind;
       uniform vec3 uMeadowFocus;
       varying float vFoliage;
-    `).replace('#include <begin_vertex>', /* glsl */ `
-      #include <begin_vertex>
+    `).replace('#include <beginnormal_vertex>', /* glsl */ `
+      #include <beginnormal_vertex>
       vec2 plant = instanceMatrix[3].xz;
       float variant = fract(sin(dot(plant, vec2(78.233, 12.9898))) * 4375.545);
       vLeafPaint = aLeafPaint + vec3(variant, .57 * variant, 0.0);
-      if (uWind > 0.0) {
+      vec2 drift = vec2(0.);
+      if (uWind > 0.0 && aFlex > 0.) {
         float phase = dot(plant, vec2(.48,.32)) + uPlantTime * 1.72;
         float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0);
-        transformed.xz += vec2(.80,.31) * aFlex * uWind * gust;
-        // Only leaf blades flutter across the prevailing wind. Fixed
-        // trunks, stems, blossoms and the meadow retain their own motion.
+        drift = vec2(.80,.31) * aFlex * uWind * gust;
+        // Roll the normal with the same crosswind that lifts the tip.
+        // The edge catches light while the branch is changing direction.
         if (aLeafPaint.z > 0.0) {
-          float flutter = sin(phase * 2.3 + variant * 6.28 + position.z * 5.0);
-          transformed.xz += vec2(-.049,.127) * aFlex * flutter * aLeafPaint.z;
+          float flutter = sin(phase * 2.3 + variant * 6.28 + position.z * 5.0) * aLeafPaint.z;
+          drift += vec2(-.065,.166) * aFlex * flutter;
+          vec2 slope = vec2(-.058,.16) * flutter;
+          objectNormal += vec3(slope.x*objectNormal.y,-dot(slope,objectNormal.xz),slope.y*objectNormal.y);
         }
       }
+    `).replace('#include <begin_vertex>', /* glsl */ `
+      #include <begin_vertex>
+      transformed.xz += drift;
       if (aLeafPaint.z < -1.5) {
         vLeafPaint.z = 0.0;
         float reach = distance(plant, uMeadowFocus.xy);
@@ -67,8 +73,9 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       if (aLeafPaint.z > 0.0) {
         float warmth = fract(dot(plant,vec2(.7121,.3769)));
         vColor.rgb *= mix(vec3(.77,.93,1.27),vec3(1.13,1.06,.77),warmth);
+        // A different side of each crown carries fresh young shoots.
         float flank = dot(position.xz,vec2(variant-.5,warmth-.5));
-        vColor.rgb *= clamp(1.0 + .16*flank,.81,1.16);
+        vColor.rgb *= clamp(1.0 + .26*flank,.72,1.21);
       }
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
@@ -80,7 +87,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
       float bloom = step(.5, -vLeafPaint.z);
-      float deposit = inverseTransformDirection(normal,viewMatrix).y + .27 * (paintLight - 1.0);
+      float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
       float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
       outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
         vFoliage * uSnowDust * powdered);
@@ -95,8 +102,11 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
         float through = smoothstep(-.05,.79,-dot(normal,sunDir));
         float forward = smoothstep(-.55,.8,-dot(eyeDir,sunDir));
         float leaf = max(0.0,vLeafPaint.z) * (1.0-uSnowDust*powdered);
-        outgoingLight += diffuseColor.rgb * directionalLights[0].color * vec3(1.,.94,.46)
-          * leaf * through * (.06+.22*forward+.08*rim);
+        // Reuse the shadowed sun in Lambert's final directional pass.
+        // Sky fill remains cool below the overlapping lips of the crown.
+        outgoingLight += leaf * (reflectedLight.indirectDiffuse * vec3(-.19,.02,.26)
+          + diffuseColor.rgb * directLight.color * vec3(1.,.95,.49)
+          * through * (.11+.23*forward+.09*rim));
       #endif
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim + (gl_FrontFacing ? .0 : .12));

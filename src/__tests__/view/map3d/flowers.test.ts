@@ -52,7 +52,16 @@ it('keeps garden flowers rooted, deterministic and inside the original plot acro
     // Three independent stalks and a single rooted crown.
     expect(new Set(shoots.array).size).toBe(4);
     expect(shoots.normalized).toBe(true);
-    expect(pos.count / 3).toBeLessThan(800);
+    expect(g.index!.count / 3).toBeLessThan(800);
+    expect(pos.count).toBeLessThan(g.index!.count * .4);
+    expect(Math.max(...g.index!.array)).toBeLessThan(pos.count);
+    expect(g.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    const tissue = g.getAttribute('aTissue');
+    expect(tissue.count).toBe(pos.count);
+    expect(tissue.normalized).toBe(true);
+    expect(Math.max(...tissue.array)).toBeGreaterThan(100);
+    expect(Math.min(...tissue.array)).toBeLessThan(-100);
+    expect(tissue.array).toEqual(second.getAttribute('aTissue').array);
     const phases = new Map<number, number>();
     for (let i = 0; i < pos.count; i++) {
       const phase = shoots.getX(i);
