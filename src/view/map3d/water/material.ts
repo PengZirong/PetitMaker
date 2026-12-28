@@ -110,6 +110,7 @@ if (uWaterFlags.x > .5) {
   float fine = 1.0 - smoothstep(.023, .136, footprint);
   float swellDetail = 1.0 - smoothstep(.068, .34, footprint);
   float sea = vWaterField.z;
+  float toeCover = 1.;
   float bank = max(abs(vWaterField.x),abs(vWaterField.y));
   // The four-corner wet count is a continuous second estimate of bank
   // proximity. It survives cancellation of opposing normal vectors at a
@@ -213,6 +214,11 @@ if (uWaterFlags.x > .5) {
   if (sea > 0.) {
     // The open sea and the saved rectangle share a single world-space shelf.
     float nearBeach = coastDistance(p);
+    // The rolled sand passes through the sheet between .35 and .5
+    // cells offshore. Reveal its matching wet foam through the last
+    // fraction of a cell, then regain opacity before the deep shelf.
+    float crossing = nearBeach+.052*grad.x+.039*grad.y;
+    toeCover = mix(1.,.21+.79*smoothstep(.32,.69,crossing),sea);
     // Carry the wave front around a promontory, letting the retreating
     // film follow the underlying slope instead of cutting a straight line.
     vec2 trace = vec2(.74,.48);
@@ -302,7 +308,7 @@ if (uWaterFlags.x > .5) {
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
   pool += vec3(.94,.915,.74) * (glint*.11*fine + .39*sun*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
-  diffuseColor.a = mix(diffuseColor.a, .73+.235*depth, .81) + .17*foam;
+  diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth, .81) + .17*foam)*toeCover;
 }
 `;
 

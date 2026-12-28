@@ -78,9 +78,14 @@ const wake = /* glsl */ `
           edge = abs(p.y-arc);
           band = mix(.296,.183,span) * (1.+.16*swell+.105*chop);
           band *= smoothstep(1.36,1.71,x)*(1.-smoothstep(5.93,6.22,x));
-          float air = sin(p.x*12.8-p.y*9.2+phase+.62*chop);
-          openness = smoothstep(.41,.86,.61*air+.55*chop+.14*swell)
-            * (1.-smoothstep(.46,.94,edge/max(.02,band)));
+          // Shear the returning film by distance to the closest pile.
+          // Fold the small bubbles over wider pockets in its lee.
+          float lee = sin(dx*6.48+phase*.73+p.y*4.3);
+          float air = sin(p.x*11.2-p.y*10.7+phase+1.62*lee+.85*chop);
+          float bubble = sin(p.y*32.1+p.x*19.37+1.41*air-swell);
+          openness = smoothstep(.32,.82,.63*air+.28*chop+.31*lee+.32*bubble)
+            * (1.-smoothstep(.36,.97,edge/max(.02,band)));
+          band *= .90+.16*lee+.12*bubble;
         } else {
           // A rounded collar follows the wet timber face. Allow a
           // little more width on the inside pair of smaller carriers.
