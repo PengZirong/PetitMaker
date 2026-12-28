@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import { ensureFadeRadius } from '../draw/proximity-fade';
 
-// A notched edge and curled corners give the fan a paired, rounded silhouette.
-const FAN_EDGE = [[-.94, .49], [-1, .75], [-.72, .95], [-.32, 1], [0, .79],
-  [.3, .99], [.74, .95], [1, .74], [.96, .5]] as const;
+// Young leaves have a shallow split or no visible split. Older fans can have
+// extra scallops. All outlines use the same number of triangles per blade.
+const FAN_EDGES = [
+  [[-.96, .45], [-1, .72], [-.77, .91], [-.35, .98], [0, .88],
+    [.28, 1], [.72, .97], [1, .79], [.93, .52]],
+  [[-.88, .48], [-1, .72], [-.81, .92], [-.42, .99], [.08, 1],
+    [.56, .96], [.87, .86], [1, .69], [.96, .42]],
+  [[-.96, .43], [-.99, .77], [-.77, .92], [-.38, .8], [0, 1],
+    [.32, .85], [.61, .91], [.96, .74], [.94, .49]],
+] as const;
 
-const PETAL_EDGE = [[-.83, .36], [-1, .74], [-.57, .97], [0, 1],
-  [.62, .97], [1, .74], [.83, .36]] as const;
+const PETAL_EDGE = [[-.87, .41], [-1, .68], [-.73, .92], [0, 1],
+  [.71, .91], [1, .7], [.88, .42]] as const;
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const radial = (angle: number, radius: number, height: number) =>
@@ -55,14 +62,14 @@ export class PlantShape {
     }
   }
 
-  branch(start: THREE.Vector3, end: THREE.Vector3, [r0, r1]: [number, number], bark: THREE.Color, sides = 6): void {
+  branch(start: THREE.Vector3, end: THREE.Vector3, [r0, r1]: [number, number], bark: THREE.Color, sides = 6, bend = 0): void {
     const axis = end.clone().sub(start).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(UP, axis);
     const first = this.flex.length;
     for (let i = 0; i < sides; i++) {
       const normal = radial(2 * Math.PI * i / sides, 1, 0).applyQuaternion(q);
-      this.vertex(start.clone().addScaledVector(normal, r0), normal, bark.clone().multiplyScalar(0.68), 0);
-      this.vertex(end.clone().addScaledVector(normal, r1), normal, bark, 0);
+      this.vertex(start.clone().addScaledVector(normal, r0), normal, bark.clone().multiplyScalar(0.68), bend);
+      this.vertex(end.clone().addScaledVector(normal, r1), normal, bark, bend);
       const k = first + i * 2, n = first + (i + 1) % sides * 2;
       this.indices.push(k, n, k + 1, n, n + 1, k + 1);
     }
@@ -90,21 +97,24 @@ export class PlantShape {
 
   /** Tilt the blossom into the tangent plane of its host cluster. A negative paint
    * weight marks petals and stamens so that snow can sit behind them. */
-  blossom(center: THREE.Vector3, facing: THREE.Vector3, angle: number, radius: number, bend: number): void {
+  blossom(center: THREE.Vector3, facing: THREE.Vector3, angle: number, radius: number, bend: number, close: boolean): void {
     const right = new THREE.Vector3(facing.z, 0, -facing.x).normalize();
     const vertical = new THREE.Vector3().crossVectors(right, facing);
-    const heart = new THREE.Color('#e55176'), pink = new THREE.Color('#ffb5b8');
+    const heart = new THREE.Color('#dc426f');
+    const pink = new THREE.Color('#ffa5ad').lerp(new THREE.Color('#ffded0'), 0.41 + 0.39 * Math.sin(angle * 3));
+    const cup = 0.22 + 0.095 * Math.cos(angle * 2);
     const gold = new THREE.Color('#fff490');
     const k = this.vertex(center, facing, heart, bend, 0, 0, -1);
     for (let i = 0; i < 5; i++) {
       const a = angle + i * Math.PI * 0.4;
+      const length = radius * (0.95 + 0.09 * Math.cos(3 * angle + i * 4));
       const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
       const side = new THREE.Vector3().crossVectors(facing, axis);
       for (let j = 0; j < PETAL_EDGE.length; j++) {
         const [x, t] = PETAL_EDGE[j]!;
-        const p = center.clone().addScaledVector(axis, t * radius).addScaledVector(side, x * radius * 0.44)
-          .addScaledVector(facing, t * t * radius * 0.18);
-        const n = facing.clone().addScaledVector(axis, -0.18 * t).addScaledVector(side, x * 0.16).normalize();
+        const p = center.clone().addScaledVector(axis, t * length).addScaledVector(side, x * radius * 0.49)
+          .addScaledVector(facing, t * t * radius * cup);
+        const n = facing.clone().addScaledVector(axis, -cup * t).addScaledVector(side, x * 0.22).normalize();
         const index = this.vertex(p, n, heart.clone().lerp(pink, t), bend, 0, 0, -1);
         if (j) this.indices.push(k, index - 1, index);
       }
@@ -113,26 +123,41 @@ export class PlantShape {
     const c = this.vertex(tip, facing, gold, bend, 0, 0, -1);
     for (let i = 0; i < 10; i++) {
       const a = angle + i * Math.PI * 0.2;
-      const r = radius * (i & 1 ? 0.18 : 0.31);
+      const r = radius * (i & 1 ? 0.128 : 0.217);
       const p = center.clone().addScaledVector(facing, radius * 0.075)
         .addScaledVector(vertical, r * Math.cos(a)).addScaledVector(right, r * Math.sin(a));
       this.vertex(p, facing, gold, bend, 0, 0, -1);
       this.indices.push(c, c + 1 + i, c + 1 + (i + 1) % 10);
     }
+    if (close) {
+      // Slender filaments end in a wider pollen tip. Omit them at map scale.
+      for (let j = 0; j < 8; j++) {
+        const a = angle + j * Math.PI * 0.25;
+        const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
+        const side = new THREE.Vector3().crossVectors(facing, axis);
+        const p = tip.clone().addScaledVector(axis, radius * (0.29 + j % 3 * 0.048));
+        const l = this.vertex(p.clone().addScaledVector(side, -0.047 * radius), facing, gold, bend, 0, 0, -1);
+        this.vertex(p.clone().addScaledVector(side, 0.047 * radius), facing, gold, bend, 0, 0, -1);
+        this.vertex(p.addScaledVector(axis, 0.054 * radius), facing, gold, bend, 0, 0, -1);
+        this.indices.push(c, l, l + 1, l, l + 2, l + 1);
+      }
+    }
   }
 
   /** A ginkgo blade bends over the edge of the bough, leaving a broad lit lip. */
   fan(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
-    bend: number): void {
+    bend: number, kind: number, tilt: number): void {
+    const edge = FAN_EDGES[kind]!;
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
-    const n = new THREE.Vector3(axis.x, axis.length() * 1.8, axis.z).normalize();
+    const n = new THREE.Vector3(axis.x, axis.length() * 1.8, axis.z).normalize()
+      .addScaledVector(side, -tilt).normalize();
     const k = this.vertex(root, n, base, bend * 0.8);
-    for (let j = 0; j < FAN_EDGE.length; j++) {
-      const [x, t] = FAN_EDGE[j]!;
+    for (let j = 0; j < edge.length; j++) {
+      const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
-      p.y += width * (0.65 * t * (1 - t) - 0.21 * x * x);
+      p.y += width * (0.57 * t * (1 - t) - 0.19 * x * x + tilt * x);
       const normal = n.clone().addScaledVector(side, x * 0.35).normalize();
-      this.vertex(p, normal, base.clone().lerp(tip, t), bend * (0.8 + 0.2 * t));
+      this.vertex(p, normal, base.clone().lerp(tip, 0.3 + 0.7 * t), bend * (0.8 + 0.2 * t));
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
     }
   }

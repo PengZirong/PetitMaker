@@ -84,12 +84,15 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         const radius = spread * (0.73 - 0.86 * tier);
         for (let k = 0; k < count; k++) {
           const n = 43 * i + 17 * row + k;
-          const a = phase + row * 1.33 + 2 * Math.PI * k / count + 0.12 * seedHash01(seed, n);
-          const length = 0.39 + 0.14 * seedHash01(seed, n + 8);
+          const a = phase + row * 1.33 + 2 * Math.PI * k / count + 0.23 * seedHash01(seed, n);
+          const length = 0.385 + 0.148 * seedHash01(seed, n + 8);
           const anchor = radial(a, radius, lift + length * 0.08).add(center);
-          const slope = -0.17 + 0.07 * tier + 0.09 * (seedHash01(seed, n + 9) - 0.5);
+          const slope = -0.16 + 0.07 * tier + 0.13 * (seedHash01(seed, n + 9) - 0.5);
           const warm = low.clone().lerp(sun, 0.52 + 0.34 * seedHash01(seed, n + 2) + tier * 0.18);
-          g.fan(anchor, radial(a, length, slope), length * 0.46, [low, warm], 0.026 * h);
+          const roll = 0.51 * (seedHash01(seed, n + 19) - 0.5);
+          const width = length * (0.41 + 0.22 * seedHash01(seed, n + 72));
+          const kind = Math.floor(seedHash01(seed, n + 100) * 3);
+          g.fan(anchor, radial(a, length, slope), width, [low, warm], 0.026 * h, kind, roll);
         }
       }
     }
@@ -112,13 +115,18 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       // Reserve some flowers for the top of the tree and fan the rest outwards.
       const count = [1, 2, 3, 5][detail]!;
       for (let b = 0; b < count; b++) {
-        const a = phase + (b % 2 ? 1 : -1) * b * 1.16;
-        const y = b === 2 || b === 4 ? 0.82 : 0.16 + 0.32 * seedHash01(seed + i, b);
+        const n = i * 13 + b;
+        const a = phase + (b % 2 ? 1 : -1) * b * 1.16 + 0.32 * seedHash01(seed, n + 5);
+        const y = (b === 2 || b === 4 ? 0.66 : 0.11) + 0.24 * seedHash01(seed, n + 11);
         const r = Math.sqrt(1 - y * y);
-        const normal = radial(a, r, y + 0.3).normalize();
+        const outward = radial(a, r, y + 0.3).normalize();
+        const normal = radial(a + 0.48 * (seedHash01(seed, n + 41) - 0.5),
+          r, y + 0.08 + 0.56 * seedHash01(seed, n + 51)).normalize();
         const anchor = radial(a, spread * r * (1 + y * taper), y * height)
-          .add(center).addScaledVector(normal, 0.076);
-        g.blossom(anchor, normal, a, 0.255 + 0.068 * seedHash01(seed + b, i + 4), 0.022 * h);
+          .add(center).addScaledVector(outward, 0.052);
+        const roll = 2 * Math.PI * seedHash01(seed, n + 56);
+        const radius = 0.173 + 0.186 * seedHash01(seed, n + 33);
+        g.blossom(anchor, normal, roll, radius, 0.022 * h, detail === 3);
       }
     } else if (id === 'tree-flame' && detail >= 2) {
       const petal = new THREE.Color('#ffe08b');
@@ -128,7 +136,15 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       }
     }
     if (palette[3] && detail && i < 5) {
-      const fruit = radial(phase, spread * 0.89, -height * 0.46).add(center);
+      // Insert the stalk deep inside the fluted hull rather than relying on
+      // a smooth ellipsoid estimate. Its end is embedded in the fruit itself.
+      const fruit = radial(phase, spread * 0.872, -height * 0.48).add(center);
+      const stalk = radial(phase, spread * 0.62, -height * 0.09).add(center);
+      g.branch(stalk, fruit.clone().add(new THREE.Vector3(0, 0.076, 0)), [0.034, 0.018], wood, 4, 0.042);
+      if (detail > 1) {
+        const calyx = fruit.clone().add(new THREE.Vector3(0, 0.122, 0));
+        g.oval(calyx, radial(phase + 1.35, 0.174, 0.063), 0.063, [low, high], 0.042);
+      }
       const ripe = new THREE.Color(palette[3]);
       g.tuft(fruit, new THREE.Vector3(0.145, 0.155, 0.145),
         [ripe.clone().multiplyScalar(0.55), ripe.clone().lerp(new THREE.Color('#ffdda2'), 0.25)],
