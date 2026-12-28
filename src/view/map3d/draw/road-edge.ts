@@ -37,7 +37,7 @@ const garden = /* glsl */ `
   vec2 dxCourse = dFdx(course), dyCourse = dFdy(course);
   float span = max(length(dxCourse),length(dyCourse));
   float courses = 1.-smoothstep(.24,.58,span);
-  course.y += .039*sin(course.x*2.51) + .054*(cloud-.5);
+  course.y += .016*sin(course.x*2.51) + .031*(cloud-.5);
   course.x += .37*mod(floor(course.y),2.);
   vec2 seam = fract(vRoadGrid);
   vec2 warp = 4. * seam * (1.-seam);
@@ -51,7 +51,7 @@ const garden = /* glsl */ `
   float wear = roadSeed(stone + 3.15);
   vec2 q = fract(course) - .5;
   // Keep the bed flat and let wear collect at independent corners.
-  float radius = .058 + .099 * wear;
+  float radius = .026 + .056 * wear;
   float gap = .018 + .019 * hue;
   vec2 e = abs(q) - (.5-gap-radius);
   float d = length(max(e,0.)) + min(max(e.x,e.y),0.) - radius;
@@ -59,10 +59,10 @@ const garden = /* glsl */ `
   float aa = clamp(.54*span, .009, .23);
   float face = 1.-smoothstep(-aa,aa,d);
   float rim = smoothstep(-.087-aa*.45,-.016,d);
-  vec3 rock = mix(vec3(.438,.273,.188),vec3(.713,.525,.379),hue);
+  vec3 rock = mix(vec3(.403,.236,.169),vec3(.754,.568,.418),hue);
   // Small patches of cool slate and warmer brick. Darker grout collects
   // in the fork of three stones without drawing a grid around each cell.
-  rock = mix(rock,vec3(.374,.332,.314),.55 * smoothstep(.49,.95,wear));
+  rock = mix(rock,vec3(.302,.306,.323),.68 * smoothstep(.46,.95,wear));
   rock *= mix(vec3(.85,.73,.67),vec3(1.09,1.05,1.01),cloud);
   // Catch light on the two exposed bevels. Fade the narrow highlight
   // before the courses disappear, retaining the broader worn centre.
