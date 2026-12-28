@@ -5,7 +5,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { crown, treeDetail } from './trees';
 import { leafPaint } from './leaves';
 import { varyTrees } from './variation';
-import { Meadow, MEADOW_REACH } from './meadow';
+import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
 
 export interface VegetationOptions {
   trees: boolean;
@@ -50,7 +50,9 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       if (aLeafPaint.z < -1.5) {
         vLeafPaint.z = 0.0;
         float reach = distance(plant, uMeadowFocus.xy);
-        transformed *= (1.0 - smoothstep(15.0, ${MEADOW_REACH}.0, reach)) * uMeadowFocus.z;
+        float fadeOut = aLeafPaint.z < -2.5 ? smoothstep(27., ${SEDGE_REACH}.0, reach)
+          : smoothstep(15., ${MEADOW_REACH}.0, reach);
+        transformed *= (1.0 - fadeOut) * uMeadowFocus.z;
       }
       vFoliage = smoothstep(.0,.015,aFlex);
       vColor.rgb *= mix(vec3(.91,.98,1.05),vec3(1.12,1.01,.84),variant);

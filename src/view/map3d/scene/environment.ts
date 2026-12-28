@@ -84,7 +84,16 @@ function softenLambert(): void {
         visibility = clamp(visibility + 3.6*bladeShade*visibility*(1.-visibility),0.,1.);
       #endif
       visibility = mix(visibility, smoothstep(.12, .97, visibility), .68);
-      directLight.color *= mix(vec3(.044,.087,.164),vec3(1.),visibility);
+      // Project a broad, broken sky shadow through the actual sun vector.
+      // Compute in world space so roof, path, water and crown agree while
+      // orbiting. Cool skylight remains visible even in the deeper pockets.
+      vec3 site = cameraPosition - vViewPosition * mat3(viewMatrix);
+      vec2 cloud = site.xz - site.y * vec2(-.94,.23) / 1.23;
+      float bands = sin(dot(cloud,vec2(.255,.136))) + .64*cos(dot(cloud,vec2(-.22,.325)))
+        + .37*sin(dot(cloud,vec2(.612,.37)));
+      float veil = smoothstep(.18,1.73,bands);
+      directLight.color *= (1.046 - veil * vec3(.37,.31,.181))
+        * mix(vec3(.038,.079,.143),vec3(1.),visibility);
     }
 #else
     { float sunRamp = ${rampTerm}; `

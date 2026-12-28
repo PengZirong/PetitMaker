@@ -1,3 +1,4 @@
+import { acquireLattice, valueNoise } from './noise-lattice';
 import { bindWater, fall, water } from '../water/material';
 import { bindGround, ground } from './ground-material';
 import * as THREE from 'three';
@@ -22,12 +23,7 @@ float meadowHash(vec2 p) {
   a += dot(a, a.yzx + 19.19);
   return fract((a.x + a.y) * a.z);
 }
-float meadowNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f *= f * (3.0 - 2.0 * f);
-  return mix(mix(meadowHash(i), meadowHash(i+vec2(1,0)), f.x),
-             mix(meadowHash(i+vec2(0,1)), meadowHash(i+vec2(1)), f.x), f.y);
-}
+${valueNoise}
 `;
 
 // Apply before tone mapping, fog and editor overlays. The global Lambert chunks stay untouched.
@@ -52,9 +48,10 @@ outgoingLight = min(outgoingLight, vec3(.76)) + hot / (1.0 + hot * 4.0);
 /** Chain the original grid / depth / proximity hooks. Switching back restores both callbacks,
  * including the cache identity of the stock program, even when two renderers share a page. */
 export function previewMaterial(mat: THREE.Material, surface: Surface, time: THREE.IUniform<number>): () => void {
+  const field = surface === 'object' ? undefined : acquireLattice(time);
   const compile = mat.onBeforeCompile, key = mat.customProgramCacheKey;
   const originalKey = mat.customProgramCacheKey();
-  mat.customProgramCacheKey = () => originalKey + '|meadow-v2-' + surface;
+  mat.customProgramCacheKey = () => originalKey + '|meadow-v3-' + surface;
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat, shader, renderer);
     shader.uniforms.uSceneStyle = sceneStyle(time);
@@ -66,7 +63,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
         vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
         float shadeCloud = smoothstep(.51,.86, meadowNoise(skyUV));
         // Skylight still reaches the blue channel under a passing cloud.
-        outgoingLight *= 1. - vec3(.245,.202,.112) * shadeCloud;
+        outgoingLight *= 1. - vec3(.156,.129,.073) * shadeCloud;
         float frost = smoothstep(.58,.94,upness) * smoothstep(-.14,-.025,vGridW.y) * uSceneStyle.y;
         outgoingLight = mix(outgoingLight, vec3(.77,.86,.96) * (.63 + .4 * clamp(length(reflectedLight.directDiffuse) / max(.01, length(diffuseColor.rgb)),0.,1.)), frost);
         #include <opaque_fragment>
@@ -75,6 +72,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
     if (surface !== 'object') {
       const body = surface === 'ground' ? ground : surface === 'fall' ? fall : water;
       shader.uniforms.uStreamTime = time;
+      shader.uniforms.uLattice = { value: field!.texture };
       if (surface === 'ground') bindGround(mat, shader);
       else bindWater(mat, shader, surface === 'fall');
       shader.fragmentShader = shader.fragmentShader
@@ -90,6 +88,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
     // Evict the HQ uniform table before switching back to the stock program. Textures
     // and instance buffers belong to the scene and remain valid across material disposal.
     mat.dispose();
+    field?.release();
     mat.onBeforeCompile = compile;
     mat.customProgramCacheKey = key;
     mat.needsUpdate = true;

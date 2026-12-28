@@ -36,10 +36,15 @@ export class Finish {
     } else if (!active && this.buffer) {
       target.dispose();
       target.depthTexture = null;
+      if (copy.defines) delete copy.defines.DENSE_RESOLVE;
       this.params.uD.value = null;
       this.buffer = undefined;
       delete (copy as Partial<THREE.MeshBasicMaterial>).customProgramCacheKey;
       delete (copy as Partial<THREE.MeshBasicMaterial>).onBeforeCompile;
+      copy.needsUpdate = true;
+    }
+    if (active && copy.defines?.DENSE_RESOLVE !== !!profile?.ultra) {
+      copy.defines = { ...copy.defines, DENSE_RESOLVE: !!profile?.ultra };
       copy.needsUpdate = true;
     }
     if (profile) this.params.uFinish.value.set(profile.ao ? .54 : 0, profile.contact ? .68 : 0,
@@ -85,10 +90,17 @@ vec2 crease = smoothstep(vec2(.065),vec2(.24),min(stepBack, right-left));
 float contour = max(crease.x,crease.y) * (1.-smoothstep(26.,51.,z));
 float shadow = 0.;
 vec3 halo = vec3(0.);
-for (int i=0; i<8; i++) {
+// Four cardinal depth taps above already describe the inner ring. Use
+// five offset samples for HQ. Ultra keeps the denser eight-sample disc.
+#ifdef DENSE_RESOLVE
+const int taps = 8;
+#else
+const int taps = 5;
+#endif
+for (int i=0; i<taps; i++) {
   float a = float(i) * 2.39996;
   vec2 dir = vec2(cos(a),sin(a));
-  float ring = .22 + .78 * float(i) / 7.;
+  float ring = .22 + .78 * float(i) / float(taps-1);
   vec2 offsetPx = floor(radius / uTexel * dir * ring + .5);
   vec2 offsetUV = offsetPx * uTexel;
   float delta = z - linearDistance(uv + offsetUV);
@@ -101,8 +113,8 @@ for (int i=0; i<8; i++) {
 }
 // Project a constant world-space occluder through the active lens. Keep
 // the sky contribution slightly cooler in creases and under foliage.
-vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,shadow / 8.));
+vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,1.13*shadow / float(taps)));
 pigment *= 1. - contour * uFinish.x * vec3(.42,.54,.59);
-outgoingLight = (pigment + halo * uFinish.z * .25) * uFinish.w;
+outgoingLight = (pigment + halo * uFinish.z * (2./float(taps))) * uFinish.w;
 #include <opaque_fragment>
 `;

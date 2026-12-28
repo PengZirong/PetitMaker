@@ -7,20 +7,35 @@ import { surfaceY } from '../geometry/coords';
 import { ensureFadeRadius } from '../draw/proximity-fade';
 import { PlantShape, radial } from './shapes';
 
-const kinds = ['grass', 'flowers', 'shrub', 'litter', 'rim'] as const;
+const kinds = ['grass', 'flowers', 'shrub', 'litter', 'rim', 'sedge'] as const;
 type Kind = typeof kinds[number];
 const seed = 229;
 const tile = 8;
 // Leave half a snap step plus a cell of jitter outside the fade interval.
 // No blade is visible in the strip replaced when the focus crosses a tile.
 export const MEADOW_REACH = 23;
-const radius = MEADOW_REACH + tile / 2 + 1;
+export const SEDGE_REACH = 39;
+const radius = SEDGE_REACH + tile / 2 + 1;
 const edges = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 
 function groundShape(kind: Kind): THREE.BufferGeometry {
   const g = new PlantShape();
   const deep = new THREE.Color('#4e9638'), light = new THREE.Color('#d5e876');
-  if (kind === 'rim') {
+  if (kind === 'sedge') {
+    // A folded spray of long blades and two seed stalks, rooted in one
+    // buildable grass tile. Kept low enough to see the ground underneath.
+    const olive = new THREE.Color('#487a33'), straw = new THREE.Color('#f1d875');
+    for (let i = 0; i < 9; i++) {
+      const angle = i * 2.4, reach = .18 + .11 * hashInts01(seed, i);
+      g.leaf(radial(angle,.037,0), radial(angle,reach,.31 + .129*Math.sin(i*2)),
+        .071, [olive, i%3 ? light : new THREE.Color('#85bd4a')], [.068]);
+    }
+    for (const sign of [-1,1]) {
+      const tip = new THREE.Vector3(sign*.121,.413+.059*sign,sign*.07);
+      g.leaf(new THREE.Vector3(), tip, .022, [olive, light], [.065]);
+      g.leaf(tip, new THREE.Vector3(sign*.063,.116,.047),.038,[straw,light],[.084,.065]);
+    }
+  } else if (kind === 'rim') {
     // Gaps between clusters keep the grass from drawing a second contour
     // around each summit. Root into the roll, slightly below its crest.
     const stem = new THREE.Color('#93ba49'), tip = new THREE.Color('#d5e876');
@@ -44,9 +59,9 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
     g.leaf(new THREE.Vector3(-0.12, 0.023, -0.08), radial(-0.4, 0.14, 0), 0.058,
       [new THREE.Color('#b38639'), new THREE.Color('#f6bf52')], [0]);
   } else {
-    // Four low, curved leaves carry the silhouette. Shorter blades around the
+    // Two low, curved leaves carry the silhouette. Shorter blades around the
     // base break up clumps without repeating a ring of identical spikes.
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       const a = i * 2.4;
       g.oval(radial(a, 0.025, 0), radial(a, 0.09 + i * 0.022, 0.19 - i * 0.031),
         0.047, [deep, light], 0.042);
@@ -64,9 +79,9 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
     }
   }
   const geometry = g.geometry();
-  // Reserve -2 on the unpainted ground shapes. -1 denotes tree blossoms.
+  // -3 denotes longer-lived sprays, -2 short grass and -1 tree blossoms.
   const paint = geometry.getAttribute('aLeafPaint');
-  for (let i = 0; i < paint.count; i++) paint.setZ(i, -2);
+  for (let i = 0; i < paint.count; i++) paint.setZ(i, kind === 'sedge' ? -3 : -2);
   ensureFadeRadius(geometry);
   return geometry;
 }
@@ -84,7 +99,7 @@ export function grassHeight(state: GridState, blocked: Uint8Array, x: number, z:
 }
 
 /** A bounded window snapped to coarse tiles. Only moving to a new tile or editing the map
- * updates instance data. All four batches share a material and keep their GPU storage. */
+ * updates instance data. All batches share a material and keep their GPU storage. */
 export class Meadow {
   private batches = new Map<Kind, THREE.InstancedMesh>();
   private state?: GridState;
@@ -98,7 +113,8 @@ export class Meadow {
   private batch(kind: Kind): THREE.InstancedMesh {
     let mesh = this.batches.get(kind);
     if (!mesh) {
-      mesh = new THREE.InstancedMesh(groundShape(kind), this.mat, (radius * 2) ** 2);
+      const span = kind === 'sedge' ? radius : MEADOW_REACH + tile/2 + 1;
+      mesh = new THREE.InstancedMesh(groundShape(kind), this.mat, (span * 2) ** 2);
       mesh.name = 'meadow:' + kind;
       mesh.count = 0;
       mesh.receiveShadow = true;
@@ -128,7 +144,25 @@ export class Meadow {
         // A snapped centre can be at most half a tile away on each axis.
         const dx = Math.max(0, Math.abs(x - cx) - tile / 2);
         const dz = Math.max(0, Math.abs(z - cz) - tile / 2);
-        if (dx * dx + dz * dz > (MEADOW_REACH + 1) ** 2) continue;
+        const span2 = dx * dx + dz * dz;
+        if (span2 > (SEDGE_REACH + 1) ** 2) continue;
+        // Bent strips of tall grass fill negative space beyond the short
+        // meadow window. The same strips remain when the focus moves.
+        const sweep = Math.sin(x*.51+z*.22+1.4*Math.sin(.27*z))
+          + .73*Math.cos(z*.54-x*.29) + .46*Math.sin(.28*x-.19*z);
+        const spray = sweep + .82*hashInts01(seed+12,x,z) > 1.83;
+        if (spray) {
+          const y = grassHeight(state, this.blocked, x, z);
+          if (y !== null) {
+            const patch = this.batch('sedge');
+            const size = .64 + .46*hashInts01(seed+14,x,z);
+            m.makeRotationY(6.28*hashInts01(seed+13,x,z));
+            m.scale(new THREE.Vector3(size, size*(.76+.19*sweep), size));
+            m.setPosition(x-width/2+.14*(hashInts01(seed+16,x,z)-.5),y,z-height/2+.14*(hashInts01(seed+17,x,z)-.5));
+            patch.setMatrixAt(patch.count++,m);
+          }
+        }
+        if (span2 > (MEADOW_REACH + 1) ** 2) continue;
         const t = state.cells[z]?.[x]?.terrain;
         if (t?.type === TerrainType.Mountain && grassHeight(state, this.blocked, x, z) !== null) {
           for (let i = 0; i < 4; i++) {
@@ -144,6 +178,7 @@ export class Meadow {
             rim.setMatrixAt(rim.count++, m);
           }
         }
+        if (spray) continue;
         const patch = hashInts01(seed, x >> 2, z >> 2) * 0.56
           + hashInts01(seed + 7, (x + 1) >> 1, (z - 1) >> 1) * 0.44;
         if (hashInts01(seed + 1, x, z) > 0.26 + 0.61 * patch) continue;
@@ -151,7 +186,7 @@ export class Meadow {
         if (y === null) continue;
         const p = hashInts01(seed + 2, x, z);
         const flowers = hashInts01(seed + 8, x >> 1, z >> 1) > 0.74 ? 0.43 : 0.096;
-        const kind = p < 0.018 ? 'shrub' : p < flowers ? 'flowers' : p > 0.962 ? 'litter' : 'grass';
+        const kind = p < 0.032 ? 'shrub' : p < flowers ? 'flowers' : p > 0.962 ? 'litter' : 'grass';
         const mesh = this.batch(kind);
         const scale = 0.63 + 0.47 * hashInts01(seed + 3, x, z);
         m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);
