@@ -1,3 +1,4 @@
+import { bindGround, ground } from './ground-material';
 import type * as THREE from 'three';
 
 type Surface = 'ground' | 'water' | 'fall' | 'object';
@@ -15,28 +16,6 @@ float meadowNoise(vec2 p) {
   f *= f * (3.0 - 2.0 * f);
   return mix(mix(meadowHash(i), meadowHash(i+vec2(1,0)), f.x),
              mix(meadowHash(i+vec2(0,1)), meadowHash(i+vec2(1)), f.x), f.y);
-}
-`;
-
-const ground = /* glsl */ `
-vec3 p = vGridW;
-float cover = meadowNoise(p.xz * .38);
-float grain = meadowNoise(p.xz * 5.0 + p.y);
-float detail = 1.0 - smoothstep(.025, .16, length(fwidth(p)));
-vec3 wn = normalize(cross(dFdx(p), dFdy(p)));
-float up = abs(wn.y);
-if (diffuseColor.g > diffuseColor.r && diffuseColor.g > diffuseColor.b && p.y > -.1) {
-  vec3 lawn = mix(vec3(.175,.42,.066), vec3(.44,.70,.12), cover);
-  lawn *= 1.0 + .14 * (grain - .5) * detail;
-  lawn = mix(lawn, diffuseColor.rgb, .18);
-  // A thin turf band, then ochre strata. Low light near the foot anchors each terrace.
-  float band = fract(p.y - .02 + .038 * grain);
-  float turf = max(smoothstep(.32, .82, up), smoothstep(.735, .84, band));
-  vec3 earth = mix(vec3(.39,.192,.087), vec3(.68,.408,.196), band);
-  earth *= .87 + .18 * grain;
-  diffuseColor.rgb = mix(earth, lawn, turf);
-} else if (up > .8 && p.y > 0.0) {
-  diffuseColor.rgb *= .92 + .12 * cover + .06 * (grain - .5) * detail;
 }
 `;
 
@@ -91,6 +70,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
     if (surface !== 'object') {
       const body = surface === 'ground' ? ground : surface === 'fall' ? fall : water;
       shader.uniforms.uStreamTime = time;
+      if (surface === 'ground') bindGround(mat, shader);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise)
         .replace('#include <color_fragment>', '#include <color_fragment>\n{\n' + body + '\n}');

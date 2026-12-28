@@ -12,6 +12,7 @@ import { buildChunkTerrain } from '../geometry/terrain/terrain-geometry';
 import { buildSeaFrame } from '../geometry/terrain/terrain-ground';
 import { chunkNumberQuads } from '../geometry/terrain/passive-geometry';
 import type { MeshData } from '../geometry/types';
+import { groundControls, type TerrainOptions } from '../draw/ground-material';
 import { previewMaterial } from '../draw/preview-material';
 import { WATER_OPACITY } from '../draw/palette';
 import { softenSeaEdge } from '../draw/sea-edge';
@@ -92,6 +93,14 @@ export class TerrainLayer3D {
     return this.wetChunks > 0 || this.seaMaterials.some(([, wet]) => wet);
   }
 
+  private bevel = true;
+
+  setTerrainOptions({ bevel = true, turf = true, texture = true }: TerrainOptions): void {
+    groundControls(this.opaqueMat).value.set(Number(turf), Number(texture));
+    if (this.bevel !== bevel && this.fallMat) this.dirtyAll(this.host.meshState().template);
+    this.bevel = bevel;
+  }
+
   setPreview(enabled: boolean, time: THREE.IUniform<number>): void {
     if (enabled === !!this.fallMat) return;
     if (enabled) {
@@ -131,6 +140,10 @@ export class TerrainLayer3D {
   dispose(): void {
     this.releasePreview();
     for (const chunk of this.chunks.values()) {
+      if (chunk.numbers) {
+        (chunk.numbers.mesh.material as THREE.Material).dispose();
+        chunk.numbers.tex.dispose();
+      }
       for (const geo of chunk.geometries) geo.dispose();
     }
     this.chunks.clear();
@@ -156,7 +169,7 @@ export class TerrainLayer3D {
       if (prev.wet) this.wetChunks--;
       this.chunks.delete(key);
     }
-    const { solid, ground, water, fall, under } = buildChunkTerrain(this.host.meshState(), cx, cy, !!this.fallMat);
+    const { solid, ground, water, fall, under } = buildChunkTerrain(this.host.meshState(), cx, cy, !!this.fallMat && this.bevel, !!this.fallMat);
     const wet = water.positions.length + fall.positions.length > 0;
     if (wet) this.wetChunks++;
     const entry: TerrainChunk = { wet, meshes: [], geometries: [], numbers: null };

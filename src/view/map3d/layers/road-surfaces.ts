@@ -70,6 +70,17 @@ export class RoadSurfaces3D {
     host.paint?.(this.material);
   }
 
+  private preview = false;
+
+  setPreview(enabled: boolean): void {
+    if (this.preview === enabled || this.host.paint) return;
+    this.preview = enabled;
+    for (const mat of [this.material, ...this.tileMats.values()]) {
+      softenRoadEdge(mat, enabled);
+      mat.needsUpdate = true;
+    }
+  }
+
   /** Rebuilds the surfaces of `state` (the live map by default). `offsets` displaces named roads
    *  on the ground plane: the group-rotation tween's per-frame arc for a road that has no instance
    *  matrix to back-date. */
@@ -133,7 +144,7 @@ export class RoadSurfaces3D {
     if (hit) return hit;
     const mat = this.material.clone();
     mat.color.setRGB(1, 1, 1);
-    softenRoadEdge(mat);
+    softenRoadEdge(mat, this.preview);
     if (canvas) {
       const tex = new THREE.CanvasTexture(canvas);
       if (part.pattern) roadMaterialTexture(part.pattern, () => {

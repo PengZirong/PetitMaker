@@ -204,10 +204,31 @@ function emitColumn(r: Region, at: CellAt, top: number): void {
   ];
   if (!r.rounded) quad(solid, [[x0, yTop, z0], [x0, yTop, z1], [x1, yTop, z1], [x1, yTop, z0]], terrainColor(top));
   const exposed: boolean[] | null = r.rounded ? [] : null;
+  // A rounded vertical corner needs a continuous landing. Preserve the full upright wall
+  // next to cuts, uneven steps, water and waterfall jambs.
+  const landing = (dx: number, dy: number): number => {
+    const cell = getCell(state.cells, x + dx, y + dy);
+    if (!cell) return -1;
+    const t = cell.terrain;
+    if (!t) return 0;
+    if (t.type !== TerrainType.Mountain || t.patchOnly || t.corners?.some(c => c !== 'square')) return -1;
+    return t.elevation;
+  };
+  const convex = (dx: number, dy: number): number => {
+    const floor = landing(dx, 0);
+    return floor >= 0 && floor < top && landing(0, dy) === floor && landing(dx, dy) === floor ? floor : -1;
+  };
+  const round = r.rounded ? [convex(-1, -1), convex(-1, 1), convex(1, 1), convex(1, -1)] : [];
+  const trim = ([px, pz]: Pt, [qx, qz]: Pt): Pt => {
+    const i = px === x0 ? (pz === z0 ? 0 : 1) : (pz === z0 ? 3 : 2);
+    const d = round[i]! >= 0 ? CAP_RADIUS : 0;
+    return [px + d * (qx - px), pz + d * (qz - pz)];
+  };
   for (const [dx, dy, p1, p2] of sides) {
     const neighbor = massTop(state, x + dx, y + dy);
     exposed?.push(neighbor < top);
-    emitStrata(solid, neighbor, top, [p1[0], p1[1], p2[0], p2[1]], r.rounded ? CAP_RADIUS : 0);
+    const a = r.rounded ? trim(p1, p2) : p1, b = r.rounded ? trim(p2, p1) : p2;
+    emitStrata(solid, neighbor, top, [a[0], a[1], b[0], b[1]], r.rounded ? CAP_RADIUS : 0);
     emitJambs(r, at, [dx, dy], [p1, p2], top);
   }
   if (!exposed) return;
@@ -223,7 +244,7 @@ function emitColumn(r: Region, at: CellAt, top: number): void {
       !!other.corners?.some(c => c !== 'square') || massTop(state, x + dx, y + dy) >= top;
   };
   roundedCap(solid, x0, z0, yTop, exposed, terrainColor(top),
-    [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)]);
+    [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)], round);
 }
 
 /** A mountain column. A Γ patch renders at its fillet tier (its structural top is its lower base). */
