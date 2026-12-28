@@ -70,3 +70,51 @@ R11 河谷附加镜头的方位是 37.5°，从 R12 开始采用 −37.5° 以�
 ### 生产版与模式比较
 
 将生产构建放到本地静态 HTTP 服务上。在 Chromium 中等待启动页退出，关闭引导提示，通过普通界面从 2D 进入 3D，依次核验 Classic、HQ、Ultra、Classic 的选中状态与实际截图。production16 目录保留五张界面图。开发环境的 A 地图则另外固定机位切换 HQ 与 Classic，横向对照见 visual-regression/modes16/compare.png，左侧为 Classic。
+
+## 四景独立复评
+
+从 R16 另建 field16 作为四景玩家构图基准，旧片保留。R16 中景读取 R16 目录，后续新旧镜头均在 field 加轮次号的目录。使用 `scripts/rendering/scenes.mts` 生成的同一批存档，关网格、数字和水流箭头，普通日间 HQ，静帧时刻 2 秒，1920 × 1080。取景与配图来源见[四景独立复评](four-scene-review.md)。
+
+| 镜头 | 方位 | 俯角 | 垂直视场 | 距离（格） |
+|---|---:|---:|---:|---:|
+| A 河谷 | −37.5° | 42° | 29° | 25 |
+| B 庭院 | 36° | 31° | 37° | 19 |
+| C 密林 | 0° | 41° | 33° | 22 |
+| D 海岸 | 135° | 41° | 31° | 25 |
+
+镜头绕当前地表焦点水平摆动 ±12°，每秒 4 帧共 3 秒。视频逐帧调用编辑器已有的渲染方法，输出 768 × 432，无插帧。R19 起 D 另外检查坡道和浪尖，R20 还给 B、C 各补 2 秒固定镜头。独立审查时需避免将透视变化当作风动。静帧切换画质要求视图矩阵与投影矩阵逐项相同，录像另行核对每帧变换与时间。中景用于检查远处遮挡和雾层，分景评分快照不随轮次改变。
+
+在另一个终端启动开发服务器，等待编译完成。以下命令使用仓库根目录和 Bash，输出路径可以改为新目录以保留原有证据。使用相同版本的采集工具连接不同版本的编辑器时，从对应渲染提交所在目录运行，确保记录的是实际渲染版本。工具只在隔离的 Playwright 测试页面暴露场景实例。
+
+```bash
+export EDITOR_URL=http://127.0.0.1:5173 SCENES=/tmp/scenes
+export SAMPLES=1 VIDEO_SECONDS=3 VIDEO_FPS=4 SWEEP=12 MOVIE_VIEW=player
+root=artifacts/visual-regression
+MODES=hq COAST_DETAILS=1 FIXED=BC node scripts/rendering/capture.mjs "$root/field21" ABCD medium,player
+node scripts/rendering/verify-fields.mjs 21
+node scripts/rendering/field-board.mjs "$root" 21 20
+```
+
+对照板脚本从本地 `players/{A,B,C,D}.png` 读取 P1、P7、P8、P11，外部截图只用于左侧参考，编辑器无需这些文件。下载包中保留原图、相机记录和每轮对照板。检查当轮未标注的原始静帧请打开 `field21/B-player-hq.png` 等文件。对照板缩略图为等比缩放，原始文件不裁剪、不校色。要核对灯光和道路，优先使用完整分辨率。
+
+
+R21 起保留 B、C 的 `-wind-first.png`。它是送入编码器的第一帧，时钟为 0 秒，主截图时钟为 2 秒。比较纹理时仅检查没有摆动物的静态路面。视频的真实帧率可用 ffprobe 检查，视频帧间隔由采集脚本指定。核对单次复拍只需 PNG、JSON 与 MP4，运行跨轮次检查则需要保留从 field16 开始的素材以及 R16 原中景。
+
+完整编辑回归、分档采样和针对性测试可分别运行以下命令。
+
+```bash
+WIDTH=960 HEIGHT=540 REGRESSION=1 SAMPLES=1 MODES=hq node scripts/rendering/capture.mjs "$root/verify21" A medium
+SAMPLES=3 MODES=classic,hq,ultra node scripts/rendering/capture.mjs "$root/load21" A player
+npm run test:run -- --maxWorkers=1 src/__tests__/view/map3d src/__tests__/spec/interface/one-view.test.tsx
+```
+
+### 庭院路面采样
+
+以 768 × 432 的固定视频为坐标，在 (298,239,74,19) 路口与 (354,211,62,14) 门阶前取样。使用 ffmpeg 解码 RGB，按 0.299、0.587、0.114 加权后求相邻行亮度差绝对值的均值。高清原图先用 Lanczos 缩至同尺寸。表中各格依次为路口和门阶。该数值反映局部细节强弱，不能单独说明砖缝正确，需要检查原图。
+
+| 版本 | 缩小的高清图 | 小尺寸未压缩首帧 | 视频首帧 |
+|---|---:|---:|---:|
+| R20 | 8.40 / 7.08 | 未保留 | 1.24 / 0.56 |
+| R21 | 7.12 / 6.94 | 7.49 / 7.44 | 7.38 / 7.32 |
+
+R20 固定镜头的中远砖纹明显消退。R21 根据砖块投影宽度衰减纹理，小尺寸编码前后两处差值均不超过 0.12。道路外沿、门口和花茎边缘仍应单独检查。

@@ -47,3 +47,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## 四景资产变体
+
+花丛、码头、躺椅和苔石在 HQ 近景替换可见网格。拾取期间临时使用目录原网格及包围球，随后恢复正在绘制的变体。分组被移除或关闭预览时恢复原射线检测和材质，叶片、深度材质和自有缓存由场景释放。花瓣使用弯曲三角面，位置决定姿态，深度通道复用静态姿态。微风只改变局部顶点，避免逐帧重烘整岛阴影。码头木梁、绳栏、接地坡道均由原设施坐标生成，码头没有新增可编辑格或车辆。
