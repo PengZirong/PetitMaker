@@ -34,17 +34,23 @@ float footprint = length(fwidth(p));
 float detail = (1.0 - smoothstep(.022, .125, footprint)) * uLand.y;
 float fine = (1.0 - smoothstep(.008, .045, footprint)) * detail;
 float up = abs(normalize(cross(dFdx(p), dFdy(p))).y);
-float landPatch = meadowNoise(p.xz * .48);
+// Separate slow changes in pigment from the short tilted blade strokes. Keep the
+// contrast of the wider bands below the shadow contrast, even from a high orbit.
+vec2 soil = mat2(.819,.574,-.574,.819) * p.xz;
+float landPatch = meadowNoise(soil * .58);
 float grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
-float fleck = meadowNoise(p.xz * 17.0 + grain * 1.35);
-float damp = smoothstep(.52, 1.03, vBank.y + .13 * (grain - .5) * detail);
+float fleck = meadowNoise(soil * vec2(19.0,9.5) + vec2(grain * 1.7,landPatch));
+float crisp = .036 + .16 * (1.0 - fine);
+float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
 if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
-  float cover = mix(.5, smoothstep(.17, .87, landPatch + .16 * (grain - .5)), uLand.y);
-  vec3 lawn = mix(vec3(.12,.37,.094), vec3(.405,.655,.139), cover);
+  float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
+  vec3 lawn = mix(vec3(.174,.436,.095), vec3(.334,.605,.145), cover);
   lawn = mix(lawn, diffuseColor.rgb, .18);
-  lawn *= 1.0 + .14 * (grain - .5) * detail;
-  lawn += fine * vec3(.075,.074,.018) * (smoothstep(.69,.76,fleck) - .15);
-  lawn = mix(lawn, vec3(.48,.36,.14), damp * .66);
+  lawn *= 1.0 + .095 * (grain - .5) * detail;
+  float tips = smoothstep(.75-crisp,.75+crisp,fleck);
+  float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
+  lawn += fine * (vec3(.083,.092,.019) * tips - vec3(.037,.070,.009) * shade);
+  lawn = mix(lawn, vec3(.463,.345,.143), damp * .61);
   float depth = max(0., vBank.x - p.y);
   float lip = .225 + (.12 * (grain - .5) + .064 * (fleck - .5) * fine) * detail;
   float feather = .014 + min(.08, footprint * .62);
@@ -56,7 +62,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float line = p.y * 2.3 + .27 * landPatch + .09 * grain + dot(p.xz, vec2(.055,-.073));
   float wave = .5 + .5 * sin(line * 6.2831853);
   float grainWall = meadowNoise(vec2((p.x+p.z)*3.2, p.y*8.0) + grain);
-  float strata = (.08 * (wave-.5) + .08 * (grainWall-.5) - .07 * smoothstep(.88,.98,wave)) * detail;
+  float strata = (.048 * (wave-.5) + .118 * (grainWall-.5) - .046 * smoothstep(.86,.98,wave)) * detail;
   vec3 earth = mix(vec3(.64,.37,.18), vec3(.386,.184,.092), smoothstep(.22,1.12,depth));
   earth += vec3(.108,.098,.07) * (1.0 - smoothstep(.31,.44,depth));
   earth *= 1.0 + strata + .19 * (landPatch - .5) * uLand.y;
