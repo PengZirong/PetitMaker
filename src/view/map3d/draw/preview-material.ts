@@ -38,11 +38,11 @@ float edgeLight = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.
 float sunShare = dot(reflectedLight.directDiffuse, vec3(.30,.59,.11)) /
                  max(.012, dot(diffuseColor.rgb, vec3(.30,.59,.11)));
 float shaded = 1.0 - smoothstep(.42,.76,sunShare);
-outgoingLight *= mix(vec3(1.02,1.,.97), vec3(.75,.84,1.01), shaded);
+outgoingLight *= mix(vec3(1.02,1.,.97), vec3(.87,.94,1.09), shaded);
 outgoingLight += edgeLight * vec3(.044,.038,.020) * (1.0 - .72 * shaded);
 float luma = dot(outgoingLight, vec3(.2126,.7152,.0722));
-outgoingLight = mix(vec3(luma), outgoingLight, .88);
-outgoingLight += vec3(.012,.018,.023) * (1.0 - smoothstep(.04,.48,luma));
+outgoingLight = mix(vec3(luma), outgoingLight, .98);
+outgoingLight += vec3(.006,.009,.013) * (1.0 - smoothstep(.04,.48,luma));
 // Soft shoulder in linear light preserves white roof and wall detail.
 vec3 hot = max(outgoingLight - .76, vec3(0.0));
 outgoingLight = min(outgoingLight, vec3(.76)) + hot / (1.0 + hot * 4.0);
@@ -65,8 +65,8 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
         float upness = max(0.,inverseTransformDirection(normal,viewMatrix).y);
         vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
         float shadeCloud = smoothstep(.51,.86, meadowNoise(skyUV));
-        outgoingLight *= 1. - .095 * shadeCloud;
-        float frost = smoothstep(.58,.94,upness) * smoothstep(-.02,.07,vGridW.y) * uSceneStyle.y;
+        outgoingLight *= 1. - .16 * shadeCloud;
+        float frost = smoothstep(.58,.94,upness) * smoothstep(-.14,-.025,vGridW.y) * uSceneStyle.y;
         outgoingLight = mix(outgoingLight, vec3(.77,.86,.96) * (.63 + .4 * clamp(length(reflectedLight.directDiffuse) / max(.01, length(diffuseColor.rgb)),0.,1.)), frost);
         #include <opaque_fragment>
       `);
@@ -81,7 +81,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
         .replace('#include <color_fragment>', '#include <color_fragment>\n{\n' + body + '\n}');
     }
     if (surface === 'object' || surface === 'ground') {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', wrap + '\n#include <opaque_fragment>');
+      shader.fragmentShader = '#define HQ_SUN\n' + shader.fragmentShader.replace('#include <opaque_fragment>', wrap + '\n#include <opaque_fragment>');
     }
   };
   mat.needsUpdate = true;

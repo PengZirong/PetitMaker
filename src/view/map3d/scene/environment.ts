@@ -56,15 +56,32 @@ function softenLambert(): void {
   const chunks = THREE.ShaderChunk;
   const [shade, shadowShare, from, to] = [SHADE_SHARE, SHADOW_SHARE, ...RAMP_SPAN].map((v) => v.toFixed(4));
   const rampTerm = `${shade} + ( 1.0 - ${shade} ) * smoothstep( ${from}, ${to}, 0.5 * dot( geometryNormal, directLight.direction ) + 0.5 )`;
-  const ramp = `float dotNL = ${rampTerm};`;
+  // A separate directional response for preview materials. The stock ramp is
+  // intentionally flat for editing, but compresses nearly all canopy modelling.
+  const ramp = `
+#ifdef HQ_SUN
+  float dotNL = 0.18 + 0.89 * smoothstep(-0.23, 0.89, dot(geometryNormal, directLight.direction));
+#else
+  float dotNL = ${rampTerm};
+#endif
+`;
   chunks.lights_lambert_pars_fragment = chunks.lights_lambert_pars_fragment.replace(RAMP_DOT, ramp);
   // The directional light's shadow line; RE_Direct then multiplies by the ramp, so the light takes min / ramp.
   const line = chunks.lights_fragment_begin.split('\n').find((l) => l.includes(RAMP_SHADOW) && l.includes('directionalShadowMap'));
   if (line) {
     const lit = line.slice(line.indexOf('getShadow('), line.lastIndexOf(':')).trim();
-    chunks.lights_fragment_begin = chunks.lights_fragment_begin.replace(line, `\t\t{ float sunRamp = ${rampTerm}; `
+    chunks.lights_fragment_begin = chunks.lights_fragment_begin.replace(line, `
+#ifdef HQ_SUN
+    // Keep skylight when occluded. Shift the remaining direct contribution
+    // towards blue in penumbrae instead of multiplying the final pixel.
+    {
+      float visibility = ( directLight.visible && receiveShadow ) ? ${lit} : 1.0;
+      directLight.color *= mix(vec3(.065,.108,.18),vec3(1.),visibility);
+    }
+#else
+    { float sunRamp = ${rampTerm}; `
       + `float sunCast = ( directLight.visible && receiveShadow ) ? ${shadowShare} + ( 1.0 - ${shadowShare} ) * ${lit} : 1.0; `
-      + 'directLight.color *= min( sunRamp, sunCast ) / sunRamp; }');
+      + 'directLight.color *= min( sunRamp, sunCast ) / sunRamp; }\n#endif\n');
   }
   // A three release that rewords either line would otherwise leave the plain cosine in place without a word.
   if (import.meta.env.DEV && !(chunks.lights_lambert_pars_fragment.includes(ramp) && chunks.lights_fragment_begin.includes('min( sunRamp, sunCast )'))) {
@@ -115,6 +132,10 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
   const ambient = hemi?.intensity ?? 0;
   if (hemi) hemi.intensity *= palette.ambient;
   const { bias, normalBias } = sun.shadow;
+  const original = sun.position.clone();
+  // Preserve the light-to-target distance and hence the padded shadow range.
+  const reach = original.distanceTo(sun.target.position);
+  sun.position.set(-.83, 1.32, .49).setLength(reach).add(sun.target.position);
   sun.shadow.bias = daylight.shadowBias;
   sun.shadow.normalBias = daylight.normalBias;
   const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);
@@ -127,6 +148,7 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
     scene.remove(bounce);
     scene.background = background;
     scene.fog = fog;
+    sun.position.copy(original);
     sun.shadow.bias = bias;
     sun.shadow.normalBias = normalBias;
     sun.color.copy(tint);

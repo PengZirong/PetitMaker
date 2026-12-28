@@ -44,7 +44,7 @@ float crisp = .036 + .16 * (1.0 - fine);
 float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
 if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
-  vec3 lawn = mix(vec3(.174,.436,.095), vec3(.334,.605,.145), cover);
+  vec3 lawn = mix(vec3(.158,.412,.082), vec3(.358,.615,.142), cover);
   lawn = mix(lawn, diffuseColor.rgb, .18);
   lawn *= 1.0 + .095 * (grain - .5) * detail;
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
@@ -52,7 +52,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn += fine * (vec3(.083,.092,.019) * tips - vec3(.037,.070,.009) * shade);
   lawn = mix(lawn, vec3(.463,.345,.143), damp * .61);
   float depth = max(0., vBank.x - p.y);
-  float lip = .225 + (.12 * (grain - .5) + .064 * (fleck - .5) * fine) * detail;
+  float lip = .17 + (.12 * (grain - .5) + .064 * (fleck - .5) * fine) * detail;
   float feather = .014 + min(.08, footprint * .62);
   float grass = 1.0 - smoothstep(lip - feather, lip + feather, depth);
   float top = smoothstep(.36, .88, up);
@@ -63,11 +63,22 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float wave = .5 + .5 * sin(line * 6.2831853);
   float grainWall = meadowNoise(vec2((p.x+p.z)*3.2, p.y*8.0) + grain);
   float strata = (.048 * (wave-.5) + .118 * (grainWall-.5) - .046 * smoothstep(.86,.98,wave)) * detail;
-  vec3 earth = mix(vec3(.64,.37,.18), vec3(.386,.184,.092), smoothstep(.22,1.12,depth));
+  vec3 earth = mix(vec3(.84,.502,.222), vec3(.56,.233,.081), smoothstep(.22,1.12,depth));
   earth += vec3(.108,.098,.07) * (1.0 - smoothstep(.31,.44,depth));
   earth *= 1.0 + strata + .19 * (landPatch - .5) * uLand.y;
   earth *= 1.0 - .34 * (1.0 - smoothstep(.0, .073 + feather, abs(depth-lip))) * uLand.x;
   earth *= mix(.66, 1., smoothstep(.0,.18,p.y));
+  // Irregular sand inclusions in the exposed soil. Fold X and Z into a
+  // continuous horizontal coordinate across corners, independent of chunks.
+  vec2 face = vec2(p.x + p.z, p.y) * vec2(5.3, 8.7);
+  face.x += floor(face.y) * .53;
+  float seed = meadowHash(floor(face));
+  vec2 chip = fract(face) - .5 + .29 * vec2(cos(seed*31.),sin(seed*57.));
+  float stone = (1. - smoothstep(.11,.25,length(chip))) * smoothstep(.66,.86,seed);
+  earth += stone * detail * (vec3(.21,.15,.072) - .41 * max(0.,-chip.y));
+  // Dappled fringe of wild straw at the waterline, varied along the bank.
+  float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
+  lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * .79);
   diffuseColor.rgb = mix(earth, lawn, turf);
 } else if (diffuseColor.r > diffuseColor.b) {
   vec3 sand = mix(vec3(.82,.56,.266), vec3(1.,.827,.477), landPatch * uLand.y);
