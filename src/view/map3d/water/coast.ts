@@ -92,7 +92,7 @@ export class CoastField {
   bind(material: THREE.Material, wet: boolean, flags = new THREE.Vector4(1,1,1,1)): void {
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => key + '|coast-rg-return';
+    material.customProgramCacheKey = () => key + '|coast-rg-rim';
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       shader.uniforms.uTideFlags = { value: flags };
@@ -207,12 +207,17 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     // spit. Let it bend back toward wetter sand on the exposed face.
     float edgeWrap = smoothstep(.0,.42,slope)*(.32+.68*shoal);
     float flow = contact - runup + .173*sandGrain + .088*eddy - .074*edgeWrap;
-    float rimFoam = 1.-smoothstep(.051,.224+coastPixel,abs(flow));
+    // The run-up widens along a sloping face. Break the rim where
+    // retracing threads expose sand instead of a flat white corner.
+    float spread = .036+.085*slope+.077*shoal;
+    float rimFoam = 1.-smoothstep(spread,.233+spread+coastPixel,abs(flow));
     float branch = 1.-smoothstep(.016,.089+coastPixel,abs(flow-.09-split));
     float spume = smoothstep(.24,.78,meadowNoise(9.6*s+vec2(eddy,flow)));
     float foamEdge = max(rimFoam*(.53+.38*spume),branch*(.23+.73*spume));
     float film = max(smoothstep(-.15,.37,flow),slope)*apron*sandShare*uTideFlags.x;
-    float turn = smoothstep(.07,.43,beach-tide);
+    float exposure = smoothstep(.08,.42,beach-tide)*smoothstep(.06,.65,film);
+    foamEdge *= 1.-.48*exposure*(1.-spume);
+    float turn = exposure;
     if (film > .0) {
       float backwash = coastFroth(s,washTime,coastPixel);
       float cells = backwash*(.64+.36*spume)*smoothstep(.0,.42,film);

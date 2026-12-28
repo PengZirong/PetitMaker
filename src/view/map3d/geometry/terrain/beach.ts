@@ -63,16 +63,16 @@ export function beachSlope(r: Region, at: CellAt): void {
     else mesh.index.push(a,d,b,d,c,b);
   }
 
-  // A small group of smooth stones in the lee of the headland masks the
-  // exposed corner between the original wall and the rounded bank. Restrict
-  // it to coves. Opposing sides of a one-cell channel never get extra caps.
+  // Only coves and isolated sand tips get small, half-immersed stones.
+  // Opposing sides of a one-cell channel never get extra caps.
   const sandy = (dx: number, dy: number) => isSandZone(r.state.cells[y+dy]?.[x+dx]?.zone);
   const sx = Number(sandy(1,0))-Number(sandy(-1,0));
   const sz = Number(sandy(0,1))-Number(sandy(0,-1));
-  if (!sx || !sz) return;
+  const tip = sand.length === 2 && (sx !== 0 || sz !== 0);
+  if (!tip && (!sx || !sz)) return;
   const seed = hashInts01(x,y,19);
-  const cobble = (u: number,v: number,radius: number) => {
-    const cx = gx0+.5+sx*(.5-u), cz = gz0+.5+sz*(.5-v);
+  const cobble = (u: number,v: number,radius: number,along = 0) => {
+    const cx = gx0+.5+sx*(.5-u)-sz*along, cz = gz0+.5+sz*(.5-v)+sx*along;
     const k = mesh.positions.length/3;
     const vertex = (dx: number,h: number,dz: number,tint: number) => {
       mesh.positions.push(cx+dx*radius,h,cz+dz*radius);
@@ -88,6 +88,13 @@ export function beachSlope(r: Region, at: CellAt): void {
       mesh.index.push(k,b,a,a,b,b+1,a,b+1,a+1);
     }
   };
+  if (tip) {
+    // Stay entirely within the outer sea cell, short of its centre.
+    const lateral = .32*seed-.16;
+    cobble(.297,.297,.145+.015*seed,lateral);
+    cobble(.354,.354,.103,lateral+(seed>.5?-.212:.212));
+    return;
+  }
   cobble(.32,.31,.124+.051*seed);
   if (seed>.35) cobble(.27,.49,.091);
 }
