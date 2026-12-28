@@ -27,9 +27,9 @@
 
 | 候选 | 试验结果 |
 |---|---|
-| [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) | 第四个网格由 10,589 面简化至 339 三角形。R23 海岸启用。R24 增加朝向与尺度变化，石脚下沉，投影使用相同变换。 |
+| [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) | 第四个网格由 10,589 面简化至 339 三角形。R23 海岸启用。R24 增加朝向与尺度变化，石脚下沉，投影使用相同变换。R25 换为第三和第二块石头，合计 388 个三角形。近景暴露破面，R27 先用体素重建闭合石壳，再简化为 344 个三角形和 176 个顶点。单文件 9,532 字节。 |
 | [Painted Wooden Bench](https://polyhaven.com/a/painted_wooden_bench) | 630 三角形。R23 庭院和海岸近看座面呈厚槽状，R24 从打包目录移出。试件保留于 scripts/rendering/trials。 |
 | [Fern 02](https://polyhaven.com/a/fern_02) | 叶片依赖透明纹理，难以沿用单层顶点色和现有风场。暂不采用。 |
 | [Rock 07](https://polyhaven.com/a/rock_07) | 原几何约 1.48 万面，本轮优先试装带苔石组。 |
 
-每轮保留启用的模型键、对应视角、相机矩阵和程序回退的截图。查看 [四景复评](four-scene-review.md) 中的 R23 和 R24。图鉴不单独计分。
+每轮保留启用的模型键、对应视角、相机矩阵和程序回退的截图。查看 [四景复评](four-scene-review.md) 中的 R23 至 R27。图鉴不单独计分。
