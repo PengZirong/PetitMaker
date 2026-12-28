@@ -27,6 +27,7 @@ export function bindGround(material: Material, shader: Parameters<Material['onBe
 }
 
 // vBank.x is the summit in world units, vBank.y runs from dry (0) to the waterline (1).
+// On a raised terrace the negative Y component encodes the adjacent landing.
 // World-space signals keep the same phase across buckets and fade before they undersample.
 export const ground = /* glsl */ `
 vec3 p = vGridW;
@@ -52,8 +53,8 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn += fine * (vec3(.083,.092,.019) * tips - vec3(.037,.070,.009) * shade);
   lawn = mix(lawn, vec3(.246,.337,.076), damp * .31);
   float depth = max(0., vBank.x - p.y);
-  float fringe = meadowNoise(vec2((p.x+p.z)*27., p.y*2.3));
-  float lip = .228 + (.068 * (grain - .5) + .149 * (fringe - .5)) * detail;
+  float fringe = meadowNoise(vec2((p.x+p.z)*17. + grain*1.36, p.y*2.3));
+  float lip = .218 + (.092 * (grain - .5) + .084 * (fringe - .5) + .048 * (landPatch - .5)) * detail;
   float feather = .008 + min(.06, footprint * .54);
   float grass = 1.0 - smoothstep(lip - feather, lip + feather, depth);
   float top = smoothstep(.36, .88, up);
@@ -64,10 +65,13 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float wave = .5 + .5 * sin(line * 6.2831853);
   float grainWall = meadowNoise(vec2((p.x+p.z)*3.2, p.y*8.0) + grain);
   float strata = (.048 * (wave-.5) + .118 * (grainWall-.5) - .046 * smoothstep(.86,.98,wave)) * detail;
-  vec3 earth = mix(vec3(1.,.743,.297), vec3(.84,.514,.191), smoothstep(.22,1.12,depth));
-  earth += vec3(.108,.098,.07) * (1.0 - smoothstep(.31,.44,depth));
-  float strataEdge = depth+.021*(grain-.5)+.076*(landPatch-.5);
-  earth *= 1.+.22*(1.-smoothstep(.4,.43,strataEdge))-.13*smoothstep(.81,.84,strataEdge);
+  // Pale mineral band between a deeper root layer and the warm,
+  // gently sloping sandstone face. Shade by height below the actual crest.
+  float strataEdge = depth + (.026*(grain-.5)+.083*(landPatch-.5)) * uLand.y;
+  float ledge = smoothstep(.436,.511,strataEdge) * (1.-smoothstep(.557,.614,strataEdge));
+  vec3 earth = mix(vec3(.89,.538,.156), vec3(1.14,.784,.27),smoothstep(.264,.455,strataEdge));
+  earth += vec3(.48,.416,.248) * ledge;
+  earth *= 1. - .21*smoothstep(.746,.957,strataEdge);
   earth *= 1.0 + strata + .19 * (landPatch - .5) * uLand.y;
   earth *= 1.0 - .19 * (1.0 - smoothstep(.0, .073 + feather, abs(depth-lip))) * uLand.x;
   earth *= mix(.66, 1., smoothstep(.0,.18,p.y));
@@ -81,16 +85,20 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   earth += stone * detail * (vec3(.21,.15,.072) - .41 * max(0.,-chip.y));
   // Dappled fringe of wild straw at the waterline, varied along the bank.
   float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
-  lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.18+.67*(1.-top)));
+  lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.09+.40*(1.-top)));
   // Retain broad variations beyond the instanced meadow window. A low,
   // broken band of seed heads is filtered before it can alias in the distance.
-  float fieldScale = smoothstep(.037,.109,footprint) * top * (1.-damp) * uLand.y;
+  float fieldScale = smoothstep(.034,.142,footprint + .039*(landPatch-.5)) * top * (1.-damp) * uLand.y;
   vec2 pasture = soil * .117;
   float meadow = meadowNoise(pasture + .12 * landPatch);
   float seedHead = smoothstep(.68,.92,grain) * smoothstep(.39,.68,meadow);
   lawn = mix(lawn, lawn * mix(vec3(.72,.79,.93),vec3(1.22,1.09,.92),meadow)
-    + seedHead * vec3(.126,.098,.015), fieldScale);
-  float foot = (1.-smoothstep(.015,.099,p.y+(.5-fringe)*.109)) * uLand.x;
+    + seedHead * vec3(.082,.068,.012), fieldScale);
+  // Tiny blades along the adjoining terrace climb the exposed rock face.
+  float landing = vBank.y < 0. ? -vBank.y : (vBank.x >= 1. ? .08 : .0);
+  float rootLine = p.y - landing + (.5-fringe)*.092 + (.5-grain)*.037;
+  float foot = (1.-smoothstep(.027,.073,rootLine)) * uLand.x;
+  lawn = mix(lawn, vec3(.121,.346,.026) * (.9+.24*grain), foot*(1.-top)*(1.-damp));
   diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
 } else if (diffuseColor.r > diffuseColor.b) {
   vec3 sand = mix(vec3(.82,.56,.266), vec3(1.,.827,.477), landPatch * uLand.y);

@@ -34,9 +34,11 @@ export class ContactLayer {
         float strength = shape < .5 ? .54*root : (shape < 1.5 ? .69*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
-        if (shape == 5.) {
+        if (shape >= 5.) {
           float pole = 1.-smoothstep(.07,.96,edge.y);
-          strength = .35*pole*(1.-smoothstep(.68,1.,edge.x));
+          // The canopy itself occludes the upper end of an umbrella pole.
+          float open = shape == 5. ? 1. : 1.-smoothstep(-.72,.07,coord.x);
+          strength = .32*pole*(1.-smoothstep(.68,1.,edge.x))*open;
         }
         vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
         if (shape == 4.) ink = vec3(1.,.48,.056);
@@ -105,7 +107,7 @@ export class ContactLayer {
           this.world.makeRotationY(Math.atan2(-dz,dx));
           this.world.scale(this.extent.set(Math.hypot(dx,dz), 1, lamp ? .21 : .185));
           this.world.setPosition(this.eye.x+dx*.5, this.eye.y+ROAD_DECAL_LIFT+.004, this.eye.z+dz*.5);
-          this.kind.setX(mesh.count, 5);
+          this.kind.setX(mesh.count, lamp ? 5 : 6);
           mesh.setMatrixAt(mesh.count++, this.world);
           group.mesh.getMatrixAt(i, this.world);
         }

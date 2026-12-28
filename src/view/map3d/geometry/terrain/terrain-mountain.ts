@@ -171,6 +171,12 @@ export function emitStrata(solid: MeshData, nTop: number, top: number, edge: rea
   const [ax, az, bx, bz] = edge;
   for (let e = nTop + 1; e <= top; e++) {
     const yb = layerToY(e - 1), yt = layerToY(e) - (e === top ? roll : 0);
+    if (roll && solid.uv && nTop > 0 && e === nTop + 1) {
+      // A negative height marks only the base of a wall meeting another
+      // terrace. Internal bands of a taller uninterrupted cliff stay bare.
+      while (solid.uv.length < solid.positions.length / 3 * 2) solid.uv.push(top, 0);
+      for (let k = 0; k < 4; k++) solid.uv.push(top, -yb);
+    }
     quad(solid, [[ax, yb, az], [bx, yb, bz], [bx, yt, bz], [ax, yt, az]], terrainColor(e));
   }
 }

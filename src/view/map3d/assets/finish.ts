@@ -43,6 +43,7 @@ export type Surface = Finish | 'logs' | 'palisade' | 'canvas';
 
 export function surfaceOf(key: string): Surface {
   if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
+  if (key.split('|')[0] === 'm:decoration-hedge-fence') return 'hedge';
   if (key === 'm:bridge-plank') return 'logs';
   if (key.split('|')[0] === 'm:outdoor-rustic-wooden-fence') return 'palisade';
   return finishOf(key);
@@ -107,6 +108,13 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         float cap = smoothstep(.14,.26,c.r);
         diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
         ground = smoothstep(.01,.22,vLocalPart.y);
+      }
+      if (uFinish == 6.) {
+        // Keep the original joined fence geometry and available picking
+        // area. Its rectangular root block reads as a low layer of leaves.
+        if (c.r > c.g) diffuseColor.rgb = vec3(.061,.132,.021);
+        else diffuseColor.rgb *= mix(vec3(.82,.94,1.06),vec3(1.22,1.13,.85),vPatina);
+        grain = detail.r * .033;
       }
       if (glassPane) {
         float glint = smoothstep(.90,.985,cos(8. * (craftUV.x + .54 * craftUV.y)));

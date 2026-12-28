@@ -8,7 +8,7 @@ import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { plankBridge } from '../../../view/map3d/assets/joinery';
 import { detailedModel } from '../../../view/map3d/assets/craft';
 import { fitReplacement } from '../../../view/map3d/assets/gltf';
-import { finishOf } from '../../../view/map3d/assets/finish';
+import { finishOf, surfaceOf } from '../../../view/map3d/assets/finish';
 
 it('keeps group transforms and original calibration through changes in distance and quality', async () => {
   const ids = ['building-myhouse', 'bridge-plank', 'furniture-park-bench', 'decoration-laneway-streetlamp'];
@@ -32,6 +32,8 @@ it('keeps group transforms and original calibration through changes in distance 
     expect(mesh.geometry.hasAttribute('aObjFade')).toBe(true);
     expect(mesh.material).not.toBe(mat);
   }
+  expect(surfaceOf('m:decoration-hedge-fence|E')).toBe('hedge');
+  expect(surfaceOf('m:decoration-hedge-fence')).toBe('hedge');
   expect(finishOf('m:bridge-plank')).toBe('timber');
   expect(finishOf('m:decoration-laneway-streetlamp')).toBe('metal');
   layer.update(groups, 91);

@@ -36,6 +36,15 @@ describe('terrain preview', () => {
     expect(mesh.uv?.every((v, i) => v === (i % 2 ? 0 : 3))).toBe(true);
   });
 
+  it('limits landing grass to the lowest exposed tier at a raised step', () => {
+    const state = terrainOf(['M3 M1']);
+    const mesh = buildChunkTerrain(state, 0, 0, true).solid;
+    const bases = vertices(mesh).filter((_, i) => mesh.uv![i*2+1]! < 0);
+    expect(bases.length).toBe(4);
+    expect(bases.every(p => p.y === 1 || p.y === 2)).toBe(true);
+    expect(mesh.uv!.length).toBe(mesh.positions.length/3*2);
+  });
+
   it('preserves manual cut geometry and the complete water and waterfall buffers', () => {
     const state = terrainOf(['M2[f/s/s/s] W2 W1 W0']);
     const classic = buildChunkTerrain(state, 0, 0);
