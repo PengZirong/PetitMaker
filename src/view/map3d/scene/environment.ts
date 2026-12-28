@@ -141,7 +141,7 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
   const reach = original.distanceTo(sun.target.position);
   // Rake across paths so a crown casts beyond its own outline. A slight
   // southerly component keeps eaves readable from a front-facing camera.
-  sun.position.set(-.94, 1.23, .23).setLength(reach).add(sun.target.position);
+  sun.position.set(...daylight.direction).setLength(reach).add(sun.target.position);
   sun.shadow.bias = daylight.shadowBias;
   sun.shadow.normalBias = daylight.normalBias;
   const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);

@@ -1,3 +1,4 @@
+import { daylight } from '../render-profiles/daylight';
 import { Vector4, type Material } from 'three';
 
 export interface WaterOptions {
@@ -112,7 +113,7 @@ if (uWaterFlags.x > .5) {
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   float glint = smoothstep(.905,.997,ripple)*smoothstep(.585,.81,crossWave);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
-  float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(-.83,1.32,.49))));
+  float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
   foam *= smoothstep(.32,.78,swell+.25*ripple+.32*(crossWave-.5)) * fine;
   #ifdef COAST_FIELD

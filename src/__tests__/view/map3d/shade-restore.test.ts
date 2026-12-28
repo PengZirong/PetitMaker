@@ -34,7 +34,8 @@ it('uses the visible footprint for contacts, independently of scale and without 
   const deck = new THREE.Matrix4();
   footprints.getMatrixAt(1, deck);
   expect(deck.elements[12]).toBeGreaterThan(.2);
-  expect(deck.elements[14]).toBeLessThan(-.1);
+  expect(deck.elements[14]).toBeLessThan(0);
+  expect(deck.elements[14] / deck.elements[12]).toBeCloseTo(.23 / -.94);
   expect(deck.elements[13]).toBeGreaterThan(-.28);
   const ray = new THREE.Raycaster(new THREE.Vector3(0,2,0),new THREE.Vector3(0,-1,0));
   expect(ray.intersectObject(footprints)).toEqual([]);
@@ -48,8 +49,12 @@ it('uses the visible footprint for contacts, independently of scale and without 
   expect(footprints.geometry.getAttribute('footprint').getX(4)).toBe(5);
   const stem = new THREE.Matrix4();
   footprints.getMatrixAt(4, stem);
-  expect(stem.elements[12]).toBeCloseTo(.83 / 2.64);
-  expect(stem.elements[14]).toBeCloseTo(-.49 / 2.64);
+  expect(stem.elements[12]).toBeCloseTo(.94 / 2.46);
+  expect(stem.elements[14]).toBeCloseTo(-.23 / 2.46);
+  list.set('m:furniture-sunflower-lounger', group);
+  contacts.update(list, new THREE.Vector3(), true);
+  expect(footprints.count).toBe(7);
+  expect(footprints.geometry.getAttribute('footprint').getX(6)).toBe(3);
   contacts.update(list, new THREE.Vector3(), false);
   expect(footprints.count).toBe(0);
   contacts.dispose();

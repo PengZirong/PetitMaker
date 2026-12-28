@@ -1,3 +1,4 @@
+import { daylight } from '../render-profiles/daylight';
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
 import { ROAD_DECAL_LIFT, SPAN_DECK_CLEARANCE, WATER_RECESS } from '../geometry/coords';
@@ -67,13 +68,14 @@ export class ContactLayer {
 
   update(groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3, enabled: boolean, night = false): void {
     const mesh = this.shadows;
+    const [x,y,z] = daylight.direction;
     mesh.count = 0;
     if (!enabled) return;
     for (const [key, group] of groups) {
       const bridge = key.startsWith('m:bridge-');
       const tree = key.startsWith('m:tree-');
       const house = /^m:(building-|facility-)/.test(key);
-      const stake = /fence|bench/.test(key);
+      const stake = /fence|bench/.test(key) || key === 'm:furniture-sunflower-lounger';
       const lamp = /lamp|streetlight/.test(key);
       if (!group.mesh.visible || !(house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
       const pole = lamp || key.includes('umbrella');
@@ -107,7 +109,7 @@ export class ContactLayer {
         // pool and stem separate so the night light remains unobstructed.
         if (pole && !night && mesh.count + 1 < mesh.instanceMatrix.count) {
           const height = group.geo.boundingBox!.max.y * Math.abs(this.world.elements[5]);
-          const dx = .83 * height / 1.32, dz = -.49 * height / 1.32;
+          const dx = -x * height / y, dz = -z * height / y;
           this.world.makeRotationY(Math.atan2(-dz,dx));
           this.world.scale(this.extent.set(Math.hypot(dx,dz), 1, lamp ? .21 : .185));
           this.world.setPosition(this.eye.x+dx*.5, this.eye.y+ROAD_DECAL_LIFT+.004, this.eye.z+dz*.5);
@@ -120,8 +122,8 @@ export class ContactLayer {
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.
         if (bridge) {
-          this.world.elements[12] += .26;
-          this.world.elements[14] -= .18;
+          this.world.elements[12] -= .42 * x / y;
+          this.world.elements[14] -= .42 * z / y;
         }
         mesh.setMatrixAt(mesh.count++, this.world);
       }
