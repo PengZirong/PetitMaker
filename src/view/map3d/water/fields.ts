@@ -6,7 +6,7 @@ import { DIR_OFFSETS } from '../../../core/grid/directions';
 import { waterfallFacesAt } from '../../../core/domain/terrain/waterfall-geometry';
 import { cellSurfacePieces, pieceYAt, type SurfacePiece } from '../geometry/terrain/surface-pieces';
 import { TERRAIN_GRID } from '../../../core/game/profile';
-import { cellCornerWorld, zoneSurface } from '../geometry/coords';
+import { cellCornerWorld, waterSurfaceY, zoneSurface } from '../geometry/coords';
 import { fallPulse } from '../geometry/terrain/fall-profile';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
 
@@ -16,7 +16,9 @@ import type { FallSheet } from '../geometry/terrain/terrain-water';
 export function waterField(geometry: THREE.BufferGeometry, state?: GridState): void {
   const points = geometry.getAttribute('position');
   const field = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
-  const flow = new THREE.BufferAttribute(new Float32Array(points.count * 2), 2);
+  // Signed normalized direction and a lip mask in six bytes per vertex.
+  // Height limits exclude the lower pool in the same horizontal footprint.
+  const flow = new THREE.BufferAttribute(new Int16Array(points.count * 3), 3, true);
   geometry.setAttribute('aWaterField', field);
   geometry.setAttribute('aFlow', flow);
   const cache = new Map<string, number>();
@@ -35,7 +37,7 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
       continue;
     }
     cache.set(key, i);
-    let sea = 0, wet = 0, bx = 0, bz = 0, fx = 0, fz = 0;
+    let sea = 0, wet = 0, bx = 0, bz = 0, fx = 0, fz = 0, lip = 0;
     for (const du of [-1, 1]) for (const dv of [-1, 1]) {
       const x = u + du * .002, y = v + dv * .002;
       const cell = getCell(state.cells, Math.floor(x), Math.floor(y));
@@ -61,10 +63,14 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
       for (const face of faces) {
         const { dx, dy } = DIR_OFFSETS[face.flowDirection];
         fx += dx; fz += dy;
+        // Terrain cell centres are integers. A pour begins half a cell
+        // downstream, or a quarter cell for a recessed pool-to-pool lip.
+        if (Math.abs(level-waterSurfaceY(block.elevation)) < .001 &&
+          (u-t.x)*dx + (v-t.y)*dy >= .249) lip = 1;
       }
     }
     const strength = Math.max(1, Math.hypot(fx, fz));
-    flow.setXY(i, fx / strength, fz / strength);
+    flow.setXYZ(i, fx / strength, fz / strength, lip);
     field.setXYZW(i, bx / 2, bz / 2, sea / Math.max(1, wet), wet / 4);
   }
 }

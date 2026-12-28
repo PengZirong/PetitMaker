@@ -63,8 +63,8 @@ function cascade(
         const t = j / steps;
         const y = j === steps ? landing : top - (top - landing) * t * t;
         // Broader curls on active jets. Total reach at the lip is
-        // [.098,.186], keeping the half-fan triangulation monotone.
-        const crown = (.058+.088*jet*jet)*(1-t)*(1-t);
+        // [.124,.235], keeping the half-fan triangulation monotone.
+        const crown = (.084+.111*jet*jet)*(1-t*t)*(1-t);
         const d = FALL_PROUD + crown + advance * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));

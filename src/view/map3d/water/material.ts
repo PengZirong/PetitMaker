@@ -22,18 +22,44 @@ export function waterControls(material: Material): { value: Vector4 } {
 export function bindWater(material: Material, shader: Parameters<Material['onBeforeCompile']>[0], falling: boolean): void {
   shader.uniforms.uWaterFlags = waterControls(material);
   if (!falling) shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + bedFunctions);
-  const flow = falling ? 'varying float vPulse;' : 'varying vec2 vFlow;';
+  const flow = falling ? 'varying float vPulse;' : 'varying vec2 vFlow; varying float vLip;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      ((falling ? 'attribute float aPulse; ' : 'attribute vec2 aFlow; ') + flow))
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow;'));
+      ((falling ? 'attribute float aPulse; ' : 'attribute vec3 aFlow; ') + flow))
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow);
 }
 
 // Nearest and next-nearest refracted sites. Moving only the lens phase,
- // not the gravel centres, keeps stones fixed when the current changes.
+// not the gravel centres, keeps stones fixed when the current changes.
 const bedFunctions = /* glsl */ `
+// Round, independently sized alluvial stones with a silt gap between
+// them. Only four integer sites can reach a pixel. Even at maximum
+// radius the shadow, jitter and AA remain inside a single cell.
+float gravel(vec2 p, float pixel) {
+  vec2 cell = floor(p), uv = fract(p);
+  float variation = 0.;
+  float blur = min(.115,pixel*1.48);
+  for(int row=0;row<=1;row++) for(int col=0;col<=1;col++) {
+    vec2 offset = vec2(float(col),float(row));
+    vec2 site = cell+offset;
+    vec3 h = fract(vec3(site.xyx)*vec3(.1531,.119,.171));
+    h += dot(h,h.yzx+23.13);
+    vec3 rnd = fract((h.xxy+h.yzz)*h.zyx);
+    vec2 q = uv-offset-.41*(rnd.xy-.5);
+    float light = dot(q,vec2(-.44,-.76));
+    q.x += .3*(rnd.y-.5)*q.y;
+    q.y *= 1.+.43*rnd.x;
+    float d = length(q);
+    float size = .138+.337*rnd.z;
+    float surface = 1.-smoothstep(size*.69-blur,size+blur,d);
+    float shadow = 1.-smoothstep(size*.87-blur,size+.069+blur,d+light*.09);
+    variation += surface*(.17+.43*rnd.y+.41*light) - .324*shadow;
+  }
+  return clamp(variation,-.51,.48);
+}
+
 vec3 riverCells(vec2 coord, float time) {
   vec2 tile = floor(coord);
   vec2 uv = fract(coord);
@@ -99,16 +125,12 @@ if (uWaterFlags.x > .5) {
   // running a second nearest-site search in the shore band.
   float lightNet = 0., bubbleNet = 0.;
   if(resolve > 0.) {
-    // Fully marine fragments have no river gravel. Skip nine nearest-site tests.
+    // Fully marine fragments have no river gravel. Skip the four local stones.
     if (sea < .9999) {
       vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
-      vec3 pebbles = riverCells(bottom*3.44,0.);
-      float rim = smoothstep(.012,.134,pebbles.y) * (1.-smoothstep(.22,.51,pebbles.x));
-      // A broken dark gravel rim surrounds individual ochre pebbles.
-      // Pigment follows the unanimated site. Refraction only shifts its image.
-      float edgeStone = (1.-smoothstep(.01,.079,pebbles.y)) * smoothstep(.16,.41,pebbles.x);
-      float stone = (pebbles.z-.44)*.72 + .39*rim - .12 - .24*edgeStone;
-      pool += pool * stone * resolve * (1.-sea) * (.32+.59*smoothstep(.16,.79,swell));
+      float bed = gravel(bottom*2.98,footprint);
+      float shoals = smoothstep(.14,.76,meadowNoise(p*.74+4.11));
+      pool += pool * bed * resolve * (1.-sea) * (.54+.95*shoals);
     }
     vec2 lensUV = p*1.24 + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
     vec3 lens = riverCells(lensUV,t*1.08);
@@ -134,10 +156,21 @@ if (uWaterFlags.x > .5) {
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
   float shadeBank = (1.-smoothstep(.09,.88,shore-.29*grad.x-.16*grad.y));
   pool *= 1. - (vec3(.15,.35,.23) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
+  // The lip darkens gradually beneath the last few centimetres of
+  // running water. A warmer sliver of submerged bank precedes the curl.
+  float lip = vLip*uWaterFlags.z;
+  float arcLine = lip + (.069*grad.x+.048*grad.y)*lip;
+  float approaching = smoothstep(.62,.89,arcLine) * (1.-smoothstep(.89,1.,arcLine));
+  float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
+  float rimLight = 1.-smoothstep(.014,.138,abs(arcLine-.81));
+  float curlShadow = smoothstep(.58,1.,arcLine);
+  pool = mix(pool,vec3(.024,.098,.037),.75*curlShadow);
+  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.28+.34*swell));
+  pool += vec3(.032,.058,.025)*approaching*streak*fine;
   // A narrow warm reflection against the exposed earth. The changing
   // width follows the water normals rather than the grid tessellation.
   float undercut = 1.-smoothstep(.015,.28,shore+.12*grad.y+.16*grad.x);
-  pool = mix(pool,vec3(.106,.112,.053),undercut*(1.-sea)*(.56+.24*swell));
+  pool = mix(pool,vec3(.162,.104,.038),undercut*(1.-sea)*(.58+.27*swell));
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   float glint = smoothstep(.905,.997,ripple)*smoothstep(.585,.81,crossWave);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
@@ -252,20 +285,22 @@ if (uWaterFlags.z > .5) {
   float foot = 1.-smoothstep(.022,.149+.18*surge,vWaterField.x-(.044+.067*surge)*thread);
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
   foot *= (.64+.36*surge)*(.81+.19*pocket);
-  float crest = 1.-smoothstep(.0,.025+.16*ribbon,h-.041*curtain);
+  // A narrow aerated line sits just below the dark, rounded top.
+  float ridge = h-(.068+.063*ribbon+.023*(thread-.5));
+  float crest = 1.-smoothstep(.007,.053,abs(ridge));
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
   float white = smoothstep(.51,.84,thread) * fine * (.036+.136*jet);
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
   vec3 sheet = mix(vec3(.021,.183,.073),vec3(.038,.281,.124),jet);
-  sheet *= 1.-.32*(1.-smoothstep(.0,.24,h));
+  sheet *= 1.-.52*(1.-smoothstep(.0,.17,h));
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
   sheet *= .81+.22*folds+.16*surge;
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
-  float froth = min(1.,white+.99*foot+(.008+.091*curl)*crest+.065*jet*folds);
+  float froth = min(1.,white+.99*foot+(.035+.183*curl)*crest+.065*jet*folds);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);
