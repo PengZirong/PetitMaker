@@ -5,40 +5,47 @@ const box = (pos: Point, size: Point, color: string): ModelPart => ({ shape: 'bo
 
 /** A scallop with a raised overlapping lip. The side faces form the dark reveals between rows.
  * Follow each authored roof patch's local basis so that dormers and chimneys retain their gaps. */
-function tile(left: number, right: number): ModelPart['mesh'] {
-  const edge = [[0, 0], [1, 0], [1, .83], [.9, .94], [.72, .99], [.28, .99], [.1, .94], [0, .83]] as const;
+function tile(left: number, right: number, upper: boolean): ModelPart['mesh'] {
+  const edge = [[0,0],[1,0],[1,.69],[.92,.89],[.68,.99],[.32,.99],[.08,.89],[0,.69]] as const;
   const vertices: Point[] = [], triangles: Point[] = [];
   const n = edge.length;
-  // A narrow sloping rim catches skylight along the curved drip edge, leaving
-  // the vertical clay below it darker. The top still fits the original tile's height.
-  for (const [thickness, inset] of [[.34, .048], [.162, 0], [-.31, 0]] as const) {
-    for (const [x, y] of edge) {
-      vertices.push([left + (right - left) * (inset + x * (1 - 2 * inset)), y * (1 - .45 * inset), thickness + .15 * y]);
-    }
+  // Each pair shares a backing roof. Omit buried bottoms and back edges
+  // so two short courses use fewer triangles than one old closed tile.
+  for (const top of [true,false]) for (const [x,y] of edge) {
+    const slope = upper ? .566*y : .395+.595*y;
+    const thick = upper ? .31 + .17*y : .113 + .365*y;
+    vertices.push([left + (right-left)*x, slope, top ? thick : -.194+.12*y]);
   }
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    for (const r of [0, n]) {
-      triangles.push([r + i, r + i + n, r + j], [r + j, r + i + n, r + j + n]);
-    }
-    if (i > 0 && i < n - 1) triangles.push([0, i, j], [2*n, j + 2*n, i + 2*n]);
+  for (let i=1; i<n; i++) {
+    const j = (i+1)%n;
+    triangles.push([i,i+n,j],[j,i+n,j+n]);
+    if (j) triangles.push([0,i,j]);
   }
   return { vertices, triangles };
 }
 
 export function cottageRoof(parts: ModelPart[]): ModelPart[] {
-  const tiles = [tile(-.385, -.008), tile(.008, .385)];
-  const palette = ['#509684', '#61a793', '#589e88', '#51927e', '#68ad99'];
-  return parts.flatMap((p, i): ModelPart[] => {
+  const palette = ['#49907c', '#61ab92', '#5ba28a', '#579880', '#68ad99'];
+  const courses = [true,false].map(upper => {
+    const joint = upper ? -.086 : .086;
+    return {
+      narrow: [tile(-.39,.39,upper)],
+      broad: [tile(-.385,joint-.009,upper),tile(joint+.009,.385,upper)],
+    };
+  });
+  return parts.flatMap((p,i): ModelPart[] => {
     if (p.shape !== 'petal') return [p];
-    const patches = p.size[0] < .6 ? [tile(-.39, .39)] : tiles;
-    return patches.map((mesh, j) => ({
-      ...p, shape: 'mesh', mesh, color: palette[(i * 3 + j + Math.floor(i / 4)) % palette.length]!,
-    }));
+    return courses.flatMap(({narrow,broad},row) => (p.size[0] < .6 ? narrow : broad).map((mesh,j) => ({
+      ...p, shape: 'mesh' as const, mesh, color: palette[(i*3+j+2*row+Math.floor(i/4))%palette.length]!,
+    })));
   });
 }
 
 export function cottageTrim(parts: ModelPart[]): void {
+  // Brass hanger and the lip of the lamp, tucked below the porch.
+  parts.push(box([0,3.039,-1.485],[.114,.049,.106],'#b49357'),
+    box([0,2.916,-1.485],[.393,.024,.345],'#85532b'),
+    box([0,2.586,-1.485],[.148,.044,.14],'#825136'));
   // Inset boards and latch plate. The engraved plaque uses a raised border, no text or signage.
   for (const x of [-.52, -.32, -.12, .12, .32, .52]) {
     parts.push(box([x, .16, -.956], [.013, .7, .012], '#73412d'));

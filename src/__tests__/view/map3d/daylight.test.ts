@@ -55,3 +55,14 @@ it('fits all field shots on both axes without relying on an orbit clamp', () => 
     }
   }
 });
+
+it('keeps the stock soft shadow function behind the HQ sun branch on repeat installs', async () => {
+  const { filterSun } = await import('../../../view/map3d/lighting/solar-penumbra');
+  const { ShaderChunk } = await import('three');
+  const filtered = filterSun(ShaderChunk.shadowmap_pars_fragment);
+  expect(filtered).toContain('#ifdef HQ_SUN // PETIT_SUN_FILTER');
+  expect(filtered).toContain('vec3 horizontal');
+  expect(filtered).toContain('uv + vec2( 2.0 * dx, 2.0 * dy )');
+  expect(filterSun(filtered)).toBe(filtered);
+  expect(filterSun('other shader')).toBe('other shader');
+});

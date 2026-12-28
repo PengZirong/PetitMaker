@@ -119,7 +119,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn += fieldScale * tussock * (vec3(.059,.031,.006) + vec3(.089,.077,.025)*straw);
   // Dry flowering patches. The grass under each patch is left visible.
   float tuftEdge = meadow + .31*(hollow-.5) + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
-  float pastureGold = smoothstep(.904,1.04,tuftEdge) * top * (1.-damp) * uLand.y;
+  float pastureGold = smoothstep(.927,1.07,tuftEdge) * top * (1.-damp) * uLand.y;
   lawn = mix(lawn,vec3(.425,.506,.072)*(.76+.37*grain),pastureGold*(.33+.18*detail));
   // Continue low meadow silhouettes with tiny groups of seed heads.
   // Averages disappear into the pasture colour at whole-island scale.
@@ -137,6 +137,15 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float growth = top*(1.-damp)*group*(1.-smoothstep(.08,.23,footprint))*uLand.y;
   lawn = mix(lawn,vec3(.064,.194,.022),stems*growth*.65);
   lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
+  // Interrupted scallops of clover and cool spring growth. The same
+  // low-frequency field survives past the last individual grass clump.
+  float ribbon = smoothstep(.41,.61,meadow+.145*(grain-.5)) *
+    (1.-smoothstep(.68,.85,meadow+.32*(hollow-.5)));
+  float clover = smoothstep(.47,.73,landPatch+.31*(grain-.5));
+  float cool = ribbon * clover * fieldScale;
+  lawn = mix(lawn,lawn*vec3(.54,.81,1.44)+vec3(.022,.028,.025),cool);
+  vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
+  lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
   diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
 } else if (diffuseColor.r > diffuseColor.b) {
   vec3 sand = mix(vec3(.82,.56,.266), vec3(1.,.827,.477), landPatch * uLand.y);

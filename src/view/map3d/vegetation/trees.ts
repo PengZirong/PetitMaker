@@ -127,8 +127,13 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
   } else {
     if (detail >= 2) {
       for (let i = 0; i < 5; i++) {
-        const root = radial(i * 1.257 + 0.3, rootRadius + .071, .024);
-        g.branch(new THREE.Vector3(0, .48, 0), root, [.165, .039], wood, 4);
+        const angle = i*1.257 + .3, t = seedHash01(seed, i + 240);
+        const root = radial(angle, rootRadius + .024 + .033*t, .021);
+        g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood,4);
+        if (i%2 === 0) {
+          g.leaf(root,radial(angle+.42,.123,.127+.061*t),.056,
+            [new THREE.Color('#406332'),new THREE.Color('#9ac245')],[.026]);
+        }
       }
     }
   }
@@ -195,7 +200,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const pitch = .17 * Math.sin(phase * 2.3) + habit.pitch;
       const bank = .18 * (size * 2 - 1);
       for (let row = 0; row < rows; row++) {
-        const count = (detail === 1 ? 5 : detail === 2 ? 11 : 14) - row * 4 + habit.extra;
+        const count = (detail === 1 ? 5 : detail === 2 ? 12 : 15) - row * 5 + habit.extra;
         const tier = row / rows;
         const lift = height * (0.24 + 0.80 * tier);
         const radius = spread * (0.73 - 0.86 * tier);
@@ -207,7 +212,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
           // Tilt each spray along the fork. Vary the length and angle
           // together so short, rounded leaves sit between older fans.
           const grade = pitch * flank + bank * Math.sin(a - phase);
-          const length = (.263 + .183 * seedHash01(seed, n + 8))
+          const length = (.237 + .165 * seedHash01(seed, n + 8))
             * (1 + .17 * flank) * (1 - .16 * tier);
           const anchor = radial(a, radius, lift + radius * grade + length * .052).add(center);
           const slope = -.127 + length * grade + .06 * tier + habit.pitch + 0.064 * Math.sin(2 * a + phase)

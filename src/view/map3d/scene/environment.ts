@@ -1,6 +1,7 @@
 /** The 3D view's sky, fog colour, lights and shadow frustum. */
 import type { RenderProfile } from '../../../state/display/render-profile';
 import { cloudSky, weather } from '../atmosphere/weather';
+import { filterSun } from '../lighting/solar-penumbra';
 import { daylight } from '../render-profiles/daylight';
 import * as THREE from 'three';
 import { USES_LIGHT_PICTURE } from '../../../platform/build/edition';
@@ -54,6 +55,7 @@ const RAMP_SHADOW = 'directLight.color *= ( directLight.visible && receiveShadow
  *  before the first frame, and a second call changes nothing. */
 function softenLambert(): void {
   const chunks = THREE.ShaderChunk;
+  chunks.shadowmap_pars_fragment = filterSun(chunks.shadowmap_pars_fragment);
   const [shade, shadowShare, from, to] = [SHADE_SHARE, SHADOW_SHARE, ...RAMP_SPAN].map((v) => v.toFixed(4));
   const rampTerm = `${shade} + ( 1.0 - ${shade} ) * smoothstep( ${from}, ${to}, 0.5 * dot( geometryNormal, directLight.direction ) + 0.5 )`;
   // A separate directional response for preview materials. The stock ramp is
@@ -83,7 +85,7 @@ function softenLambert(): void {
         // remain exact, even on the sunlit side of a passing shadow.
         visibility = clamp(visibility + 3.6*bladeShade*visibility*(1.-visibility),0.,1.);
       #endif
-      visibility = mix(visibility, smoothstep(.12, .97, visibility), .68);
+      visibility = mix(visibility, smoothstep(.06, .97, visibility), .41);
       // Project a broad, broken sky shadow through the actual sun vector.
       // Compute in world space so roof, path, water and crown agree while
       // orbiting. Cool skylight remains visible even in the deeper pockets.
@@ -92,8 +94,13 @@ function softenLambert(): void {
       float bands = sin(dot(cloud,vec2(.255,.136))) + .64*cos(dot(cloud,vec2(-.22,.325)))
         + .37*sin(dot(cloud,vec2(.612,.37)));
       float veil = smoothstep(.18,1.73,bands);
-      directLight.color *= (1.046 - veil * vec3(.37,.31,.181))
-        * mix(vec3(.038,.079,.143),vec3(1.),visibility);
+      // Light grazes the tips and a soft warm return bounces from soil
+      // onto protected vertical faces. Avoid tinting fully lit planes.
+      float up = dot(geometryNormal, viewMatrix[1].xyz);
+      float shelter = (1.-visibility) * (1.-abs(up));
+      directLight.color *= (1.053 - veil * vec3(.41,.34,.21))
+        * (mix(vec3(.038,.079,.143),vec3(1.),visibility)
+          + vec3(.124,.061,.023)*shelter);
     }
 #else
     { float sunRamp = ${rampTerm}; `

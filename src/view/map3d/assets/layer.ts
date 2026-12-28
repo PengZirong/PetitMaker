@@ -15,6 +15,8 @@ export class AssetLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
   private materials = new Map<Surface, THREE.Material>();
   private flowerShadows = new FlowerShadows();
+  private rockDepth?: THREE.MeshDepthMaterial;
+  private rockCasters = new Map<THREE.InstancedMesh, THREE.Material | undefined>();
   private petals?: THREE.Material;
   private breeze = { value: new THREE.Vector2() };
   animated = false;
@@ -81,6 +83,40 @@ export class AssetLayer {
       this.loader ??= mod.createLoader(this.renderer);
       const asset = await this.loader.read(url, bounds, this.fade);
       if (this.disposed) { asset.dispose(); return; }
+      if (key === 'm:decoration-stone-garden-mossy-rock') {
+        // Half turns preserve the rectangular footprint. Use the actual
+        // instance translation for stable variation instead of slot order.
+        const mat = asset.material, base = mat.onBeforeCompile;
+        const cache = mat.customProgramCacheKey();
+        mat.customProgramCacheKey = () => cache + '|moss-turn';
+        const pose = `
+          float patchSeed = fract(dot(instanceMatrix[3].xz,vec2(.357,.753)));
+          float facing = patchSeed < .5 ? -1. : 1.;
+        `;
+        const offset = `
+          transformed.xz *= facing*(.855+.107*patchSeed);
+          transformed.y = transformed.y * (.876+.102*fract(7.*patchSeed)) - .028;
+        `;
+        mat.onBeforeCompile = (shader,renderer) => {
+          base.call(mat,shader,renderer);
+          shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `
+            #include <beginnormal_vertex>
+            ${pose}
+            objectNormal.xz *= facing;
+          `).replace('#include <begin_vertex>', `
+            #include <begin_vertex>
+            ${offset}
+            #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+              vColor.rgb *= mix(vec3(.82,.89,.90),vec3(1.12,1.06,.85),patchSeed);
+            #endif
+          `);
+        };
+        this.rockDepth = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking});
+        this.rockDepth.onBeforeCompile = shader => {
+          shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\n' + pose + offset);
+        };
+      }
       this.replacements.set(key, asset);
       this.invalidate();
     }).catch((error: unknown) => {
@@ -112,6 +148,10 @@ export class AssetLayer {
       }
       const replacement = !flower && range < 40 ? this.replacement(key, group.geo) : null;
       let geometry = group.geo;
+      if (replacement && this.rockDepth && key === 'm:decoration-stone-garden-mossy-rock') {
+        if (!this.rockCasters.has(group.mesh)) this.rockCasters.set(group.mesh, group.mesh.customDepthMaterial);
+        group.mesh.customDepthMaterial = this.rockDepth;
+      }
       if (replacement) geometry = replacement.geometry;
       // A single coastal landmark spans 20 cells. Its railings still cover
       // several pixels at the range where individual chairs disappear.
@@ -139,6 +179,11 @@ export class AssetLayer {
         group.boundsStale = true;
       }
     }
+    for (const [mesh, previous] of this.rockCasters) {
+      if (groups.get(mesh.name)?.mesh === mesh && mesh.geometry === this.replacements.get(mesh.name)?.geometry) continue;
+      mesh.customDepthMaterial = previous;
+      this.rockCasters.delete(mesh);
+    }
     if (recast) this.invalidate();
     for (const [mesh, pick] of this.pickers) {
       if (groups.get(mesh.name)?.mesh === mesh) continue;
@@ -152,6 +197,9 @@ export class AssetLayer {
 
   dispose(): void {
     this.disposed = true;
+    for (const [mesh, previous] of this.rockCasters) mesh.customDepthMaterial = previous;
+    this.rockCasters.clear();
+    this.rockDepth?.dispose();
     for (const [mesh, pick] of this.pickers) mesh.raycast = pick;
     this.pickers.clear();
     for (const [group, mat] of this.originals) {

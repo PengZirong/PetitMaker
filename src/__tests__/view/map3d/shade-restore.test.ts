@@ -63,3 +63,27 @@ it('uses the visible footprint for contacts, independently of scale and without 
   geo.dispose();
   mat.dispose();
 });
+
+it('does not upload identical contact slots while the wind moves, but follows a changed slot', () => {
+  const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial(), 1);
+  const groups = new Map([['m:tree-apple', { mesh, geo:mesh.geometry } as InstanceGroup]]);
+  const focus = new THREE.Vector3();
+  contacts.update(groups,focus,true);
+  const footprints = scene.children[0] as THREE.InstancedMesh;
+  const before = footprints.instanceMatrix.version;
+  contacts.update(groups,focus,true);
+  expect(footprints.instanceMatrix.version).toBe(before);
+  mesh.setMatrixAt(0,new THREE.Matrix4().makeTranslation(12,0,1));
+  mesh.instanceMatrix.needsUpdate = true;
+  contacts.update(groups,focus,true);
+  expect(footprints.instanceMatrix.version).toBeGreaterThan(before);
+  expect(footprints.instanceMatrix.array[12]).toBe(12);
+  mesh.visible = false;
+  contacts.update(groups,focus,true);
+  expect(footprints.count).toBe(0);
+  contacts.dispose();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  mesh.dispose();
+});

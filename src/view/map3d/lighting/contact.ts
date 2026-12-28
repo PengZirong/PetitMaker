@@ -45,7 +45,14 @@ export class ContactLayer {
         float strength = shape < .5 ? .54*root : (shape < 1.5 ? .79*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
-        if (shape >= 5.) {
+        if (shape == 7.) {
+          // Three pairs of feet under the actual lounger stretcher.
+          vec2 foot = vec2(edge.x-.51,min(edge.y,abs(edge.y-.69)));
+          float pad = length(foot*vec2(3.8,5.9));
+          strength = .24 * base + .44 * (1.-smoothstep(.06,1.,pad));
+        }
+        if (shape == 8.) strength = .63*root + .16*(1.-smoothstep(.45,.85,length(coord)));
+        if (shape == 5. || shape == 6.) {
           float pole = 1.-smoothstep(.07,.96,edge.y);
           // The canopy itself occludes the upper end of an umbrella pole.
           float open = shape == 5. ? 1. : 1.-smoothstep(-.72,.07,coord.x);
@@ -125,7 +132,8 @@ export class ContactLayer {
           mesh.setMatrixAt(mesh.count++, this.world);
           group.mesh.getMatrixAt(i, this.world);
         }
-        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : stake ? 3 : 0);
+        const seat = key === 'm:furniture-sunflower-lounger';
+        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : seat ? 7 : stake ? 3 : pole && !lamp ? 8 : 0);
         this.world.multiply(this.local);
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.
