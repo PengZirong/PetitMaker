@@ -58,7 +58,7 @@ export function pier(parts: ModelPart[]): void {
 
   // Four segments give each length of line a small sag. The rope meets the
   // centre of each post so even grazing views show a continuous handrail.
-  function rail(x: number, z: number, dx: number, dz: number, bays: number, shared?: 'start' | 'both') {
+  function rail([x, z]: [number, number], [dx, dz]: [number, number], bays: number, shared?: 'start' | 'both') {
     const length = Math.hypot(dx, dz) / 4;
     const rotY = Math.atan2(dx, dz) * 180 / Math.PI;
     for (let i = 0; i <= bays; i++) {
@@ -78,9 +78,9 @@ export function pier(parts: ModelPart[]): void {
   }
 
   for (const side of [-1, 1]) {
-    rail(side * 5.97, -9.68, 0, 2.49, 6);
-    rail(side * 1.73, 5.78, side * 2.09, 0, 2);
-    rail(side * 1.73, 5.78, 0, .84, 3, 'start');
+    rail([side * 5.97, -9.68], [0, 2.49], 6);
+    rail([side * 1.73, 5.78], [side * 2.09, 0], 2);
+    rail([side * 1.73, 5.78], [0, .84], 3, 'start');
     deck.push(block([side * 6.075, .23, -2], [.35, .325, 16], '#85513e'),
       block([side * 4.1, .23, 5.84], [4.19, .325, .315], '#8e5845'),
       block([side * 1.71, .32, 7.21], [.38, .24, 2.49], '#425875'));
@@ -89,6 +89,6 @@ export function pier(parts: ModelPart[]): void {
     }
     for (const z of [5.67, 7.94]) deck.push(block([side * 1.69, -.45, z], [.46, .93, .46], '#476482'));
   }
-  rail(-5.97, -9.68, 2.388, 0, 5, 'both');
+  rail([-5.97, -9.68], [2.388, 0], 5, 'both');
   parts.splice(0, parts.length, ...deck);
 }
