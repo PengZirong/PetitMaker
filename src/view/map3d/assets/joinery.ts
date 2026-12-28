@@ -24,6 +24,35 @@ function tile(left: number, right: number, upper: boolean): ModelPart['mesh'] {
   return { vertices, triangles };
 }
 
+// Split the three authored porch slabs in running bond. The bed fills
+// the recessed joints. Only the top edges need bevels (18 faces a stone).
+function porchCourse(slab: ModelPart): ModelPart[] {
+  const [w,h,d] = slab.size;
+  const [x,y,z] = slab.pos;
+  const row = Math.round((-z - 1.185) / .495);
+  const colors = ['#cbb096','#bda084','#c3a389','#d0b19a','#bfa38f'];
+  const parts = [box([x,y,z],[w-.024,h-.024,d+.009],'#816451')];
+  const pitch = w / 6;
+  for (let i = 0; i < 6 + row % 2; i++) {
+    const start = (i - .5 * (row % 2)) * pitch;
+    const left = Math.max(0,start), right = Math.min(w,start+pitch);
+    const width = right-left-.012;
+    const vertices: Point[] = [], triangles: Point[] = [[8,9,10],[8,10,11]];
+    for (const level of [0,.73,1]) {
+      const inset = level === 1 ? .023 : 0;
+      const a = .5-inset/width, b = .5-inset/d;
+      vertices.push([-a,level,-b],[-a,level,b],[a,level,b],[a,level,-b]);
+    }
+    for (let j = 0; j < 8; j++) {
+      const k = j%4 === 3 ? j-3 : j+1;
+      triangles.push([j,k,k+4],[j,k+4,j+4]);
+    }
+    parts.push({shape:'mesh', pos:[x+(left+right-w)*.5,y,z], size:[width,h,d],
+      color: colors[(i*3+row*2+Math.floor(i/4))%colors.length]!, mesh:{vertices,triangles}});
+  }
+  return parts;
+}
+
 export function cottageRoof(parts: ModelPart[]): ModelPart[] {
   const palette = ['#498e7e', '#67ac94', '#5b9f8c', '#53977c', '#6cb09a'];
   const courses = [true,false].map(upper => {
@@ -34,6 +63,7 @@ export function cottageRoof(parts: ModelPart[]): ModelPart[] {
     };
   });
   return parts.flatMap((p,i): ModelPart[] => {
+    if (p.shape === 'box' && p.size[0] === 4.42 && p.size[1] === .07 && p.size[2] === .485) return porchCourse(p);
     // Broader rolled cap. A shallow crown clears the first course while
     // retaining the catalog height, including its end faces.
     if (p.shape === 'box' && p.rotZ === 45 && p.pos[1] > 3.4) {
@@ -93,6 +123,15 @@ export function cottageTrim(parts: ModelPart[]): void {
     parts.push(box([s * .94, .31, -1.204], [.091, 1.55, .037], '#fce9c8'),
       box([s * .935, .252, -1.05], [.404, .055, .418], '#a5784b'),
       box([s * .935, 1.875, -1.05], [.364, .058, .369], '#ac7e57'));
+    // Short balustrades close the gap from each column to the wing.
+    // The lower and upper rails turn back to meet the siding.
+    for (const y of [.239,.743]) {
+      parts.push(box([s*1.307,y,-1.146],[.473,.068,.109],'#f6dbab'),
+        box([s*1.508,y,-1.02],[.082,.068,.213],'#d2af84'));
+    }
+    for (const x of [1.228,1.368,1.508]) {
+      parts.push(box([s*x,.305,-1.146],[.054,.442,.066],'#f6dfb6'));
+    }
     // Warm horizontal siding under the two dormers and a dressed foundation course.
     for (let i = 0; i < 4; i++) {
       parts.push(box([s * 1.744, .408 + i * .14, -.891], [1.194, .124, .075],
@@ -124,7 +163,7 @@ export function cottageTrim(parts: ModelPart[]): void {
   }
   // A shallow drip moulding catches light below the glass. Use the same
   // opening as the original door so neither the pane nor handle is covered.
-  parts.push(box([0, .147, -1.376], [1.436, .028, .078], '#ddbe97'),
+  parts.push(box([0, .134, -1.376], [1.436, .028, .078], '#ddbe97'),
     box([.48, .785, -.98], [.099, .45, .031], '#895631'),
     box([.48, .826, -1.002], [.058, .373, .038], '#f1bb59'),
     box([.392, 1.065, -1.027], [.27, .053, .074], '#ffc96b'));
@@ -160,10 +199,6 @@ export function cottageTrim(parts: ModelPart[]): void {
   // and within the villa's five-cell plot, even when there is no path in front.
   for (let i = -2; i <= 2; i++) {
     parts.push(box([i * .588, .004, -2.441], [.581, .045, .112], i % 2 ? '#ba987b' : '#c5a88e'));
-  }
-  // Joints in the three courses of porch paving, staggered from row to row.
-  for (let i = 0; i < 3; i++) for (let j = -2; j < 3; j++) {
-    parts.push(box([j * .84 + (i % 2 ? .21 : -.21), .07, -1.185 - .495 * i], [.024, .003, .48], '#896751'));
   }
 }
 

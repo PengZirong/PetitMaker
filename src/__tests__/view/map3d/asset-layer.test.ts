@@ -5,7 +5,7 @@ import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { loadModels, getSpec } from '../../../view/map3d/models/registry';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
-import { plankBridge } from '../../../view/map3d/assets/joinery';
+import { cottageRoof, plankBridge } from '../../../view/map3d/assets/joinery';
 import { detailedModel } from '../../../view/map3d/assets/craft';
 import { fitReplacement } from '../../../view/map3d/assets/gltf';
 import { finishMaterial, finishOf, surfaceOf } from '../../../view/map3d/assets/finish';
@@ -114,6 +114,19 @@ it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes',
   }
   expect(detailedModel('m:tree-fir')).toBeNull();
   expect(detailedModel('m:bridge-plank|corner')).toBeNull();
+});
+
+it('lays the porch in running bond with recessed joints and level tops', async () => {
+  await loadModels(['building-myhouse']);
+  const porch = cottageRoof(getSpec('building-myhouse')!.parts).filter(p => p.pos[2] < -.94 && p.pos[1] === 0 && p.size[2] === .485);
+  const rows = [-1.185,-1.68,-2.175].map(z => porch.filter(p => p.pos[2] === z));
+  expect(rows.map(row => row.length)).toEqual([6,7,6]);
+  for (const row of rows) {
+    expect(row.every(p => p.shape === 'mesh' && p.size[1] === .07)).toBe(true);
+    expect(row.reduce((w,p) => w + p.size[0] + .012, 0)).toBeCloseTo(4.42);
+    expect(row[0]!.pos[0]-row[0]!.size[0]/2).toBeCloseTo(-2.204);
+  }
+  expect(rows[1]![0]!.size[0]).toBeLessThan(rows[0]![0]!.size[0] * .51);
 });
 
 it('connects the sixteen deck logs to both landings without extending beyond the unit span', async () => {

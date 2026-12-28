@@ -64,8 +64,12 @@ const garden = /* glsl */ `
   // in the fork of three stones without drawing a grid around each cell.
   rock = mix(rock,vec3(.374,.332,.314),.55 * smoothstep(.49,.95,wear));
   rock *= mix(vec3(.85,.73,.67),vec3(1.09,1.05,1.01),cloud);
-  float light = clamp(-q.x - q.y, -.61, .61);
-  rock *= 1.+.04*light + rim*(.38*light-.096) + .134*(grit-.5)*nearby;
+  // Catch light on the two exposed bevels. Fade the narrow highlight
+  // before the courses disappear, retaining the broader worn centre.
+  vec2 slope = sign(q) * smoothstep(vec2(.31),vec2(.46),abs(q));
+  float facet = clamp(dot(slope,vec2(-.51,-.69)),-.86,.86);
+  float bevel = rim * (1.-smoothstep(.082,.24,span));
+  rock *= 1.02-.086*dot(q,q) + bevel*(.42*facet-.087) + .159*(grit-.5)*nearby;
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
   sand *= .58 + .24 * cloud;
   vec3 laid = mix(sand,rock,face);
