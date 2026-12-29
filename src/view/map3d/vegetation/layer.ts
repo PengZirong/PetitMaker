@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
+import { applyDepthRank } from '../draw/depth-rank';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 import type { InstanceGroup } from '../layers/object-layer';
 import { hasVisiblePrefix } from '../layers/visible-models';
@@ -18,14 +19,20 @@ export interface VegetationOptions {
   snow?: boolean;
 }
 
-function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind: THREE.IUniform<number>, snow: THREE.IUniform<number>,
-  meadowFocus: THREE.IUniform<THREE.Vector3>) {
+interface FoliageInputs {
+  paint: THREE.DataTexture;
+  time: THREE.IUniform<number>;
+  wind: THREE.IUniform<number>;
+  snow: THREE.IUniform<number>;
+  meadowFocus: THREE.IUniform<THREE.Vector3>;
+}
+
+function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  addProximityFade(mat, fade);
+  if (fade) addProximityFade(mat, fade);
+  else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const paint = leafPaint();
-  mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v11';
+  mat.customProgramCacheKey = () => fade ? 'vegetation-v11' : 'vegetation-solid-v1';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -236,6 +243,38 @@ class GroveRange {
   }
 }
 
+// The fragment discard for near-camera objects can inhibit early depth
+// tests over the whole grove. fitTree gives every vertex one shared fade
+// sphere, so prove the entire batch is clear before omitting that code.
+// Walking and sightline views always retain their per-fragment masks.
+class TreeFadeRange {
+  private bounds = new WeakMap<THREE.BufferGeometry, THREE.Sphere>();
+  private instance = new THREE.Matrix4();
+  private modelView = new THREE.Matrix4();
+  private anchor = new THREE.Vector3();
+
+  clear(mesh: THREE.InstancedMesh, camera: THREE.Camera, start: number): boolean {
+    const geometry = mesh.geometry;
+    let sphere = this.bounds.get(geometry);
+    if (!sphere) {
+      const fade = geometry.getAttribute('aObjFade');
+      if (!fade?.count) return false;
+      sphere = new THREE.Sphere(new THREE.Vector3().fromBufferAttribute(fade, 0), fade.getW(0));
+      this.bounds.set(geometry, sphere);
+    }
+    mesh.updateWorldMatrix(true, false);
+    this.modelView.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, this.instance);
+      // Match the shader's local instance scale, including nonuniform growth.
+      const reach = sphere.radius * this.instance.getMaxScaleOnAxis() + start + .05;
+      this.anchor.copy(sphere.center).applyMatrix4(this.instance).applyMatrix4(this.modelView);
+      if (this.anchor.lengthSq() <= reach * reach) return false;
+    }
+    return true;
+  }
+}
+
 /** Reuse the live instance slots (transforms, hidden layers, previews and picking). Never
  * overwrite the shared model cache or group.geo, which remain the editor's sizing reference. */
 export class VegetationLayer {
@@ -243,6 +282,9 @@ export class VegetationLayer {
   private snow = { value: 0 };
   private wind = { value: 0 };
   private mat: THREE.MeshLambertMaterial;
+  private solid: THREE.MeshLambertMaterial;
+  private paint = leafPaint();
+  private fadeRange = new TreeFadeRange();
   private cache = new Map<string, THREE.BufferGeometry | null>();
   private originals = new Map<InstanceGroup, {
     material: THREE.Material | THREE.Material[];
@@ -254,8 +296,10 @@ export class VegetationLayer {
   private meadowFocus = { value: new THREE.Vector3() };
   animated = false;
 
-  constructor(private scene: THREE.Scene, fade: ProximityFade, time: THREE.IUniform<number>) {
-    this.mat = foliageMaterial(fade, time, this.wind, this.snow, this.meadowFocus);
+  constructor(private scene: THREE.Scene, private fade: ProximityFade, time: THREE.IUniform<number>) {
+    const inputs = { paint: this.paint, time, wind: this.wind, snow: this.snow, meadowFocus: this.meadowFocus };
+    this.mat = foliageMaterial(inputs, fade);
+    this.solid = foliageMaterial(inputs);
   }
 
   update(state: GridState, groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3,
@@ -265,6 +309,8 @@ export class VegetationLayer {
     this.wind.value = options.wind && detail > 0 ? 1 : 0;
     if (options.trees) {
       this.range.reset();
+      const camera = this.fade.uniforms.uFadeMode.value === 0 ? options.camera : undefined;
+      camera?.updateWorldMatrix(true, false);
       for (const [key, group] of groups) {
         if (!key.startsWith('m:tree-') || !group.mesh.count) continue;
         const id = key.slice(2);
@@ -286,10 +332,13 @@ export class VegetationLayer {
           previous?.restorePasses();
           const mesh = group.mesh;
           this.originals.set(group, { mesh, material: mesh.material, restorePasses: installTreePasses(mesh) });
-        } else if (group.mesh.geometry === geometry) continue;
-        group.mesh.geometry = geometry;
-        group.mesh.material = this.mat;
-        group.boundsStale = true;
+        }
+        if (group.mesh.geometry !== geometry) {
+          group.mesh.geometry = geometry;
+          group.boundsStale = true;
+        }
+        group.mesh.material = camera && this.fadeRange.clear(group.mesh, camera, this.fade.uniforms.uFadeRange.value.y)
+          ? this.solid : this.mat;
       }
       for (const [group, original] of this.originals) {
         if (groups.get(group.mesh.name) !== group) {
@@ -329,5 +378,7 @@ export class VegetationLayer {
     for (const geo of this.cache.values()) geo?.dispose();
     this.cache.clear();
     this.mat.dispose();
+    this.solid.dispose();
+    this.paint.dispose();
   }
 }

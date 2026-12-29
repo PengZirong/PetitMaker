@@ -249,3 +249,47 @@ it('keeps the upper ginkgo canopy more amber than its lower fans across detail l
     g.dispose();
   }
 });
+
+it('uses opaque depth rejection only when every tree is clear of the free-view fade', () => {
+  const scene = new THREE.Scene(), fade = createProximityFade(), camera = new THREE.PerspectiveCamera();
+  const layer = new VegetationLayer(scene, fade, { value: 0 });
+  const geo = new THREE.BoxGeometry(2, 4, 2).translate(0, 2, 0);
+  const original = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, original, 2);
+  mesh.name = 'm:tree-apple';
+  mesh.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0,0,20));
+  const group = { geo, mesh, isModel:true, capacity:2, instances:[], boundsStale:false };
+  const groups = new Map([[mesh.name, group]]);
+  const focus = new THREE.Vector3(), state = makeState();
+  const update = () => layer.update(state, groups, focus, 15, { camera, trees:true, grass:false, wind:true });
+  camera.position.set(0,2,10);
+  update();
+  const solid = mesh.material;
+  const crown = mesh.geometry;
+  const source = () => {
+    const shader = { uniforms:{}, vertexShader:'#include <project_vertex>', fragmentShader:'#include <clipping_planes_fragment>' };
+    mesh.material.onBeforeCompile(shader as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+    return shader;
+  };
+  expect(source().fragmentShader).not.toContain('discard');
+  expect(source().vertexShader).toContain('aDepthRank');
+  camera.position.z = 19;
+  update();
+  expect(mesh.geometry).toBe(crown);
+  expect(source().fragmentShader).toContain('discard');
+  camera.position.z = 10;
+  fade.atLens(.2,1,new THREE.Vector3(0,0,-12));
+  update();
+  expect(mesh.material).not.toBe(solid);
+  fade.byObject();
+  update();
+  expect(mesh.material).toBe(solid);
+  mesh.position.z = 10;
+  update();
+  expect(mesh.material).not.toBe(solid);
+  layer.dispose();
+  expect(mesh.material).toBe(original);
+  mesh.dispose();
+  geo.dispose();
+  original.dispose();
+});
