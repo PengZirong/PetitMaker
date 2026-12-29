@@ -2,8 +2,8 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { detailedModel, structuralGroup } from '../../../view/map3d/assets/craft';
-import { PLANTER } from '../../../view/map3d/assets/sprouting-pot';
-import { cabin, PAVILION } from '../../../view/map3d/assets/district';
+import { PLANTER, planter } from '../../../view/map3d/assets/sprouting-pot';
+import { cabin, cabinGlass, pavilion, PAVILION } from '../../../view/map3d/assets/district';
 import { leafShingles } from '../../../view/map3d/assets/district-roofs';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
@@ -207,4 +207,48 @@ it('keeps the three small garden details in the original pick shell and within o
     mat.dispose();
   }
   expect(detailedModel('m:outdoor-rustic-wooden-fence|corner|m')).toBeNull();
+});
+
+it('keeps the glazing gradient on the local window axes, including side bays', async () => {
+  const id = 'building-peach-cabin';
+  await loadModels([id]);
+  const parts = getSpec(id)!.parts.map(p=>({...p}));
+  cabinGlass(parts);
+  const geo = detailedModel('m:'+id)!;
+  const c = geo.getAttribute('color');
+  let v = 0;
+  for (const yaw of [180,-90,0]) {
+    const pane = parts.shift()!;
+    expect(pane.color).toBe('#69aacd');
+    expect(pane.rotY === yaw).toBe(true);
+    let bottom = 0, top = 0;
+    for (const face of pane.mesh!.triangles) for (const i of face) {
+      const [,y,z] = pane.mesh!.vertices[i]!;
+      if (z>0 && y===0) bottom = Math.max(bottom,c.getY(v));
+      if (z>0 && y===1) top = Math.max(top,c.getY(v));
+      v++;
+    }
+    expect(bottom).toBeGreaterThan(0);
+    expect(top).toBeGreaterThan(1.25*bottom);
+  }
+  geo.dispose();
+});
+
+it('joins the pavilion shafts to their collars and reduces the pot without thinning the eight-fold bud', async () => {
+  await loadModels([PAVILION,PLANTER]);
+  const parts = getSpec(PAVILION)!.parts.map(p=>({...p}));
+  pavilion(parts);
+  const shafts = parts.filter(p=>p.color==='#be5542');
+  expect(shafts).toHaveLength(12);
+  const ranges = shafts.map(p=>p.mesh!.vertices.map(v=>v[1]));
+  expect(ranges.filter(ys=>Math.min(...ys)===.513 && Math.max(...ys)===1.061)).toHaveLength(6);
+  expect(ranges.filter(ys=>Math.min(...ys)===1.061 && Math.max(...ys)===1.851)).toHaveLength(6);
+  const pot = planter(getSpec(PLANTER)!.parts);
+  expect(pot[0]!.mesh!.vertices.length).toBe(40);
+  expect(pot[2]!.mesh!.vertices[1]![2]*2).toBeCloseTo(.707,4);
+  const bud = pot.find(p=>p.color==='#4fa3bf')!;
+  expect(bud.mesh!.vertices.length).toBe(48);
+  const geo = detailedModel('m:'+PLANTER)!;
+  expect(geo.getAttribute('position').count/3).toBe(1700);
+  geo.dispose();
 });

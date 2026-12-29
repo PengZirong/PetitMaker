@@ -66,6 +66,34 @@ function doorBead(door: ModelPart, parts: ModelPart[]): void {
   }
 }
 
+// Use each pane's own axes, including the bay rotated onto the side.
+// The catalogue already supplies a fan and mitred corners. A cooler
+// upper reflection and a shadow in the glazing rebate share those faces.
+export function cabinGlass(parts: ModelPart[]): (geo: BufferGeometry) => void {
+  const glass: ModelPart[] = [];
+  for (let i=parts.length-1; i>=0; i--) {
+    const p = parts[i]!;
+    if (!p.mesh || !panes.has(p.color) || p.size[2]>=.14 || p.pos[1]<=.35) continue;
+    parts.splice(i,1);
+    glass.push({...p,color:'#69aacd'});
+  }
+  parts.unshift(...glass);
+  return geo=>{
+    const c = geo.getAttribute('color');
+    let i = 0;
+    for (const pane of glass) {
+      const {vertices,triangles} = pane.mesh!;
+      for (const face of triangles) for (const index of face) {
+        const [x,y,z] = vertices[index]!;
+        const light = .71+.54*y-.23*Math.abs(x)+.14*x;
+        const shine = z>0 ? .145*Math.max(0,1-2*Math.abs(y-.61)) : 0;
+        c.setXYZ(i,c.getX(i)*light+shine,c.getY(i)*light+shine,c.getZ(i)*(light+.08)+.74*shine);
+        i++;
+      }
+    }
+  };
+}
+
 /** Each cabin owns its entrance position. Stay within the unrotated lot and
  * stop at the front edge, leaving paving and neighbour cells untouched. */
 export function cabin(parts: ModelPart[]): void {
@@ -87,7 +115,6 @@ export function cabin(parts: ModelPart[]): void {
         parts.push(box([sx+ox,sy+part.size[1]*.58,sz+oz],[part.size[0]-.03,.022,.019],'#dcaa6e',yaw));
       }
     }
-    if (part.shape==='mesh' && panes.has(part.color) && part.size[2]<.14 && part.pos[1]>.35) part.color='#69aacd';
     // The pine rosette and the sunset door have their own hardware.
     // Keep the carved wood dark enough to read against the glazing.
     if (part.pos[2]<-.7 && part.pos[1]>.48) {
@@ -208,12 +235,16 @@ export function pavilion(parts: ModelPart[]): void {
       p.color='#edba69';
     }
     if (p.color!=='#934c46') continue;
-    p.color='#be5542';
     const [x,,z] = p.pos;
-    parts.push(band([x,z],8,[.166,.396],[.182,.459],'#6f392e'),
+    // The old shaft extended inside both collars. Spend its end caps
+    // on the slight swell below mid-height, meeting the brass exactly.
+    const lintel = p.pos[1]+p.size[1];
+    Object.assign(p,band([x,z],8,[.146,.513],[.156,1.061],'#be5542'));
+    parts.push(band([x,z],8,[.156,1.061],[.138,1.851],'#be5542'),
+      band([x,z],8,[.166,.396],[.182,.459],'#6f392e'),
       band([x,z],8,[.182,.459],[.146,.513],'#ebb761'),
-      band([x,z],8,[.147,1.851],[.191,1.916],'#e4a450'),
-      band([x,z],8,[.191,1.916],[.15,2.052],'#813831'));
+      band([x,z],8,[.138,1.851],[.191,1.916],'#e4a450'),
+      band([x,z],8,[.191,1.916],[.096,lintel],'#813831'));
     // A warm moulding just under each span and a short contrasting rafter tail.
     const angle = Math.atan2(-z,x)*180/Math.PI;
     parts.push(box([x*1.36,2.181,z*1.36],[.137,.184,.226],'#e3a25c',angle),

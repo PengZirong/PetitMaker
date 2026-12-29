@@ -2,9 +2,12 @@ import type { ModelPart } from '../../../config/catalog/model-spec';
 import type { BufferGeometry } from 'three';
 
 type Ring = [y: number,r: number,color: string,swell?: number];
+// Outer cross-sections of Amal Kumar's Planter Pot Clay (Poly Haven,
+// CC0), fitted between the doorway and vine. See catalog-r41.md.
+// Keep a separate rim for the green band and blue glazed bud.
 const clay: Ring[] = [
-  [0,.49,'#9e593c'],[.044,.531,'#b47044'],[.127,.548,'#efbb73'],
-  [.925,.73,'#c17b46'],[1.007,.748,'#a3623d'],[1.026,.792,'#efaa5b'],
+  [0,.49,'#9e593c'],[.055,.516,'#b47044'],[.128,.542,'#efbb73'],
+  [.867,.707,'#c17b46'],[1.007,.748,'#a3623d'],[1.026,.792,'#efaa5b'],
   [1.09,.812,'#fed378'],[1.146,.812,'#6fbc54'],[1.18,.823,'#90cc59'],
   [1.26,.823,'#7eaf3e'],[1.299,.807,'#ffd983'],[1.322,.78,'#e4a557'],
   [1.322,.698,'#935537'],[1.278,.677,'#a4562e'],[1.32,.52,'#824226'],[1.37,0,''],
@@ -15,10 +18,12 @@ const bud: Ring[] = [
   [1.899,.39,'#76d2eb'],[1.974,.31,'#91e4e6'],[2.056,.163,'#a9e6df'],[2.08,0,''],
 ];
 
-const slices = 24;
+// Preserve three samples per lobe on the eight-fold bud.
+const segments = (profile: Ring[]) => profile===clay ? 20 : 24;
 /** Round the clay, lip and glazed bulb without smoothing across changes
  * of material. Each strip has its own slope and shared circumferential normals. */
 function shell(parts: ModelPart[], profile: Ring[], dx: number, dz: number) {
+  const slices = segments(profile);
   for (let i=1; i<profile.length; i++) {
     const lower = profile[i-1]!, upper = profile[i]!;
     const mesh: NonNullable<ModelPart['mesh']> = {vertices:[],triangles:[]};
@@ -63,6 +68,7 @@ export function glazePlanter(geo: BufferGeometry): void {
   const n = geo.getAttribute('normal'), c = geo.getAttribute('color');
   let v = 0;
   for (const profile of [clay,bud]) for (let i=1; i<profile.length; i++) {
+    const slices = segments(profile);
     const last = i===profile.length-1;
     const count = last ? 3 : 6;
     for (let j=0; j<slices; j++) for (let k=0; k<count; k++,v++) {

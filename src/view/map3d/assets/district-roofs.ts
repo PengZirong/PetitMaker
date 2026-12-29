@@ -130,11 +130,13 @@ function roofLeaf(turn: number, eave: boolean, lift: number): Mesh {
       [x-vein,y,spine-.067],[x,y,spine],[x+vein,y,spine-.067],
       [x+w,y+.038*turn,edge-twist]);
   }
-  const x = .081*turn, w = eave ? .32 : .294;
+  // Curl the tip below the shoulders. Shorten the straight edges on
+  // opposing sides differently so the fan does not end in a row of V's.
+  const x = .076*turn, w = (eave ? .319 : .285)-.024*turn*turn;
   const roll = lift+(eave ? .294 : .039);
-  vertices.push([x-w,.894-.032*turn,roll+.113*turn],
-    [x+w,.894+.032*turn,roll-.113*turn],
-    [.109*turn,1,lift+.177+.176*turn],[0,.48,lift-.391]);
+  vertices.push([x-w,.912-.043*turn,roll+.113*turn],
+    [x+w,.912+.043*turn,roll-.113*turn],
+    [.14*turn,1,lift+.124+.157*turn],[0,.48,lift-.391]);
   return {vertices,triangles:faces};
 }
 

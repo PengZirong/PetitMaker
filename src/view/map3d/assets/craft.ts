@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DAISIES, STAKES, TEA_TABLE, benchEdges, daisyBox, gardenCraft, gardenTable, stakeCaps } from './garden-craft';
-import { PAVILION, cabin, cabinShade, pavilion } from './district';
+import { PAVILION, cabin, cabinGlass, cabinShade, pavilion } from './district';
 import { PLANTER, planter, glazePlanter } from './sprouting-pot';
 import { LAYER_HEIGHT } from '../geometry/coords';
 import { leafShingles } from './district-roofs';
@@ -128,8 +128,10 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (id === 'bridge-plank') plankBridge(parts);
   if (id === 'decoration-green-street-patio-umbrella') patioUmbrella(parts);
   if (id === 'furniture-park-bench') benchSlats(parts);
+  const glass = isCabin ? cabinGlass(parts) : undefined;
   const shingles = isCabin && spec.heightInLayers ? leafShingles(parts, spec.heightInLayers*LAYER_HEIGHT) : undefined;
   const geo = buildModel({ ...spec, parts }, getCatalogItem(id!), 'full', Number(tier ?? 1), spec);
+  glass?.(geo);
   shingles?.(geo);
   if (isCabin) cabinShade(geo);
   if (id==='furniture-park-bench') benchEdges(geo);
