@@ -73,6 +73,12 @@ function softenLambert(): void {
         // A smooth remap fixes both endpoints, including the sea horizon.
         fogFactor *= 1.-.46*(1.-fogFactor)*(1.-.46*lowMist);
         fogFactor += (.017+.081*lowMist) * nearVeil * (1.-fogFactor);
+        #ifdef HQ_PIER
+          // Retain contrast above the water line on the long pier.
+          // Leave the wake, the foot of the supports and the far limit
+          // in the same mist as the surrounding sea.
+          fogFactor -= .49 * fogFactor * (1.-fogFactor) * smoothstep(.08,.86,hazeSite.y);
+        #endif
       #endif
     `);
   }

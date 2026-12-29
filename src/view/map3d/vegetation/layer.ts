@@ -161,6 +161,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
 }
 
 function installTreePasses(mesh: THREE.InstancedMesh): () => void {
+  // Fill depth with the opaque canopy before the terrain (-1). The
+  // turf, moss and flowers behind it can then fail depth before shading.
+  // Custom overlay orders are owned by the editor, not the foliage pass.
+  const priorOrder = mesh.renderOrder;
+  if (priorOrder === 0) mesh.renderOrder = -2;
   // Rows at the end of a batch are often entirely behind the player. Trim just
   // that suffix during the colour draw, keeping IDs, uploads and casters intact.
   const beforeDraw = mesh.onBeforeRender, afterDraw = mesh.onAfterRender;
@@ -198,6 +203,7 @@ function installTreePasses(mesh: THREE.InstancedMesh): () => void {
     after.apply(this, args);
   };
   return () => {
+    if (mesh.renderOrder === -2) mesh.renderOrder = priorOrder;
     mesh.onBeforeRender = beforeDraw;
     mesh.onAfterRender = afterDraw;
     mesh.onBeforeShadow = before;

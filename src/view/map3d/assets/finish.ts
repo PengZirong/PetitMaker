@@ -128,6 +128,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
+    if (finish === 'pier') s.fragmentShader = '#define HQ_PIER\n' + s.fragmentShader;
     s.uniforms.uFinish = { value: finish === 'villa' ? 0 : surfaces.indexOf(finish) };
     s.uniforms.uAtlas = { value: texture };
     s.uniforms.uAssetWind = breeze;

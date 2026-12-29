@@ -9,7 +9,7 @@ import { flowerGeometry } from '../../../view/map3d/assets/flowers';
 import { finishMaterial, type Surface } from '../../../view/map3d/assets/finish';
 
 it('keeps the coastal footprint and chair bearing plane at both distances', async () => {
-  const ids = ['decoration-green-street-patio-umbrella','furniture-sunflower-lounger','facility-station'];
+  const ids = ['decoration-green-street-patio-umbrella','furniture-sunflower-lounger','facility-station','furniture-park-bench'];
   await loadModels(ids);
   for (const id of ids) {
     const key = 'm:'+id;
@@ -39,6 +39,7 @@ it('separates constant surface shaders and preserves the wake cutout only on the
       expect(stage).toContain('const float uFinish = '+value+'.;');
       expect(stage).not.toContain('uniform float uFinish;');
     }
+    expect(s.fragmentShader.includes('#define HQ_PIER')).toBe(kind==='pier');
     expect(s.fragmentShader.includes('float crest =')).toBe(kind==='pier');
     m.dispose();
   }

@@ -16,7 +16,30 @@ const hem: Mesh = {
   triangles: [[0,1,2],[0,2,6],[6,2,4],[2,3,4],[6,4,5]],
 };
 
+// Collapse the intermediate corner of each small bevel into its
+// neighbour. Keep the original end caps, winding (both mirrored legs)
+// and all bends of the iron braces. The catalog mesh is shared.
+function benchProfile(mesh: Mesh): Mesh {
+  const { vertices, triangles } = mesh;
+  const bevel = vertices.length === 26 && triangles.length === 48;
+  const curved = (vertices.length === 74 && triangles.length === 144)
+    || (vertices.length === 58 && triangles.length === 112);
+  if (!bevel && !curved) return mesh;
+  const redirect = (i: number) => {
+    if (i >= vertices.length - 2) return i;
+    if (bevel) return i % 3 === 1 ? i-1 : i;
+    return i - i%2;
+  };
+  const faces: Mesh['triangles'] = [];
+  for (const [a,b,c] of triangles) {
+    const x = redirect(a), y = redirect(b), z = redirect(c);
+    if (x !== y && y !== z && x !== z) faces.push([x,y,z]);
+  }
+  return { vertices, triangles: faces };
+}
+
 export function coastDetailRange(key: string): number | undefined {
+  if (key === 'm:furniture-park-bench') return 17;
   if (key === 'm:facility-station') return 30;
   if (key === 'm:furniture-sunflower-lounger' || key === 'm:decoration-green-street-patio-umbrella') return 17;
   return undefined;
@@ -27,7 +50,9 @@ export function coastDetailRange(key: string): number | undefined {
 export function coastJoinery(id: string, parts: ModelPart[]): void {
   for (const part of parts) {
     const [w,h,d] = part.size;
-    if (id === 'decoration-green-street-patio-umbrella') {
+    if (id === 'furniture-park-bench' && part.mesh) {
+      part.mesh = benchProfile(part.mesh);
+    } else if (id === 'decoration-green-street-patio-umbrella') {
       if (part.shape === 'mesh' && d === .02 && part.mesh?.triangles.length === 40) part.mesh = hem;
       if (part.shape === 'cylinder' && w < .04 && h > .8) {
         part.shape = 'mesh';

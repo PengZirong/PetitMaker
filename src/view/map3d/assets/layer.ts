@@ -197,7 +197,7 @@ export class AssetLayer {
         ensureFadeRadius(geometry);
       }
       if (geometry !== group.geo && (replacement || flower || gardenCraft(key) || outingCraft(key) || districtLandmark(key) || key === 'm:decoration-laneway-streetlamp'
-        || key === 'm:building-myhouse'
+        || key === 'm:building-myhouse' || key === 'm:furniture-park-bench'
         || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station'
         || key === 'm:decoration-green-street-patio-umbrella' || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);
