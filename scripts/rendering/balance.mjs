@@ -13,7 +13,12 @@ assert(prior && Number.isInteger(n) && n>=48 && /^[A-L]+$/.test(keys))
 const first=baseline?Number(baseline):n-1
 assert(Number.isInteger(first)&&first>=47&&first<n&&new Set(keys).size===keys.length)
 const root=resolve('artifacts/visual-regression')
-const output=join(root,baseline?'direct'+first+'-'+n:'paired'+n)
+// STEADY=1 adds three more warm-up pairs before twelve timed pairs.
+// Keep the earlier six-pair experiment and all extra warm-ups on disk.
+const steady=process.env.STEADY==='1'
+assert(!steady||baseline)
+const count=steady?12:6,extra=steady?3:0
+const output=join(root,baseline?(steady?'steady':'direct')+first+'-'+n:'paired'+n)
 const folders=[join(output,'previous'),baseline?join(output,'current'):join(root,'eight'+n)]
 mkdirSync(output,{recursive:true})
 for(const key of keys)assert(!existsSync(join(output,key+'.json')),'already recorded '+key)
@@ -24,7 +29,7 @@ const revisions=[prior,process.cwd()].map(cwd=>{
   execFileSync('git',['diff','--quiet','HEAD','--','src'],{cwd})
   return execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8'}).trim()
 })
-const median=x=>{const t=x.slice().sort((a,b)=>a-b);return (t[2]+t[3])/2}
+const median=x=>{const t=x.slice().sort((a,b)=>a-b);return (t[t.length/2-1]+t[t.length/2])/2}
 try {
   for(const [i,cwd] of [prior,process.cwd()].entries()){
     const env={...process.env,EDITOR_URL:'http://127.0.0.1:'+[5193,5173][i],
@@ -59,22 +64,23 @@ try {
       assert(!frame.lite&&frame.time===2&&frame.width===1280&&frame.height===720)
     }
     // Each first render warms the app, including program compilation.
-    // Six adjacent pairs, three launches in each order. No trimming.
-    const series=[[],[]],order=[]
-    for(let i=0;i<6;i++)for(let j=0;j<2;j++){
-      const slot=(i+j+index)%2
+    // Each checkout goes first equally often. No trimming.
+    const series=[[],[]],order=[],warmup=[]
+    for(let i=-extra;i<count;i++)for(let j=0;j<2;j++){
+      const slot=(i+j+index+extra)%2
       const {ms}=await next(clients[slot],'draw')
       assert(Number.isFinite(ms)&&ms>0)
+      if(i<0){warmup.push({round:slot?n:first,ms});continue}
       series[slot].push(ms)
       order.push(slot?n:first)
     }
     for(const [i,record] of frames.entries()){
       const times=series[i]
       write(join(folders[i],file),{...record,firstDrawMs:record.times[0],times,
-        p95:Math.max(...times),p99:Math.max(...times),fps:6000/times.reduce((a,b)=>a+b),paired:true})
+        p95:Math.max(...times),p99:Math.max(...times),fps:count*1000/times.reduce((a,b)=>a+b),paired:true})
     }
     const medians=series.map(median)
-    write(join(output,key+'.json'),{key,rounds:[first,n],sha:revisions,order,series,medians})
+    write(join(output,key+'.json'),{key,rounds:[first,n],sha:revisions,order,series,medians,...(steady?{warmup}:{})})
     console.log('PAIRED',key,...medians.map(x=>x.toFixed(1)),(100*(medians[1]/medians[0]-1)).toFixed(1)+'%')
   }
   for(const {child} of clients)child.send('next')

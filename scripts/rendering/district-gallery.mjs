@@ -40,6 +40,9 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
   const clips=pair(core?'player':'focus','mp4')
   const side=[prev,n].map(i=>'district'+i+'/canal/F-side-hq.mp4')
   const canal=key==='F' && side.every(file=>existsSync(path(file)))
+  const waterView=({K:'side',L:'medium',D:'pier'})[key]
+  const fixedWater=[prev,n].map(i=>'waterline'+i+'/'+key+'-'+waterView+'-hq.mp4')
+  const water=waterView&&fixedWater.every(file=>existsSync(path(file)))?fixedWater:null
   const wind=core?clips.map(file=>file.replace('.mp4','-wind.mp4')):canal?side:null
   if(canal){
     const tracks=side.map(file=>JSON.parse(readFileSync(path(file.replace('.mp4','-video.json')))))
@@ -84,7 +87,7 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
     }
     return {title,code,player,photos,json,cost,classic,size:metrics[1].width+' × '+metrics[1].height}
   })
-  data[id+key]={name,prev,n,shots,clips,wind,scores:[scores[prev+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
+  data[id+key]={name,prev,n,shots,clips,wind,water,scores:[scores[prev+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
 }
 // The timing pass runs separately from the scored stills on a fixed
 // 720p canvas. Link to the actual sample arrays for every table entry.
@@ -113,37 +116,42 @@ function timingTable(){
   '<div class="scroll"><table><thead><tr><th>场景</th><th>R32</th>'+[first,...[...rounds].reverse()].map(n=>'<th>R'+n+'</th>').join('')+
   '<th>相对 R'+first+'</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
 }
-function pairedTable(n,baseline=n-1){
+function pairedTable(n,baseline=n-1,steady=false){
  const direct=baseline!==n-1
- const dir=direct?'direct'+baseline+'-'+n+'/':'paired'+n+'/'
- if(direct&&!existsSync(path(dir+'A.json')))return ''
+ const count=steady?12:6
+ const dir=direct?(steady?'steady':'direct')+baseline+'-'+n+'/':'paired'+n+'/'
+ if(direct&&!existsSync(path(dir)))return ''
  const rows=Object.entries(scenes).map(([key,[name]])=>{
    const file=dir+key+'.json'
+   if(steady){
+     const {medians}=JSON.parse(readFileSync(path('direct'+baseline+'-'+n+'/'+key+'.json')))
+     if(medians[1]<=medians[0])return ''
+   }
    const {rounds,series,medians,order,sha}=JSON.parse(readFileSync(path(file)))
    assert.deepEqual(rounds,[baseline,n])
-   assert.equal(order.length,12)
-   for(let j=0;j<12;j+=2){
+   assert.equal(order.length,count*2)
+   for(let j=0;j<count*2;j+=2){
      assert.deepEqual([...order.slice(j,j+2)].sort((a,b)=>a-b),rounds)
      if(j)assert.notEqual(order[j],order[j-2])
    }
    const ms=series.map((times,i)=>{
      const shot=(i?(direct?dir+'current/':'eight'+n+'/'):dir+'previous/')+key+'-medium-hq.json'
      const r=JSON.parse(readFileSync(path(shot)))
-     assert(r.paired&&r.width===1280&&r.height===720&&!r.lite&&times.length===6)
+     assert(r.paired&&r.width===1280&&r.height===720&&!r.lite&&times.length===count)
      assert.deepEqual(times,r.times)
      assert.equal(sha[i],r.sha)
      const original=JSON.parse(readFileSync(path('eight'+rounds[i]+'/'+key+'-medium-hq.json')))
      for(const k of ['profile','time','mode','map','view','matrix','projection','renderer','objects','triangles','calls'])
        assert.deepEqual(original[k],r[k],key+' '+k)
      const sorted=times.slice().sort((a,b)=>a-b)
-     assert.equal(medians[i],(sorted[2]+sorted[3])/2)
+     assert.equal(medians[i],(sorted[count/2-1]+sorted[count/2])/2)
      return '<td><a href="visual-regression/'+shot+'">'+medians[i].toFixed(1)+'</a></td>'
    })
    const delta=(medians[1]/medians[0]-1)*100
    const wins=series[1].filter((v,i)=>v<series[0][i]).length
-   return '<tr><th>'+name+'</th>'+ms.join('')+'<td>'+(delta>0?'+':'')+delta.toFixed(1)+'%</td><td><a href="visual-regression/'+file+'">'+wins+' / 6</a></td></tr>'
+   return '<tr><th>'+name+'</th>'+ms.join('')+'<td>'+(delta>0?'+':'')+delta.toFixed(1)+'%</td><td><a href="visual-regression/'+file+'">'+wins+' / '+count+'</a></td></tr>'
  })
- return '<h2>R'+baseline+' 与 R'+n+' 完整档中景帧时</h2><small>每轮在同机重跑两个版本。SwiftShader 软件渲染，1280 × 720。各预热一次，再交替先后顺序测六对。点击中位数查看记录，点击胜场查看绘制顺序。小幅差异可能来自负载波动。</small>'+
+ return '<h2>R'+baseline+' 与 R'+n+ (steady?' 加长复测':' 完整档中景帧时')+'</h2><small>每轮在同机重跑两个版本。SwiftShader 软件渲染，1280 × 720。' + (steady?'对首尾六对中耗时上升的地图各预热四次，再交替测十二对。':'各预热一次，再交替先后顺序测六对。')+'点击中位数查看记录，点击胜场查看绘制顺序。小幅差异可能来自负载波动。</small>'+
    '<div class="scroll"><table><thead><tr><th>场景</th><th>R'+baseline+' 毫秒</th><th>R'+n+' 毫秒</th><th>耗时变化</th><th>新版更快</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
 }
 
@@ -202,12 +210,12 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <div id="stage"><img id="after" alt="当前版"><img id="before" alt="上一版"><div id="edge"></div></div>
 <input type="range" min="0" max="100" id="slider" value="50" aria-label="拖动比较前后版本">
 <div class="meta"><a id="left"></a><a id="right"></a></div><small>同一存档、时钟、相机与投影。计数仅含主场景。点击上方版本查看原图，点击下方数字查看采集记录。</small></section></div>
-<h2>同轨迹转镜</h2><div class="controls"><label id="wind"><input type="checkbox" id="fixed"> <span id="motion">固定镜头看风动</span></label><button id="sync">从头同步播放</button><small id="hint"></small></div>
+<h2>同轨迹转镜</h2><div class="controls"><label id="water"><input type="checkbox" id="stillWater"> <span id="waterView"></span></label><label id="wind"><input type="checkbox" id="fixed"> <span id="motion">固定镜头看风动</span></label><button id="sync">从头同步播放</button><small id="hint"></small></div>
 <div class="movies"><video controls playsinline muted></video><video controls playsinline muted></video></div>
 <h2>逐景评分</h2><small>${first>=47?'十二景分别验收。R47 的溪谷栈桥、海滨花街仍为探索评分。':first>=45?'原十景分别验收，溪谷栈桥和海滨花街单独探索。':first>=42?'十景分别验收。':first>=40?'前八景各自验收。林间营地与花市广场单列探索。':''}选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
 <tbody>${[...rounds,first].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===first?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
-${last>=48?(last>48?pairedTable(last,47):'')+rounds.map(n=>pairedTable(n)).join(''):timingTable()+interleavedTable(last)+(last===47?interleavedTable(47,true)+interleavedTable(46):'')}
+${last>=48?(last>48?pairedTable(last,47)+pairedTable(last,47,true):'')+rounds.map(n=>pairedTable(n)).join(''):timingTable()+interleavedTable(last)+(last===47?interleavedTable(47,true)+interleavedTable(46):'')}
 <footer>${first>=45?'<a href="docs/rendering/twelve-scenes.md">十二景实测</a><a href="docs/rendering/excursion-review.md">溪谷与花街评分</a>':''}${first>=40?'<a href="docs/rendering/ten-scenes.md">十景实测</a><a href="docs/rendering/outing-review.md">营地与花市评分</a><a href="docs/rendering/catalog-r41.md">陶盆与门闩</a>'+(first>=42?'<a href="docs/rendering/catalog-r43.md">展台与陶器</a>':''):''}${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
@@ -216,9 +224,13 @@ const movies=[...document.querySelectorAll('video')],buttons=[...document.queryS
 let scene='E'
 function render(reset=true){
  const id=by('round').value,item=db[id+scene],{prev,n}=item
+ by('water').hidden=!item.water
+ by('waterView').textContent=({D:'码头定镜',K:'瀑布定镜',L:'海面定镜'})[scene]||''
  by('wind').hidden=!item.wind
  by('motion').textContent=scene==='F'?'固定侧面镜头看瀑口':'固定镜头看风动'
- const fixed=item.wind && by('fixed').checked
+ const still=item.water && by('stillWater').checked
+ const fixed=still || (item.wind && by('fixed').checked)
+ const paths=still?item.water:fixed?item.wind:item.clips
  for(const cell of document.querySelectorAll('[data-score]'))cell.setAttribute('aria-current',String(cell.dataset.score===id+scene))
  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)))
  if(reset){by('view').replaceChildren(...item.shots.map((v,i)=>new Option(v.title,i)))}
@@ -238,12 +250,13 @@ function render(reset=true){
    meter.href=root+(ref?ref.json:shot.json[i])
    const counts=ref?ref.cost:shot.cost[i]
    meter.textContent=counts[0]+' 次绘制 / '+counts[1].toLocaleString()+' 个三角形'
-   if(movies[i].getAttribute('src')!==root+(fixed?item.wind:item.clips)[i]){movies[i].pause();movies[i].src=root+(fixed?item.wind:item.clips)[i]}
+   if(movies[i].getAttribute('src')!==root+paths[i]){movies[i].pause();movies[i].src=root+paths[i]}
  }
  by('hint').textContent='HQ  R'+prev+' / R'+n+' · '+item.name+(fixed?' · 固定镜头 · 8 帧':'ABCD'.includes(scene)?' · 参考构图 · 12 帧':' · 近景 · 8 帧')+' · 每秒采样 4 帧，播放速度不代表实时帧率'
 }
 buttons.forEach(b=>b.onclick=()=>{scene=b.dataset.scene;render()})
-by('fixed').onchange=()=>render(false)
+by('fixed').onchange=()=>{by('stillWater').checked=false;render(false)}
+by('stillWater').onchange=()=>{by('fixed').checked=false;render(false)}
 for(const cell of document.querySelectorAll('[data-score]'))cell.onclick=()=>{
  const code=cell.dataset.score
  by('round').value=code.slice(0,-1)

@@ -114,7 +114,7 @@ for(const map of maps){
  })
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
- const sequence=views==='study' ? ({B:['player','entry','approach'],D:['inlet','ramp']}[map]) : views.split(',')
+ const sequence=views==='waterline'?[{K:'side',L:'medium',D:'pier'}[map]]:views==='study' ? ({B:['player','entry','approach'],D:['inlet','ramp']}[map]) : views.split(',')
  if(process.env.COAST_DETAILS && map==='D')sequence.push('pier','surf')
  if(process.env.DETAILS && map==='B')sequence.push('house')
  if(process.env.DETAILS && map==='D')sequence.push('shore')
