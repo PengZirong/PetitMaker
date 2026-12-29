@@ -277,13 +277,18 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     fruitStock(g, fork, wood, { detail, seed, mango });
     if (detail >= 2 && mango) mangoRoots(g, seed);
   } else {
-    g.trunk([[new THREE.Vector3(), rootRadius], [waist, .216 * girth],
-      [fork, .185 * girth], [new THREE.Vector3(-.12, 2.65, 0), .058]], wood);
+    // A rounded flare under the flowering tree replaces the separate
+    // pointed forks. Retain the same footprint and shadow at soil level.
+    const lobed = peach && detail >= 2;
+    const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), rootRadius]];
+    if (lobed) base.push([waist.clone().multiplyScalar(.37), rootRadius * 1.08]);
+    g.trunk([...base, [waist, .216 * girth], [fork, .185 * girth],
+      [new THREE.Vector3(-.12, 2.65, 0), .058]], wood, lobed);
     if (detail >= 2) {
       for (let i = 0; i < 5; i++) {
         const angle = i*1.257 + .3, t = seedHash01(seed, i + 240);
-        const root = radial(angle, rootRadius + (ginkgo ? .099 : .024) + .033*t, .021);
-        g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
+        const root = radial(angle, rootRadius + (ginkgo ? .099 : .024) + .033*t, lobed ? .002 : .021);
+        if (!lobed) g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
         if (i%2 === 0) {
           g.leaf(root,radial(angle+.42,.123,.127+.061*t),.056,
             [new THREE.Color('#406332'),new THREE.Color('#9ac245')],[.026]);
@@ -342,7 +347,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       g.branch(joint, elbow, mango ? [.255, .15] : fan ? [.145, .093] : [.12, .077], wood, { sides: 5 });
       // Branch tips under dense fruiting crowns overlap the sun silhouette.
       g.castsShadow = !broad;
-      g.branch(elbow, center, mango ? [.16, .066] : fan ? [.102, .043] : [.084, .046], wood, { sides: 4 });
+      g.branch(elbow, center, mango ? [.16, .066] : fan ? [.102, .043] : [.084, .046], wood, { sides: peach ? 3 : 4 });
       g.castsShadow = true;
     }
     const sides = (peach || ginkgo) && !detail ? 5 : (fan || peach ? [6, 6, 7, 9] : [6, 8, 10, 12])[detail]!;

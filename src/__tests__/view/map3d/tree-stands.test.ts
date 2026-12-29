@@ -39,21 +39,27 @@ it('breaks up the skyline of regularly spaced flowering rows without moving the 
   material.dispose();
 });
 
-it('keeps a continuous root flare and a cheaper second leaf layer on umbrella trees', () => {
+it('keeps the flowering and umbrella trees within budget with a continuous root flare', () => {
   const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
-  for (const id of ['tree-baobab', 'tree-welcoming-pine', 'tree-dragonblood']) {
+  for (const id of ['tree-peach', 'tree-baobab', 'tree-welcoming-pine', 'tree-dragonblood']) {
     for (const detail of [1, 2, 3] as const) {
       const geo = crown(id, box, detail)!;
       const tree = new THREE.Mesh(geo, material);
-      // Compare the whole colour mesh and the caster prefix against the old, single skirt.
-      expect(geo.index!.count / 3).toBeLessThan([246, 617, 941, 1340][detail]!);
-      expect(geo.userData.shadowCount / 3).toBeLessThan([246, 400, 500, 710][detail]!);
+      // Compare the colour mesh and the caster prefix against the previous models.
+      const flower = id === 'tree-peach';
+      const full = flower ? [372, 1389, 2053, 3525] : [246, 617, 941, 1340];
+      const shadow = flower ? [262, 426, 512, 736] : [246, 400, 500, 710];
+      expect(geo.index!.count / 3).toBeLessThan(full[detail]!);
+      expect(geo.userData.shadowCount / 3).toBeLessThan(shadow[detail]!);
       if (detail > 1) {
         for (let i = 0; i < 24; i++) {
           const a = Math.PI * i / 12;
           const direction = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
           const width = [.023, .16, .49].map(y => {
-            const hits = new THREE.Raycaster(new THREE.Vector3(0, y, 0), direction).intersectObject(tree);
+            // Ignore the three grass blades that emerge beside the trunk.
+            const flex = geo.getAttribute('aFlex');
+            const hits = new THREE.Raycaster(new THREE.Vector3(0, y, 0), direction).intersectObject(tree)
+              .filter(({ face }) => face && !flex.getX(face.b) && !flex.getX(face.c));
             expect(hits).toHaveLength(1);
             return hits[0]!.distance;
           });
