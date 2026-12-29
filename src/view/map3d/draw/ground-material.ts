@@ -210,6 +210,18 @@ if (grass) {
     vec3 spring = mix(vec3(.155,.104,.012),vec3(.039,.092,.064),hollow);
     lawn += farField * (spring*bloom - vec3(.025,.051,.002)*ribbon*(1.-clover));
 
+    // Broad flowering colonies are legible between the last 3D blades
+    // and the offshore mist. All four fields already serve the grass.
+    // A warmer heart sits inside an irregular, more broken yellow rim.
+    float dots = (stalk-.5)*.32 + fine*(fleck-.5)*.29;
+    float colony = .62*landPatch+.55*meadow-.17*hollow;
+    float petalEdge = colony + dots;
+    float coverGold = smoothstep(.748,.854,petalEdge);
+    float petalLight = smoothstep(.73,.96,petalEdge+.176*(stalk-.5));
+    vec3 gold = mix(vec3(.491,.449,.047),vec3(.934,.689,.095),petalLight);
+    float rangeGold = .47+.41*smoothstep(.023,.114,footprint);
+    lawn = mix(lawn,gold,coverGold*rangeGold*top*(1.-damp)*uLand.y);
+
     // Once petal groups no longer resolve, skip the plot hash and all
     // three distance tests. Masks on both sides of this interval reach zero.
     if (footprint > .012 && footprint < .155) {

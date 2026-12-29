@@ -324,7 +324,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       : 1.18 - layer * 0.39 + 0.13 * Math.sin(phase * 1.63);
     const center = radial(phase, offset, h);
     if (detail) boughs.push(new THREE.Sphere(center, spread));
-    const low = shade.clone().lerp(sun, .1 * layer + (peach ? .17 : 0));
+    const low = shade.clone().lerp(sun, .1 * layer + (peach ? .17 : pine ? .135 : 0));
     const high = shade.clone().lerp(sun, 0.62 + 0.38 * layer);
     if (ginkgo) {
       // Amber crown above lemon-yellow lower forks. Carry the gradient
@@ -360,9 +360,9 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     }
     const sides = (peach || ginkgo) && !detail ? 5 : (fan || peach ? [6, 6, 7, 9] : [6, 8, 10, 12])[detail]!;
     const bands = (fan || peach ? [3, 4, 4, 5] : [3, 4, 5, 6])[detail]!;
-    const height = form ? form[4] : pine ? .86 : fan ? (.28 + size * .06) * habit.depth
+    const height = form ? form[4] * (ginkgo ? 1.19 - .16*layer : 1) : pine ? .86 : fan ? (.28 + size * .06) * habit.depth
       : .65 + .16 * seedHash01(seed, i + 6);
-    const taper = pine ? -0.54 : fan ? -0.26 : -0.14;
+    const taper = pine ? -0.43 : fan ? -0.26 : -0.14;
     if (broad && detail) {
       const aspect = orchard || mango ? 1 : .9 * habit.depth;
       leafyBough(g, center, [spread, height * aspect], [low, high], { phase, fine: !mango, seed: seed + i * 613, detail });
@@ -429,7 +429,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         const flank = Math.sin(a*3. + phase) * .5 + .5;
         const anchor = radial(a, spread * .86, height * (.11 + v * .16)).add(center);
         const tip = low.clone().lerp(high, .13 + v * .31 + .29*flank);
-        g.drape(anchor, radial(a, spread * (.26 + .22*flank), -height * (.41 + v * .34 + .22*flank)),
+        g.drape(anchor, radial(a, spread * (.28 + .235*flank), -height * (.536 + v * .41 + .28*flank)),
           spread * (3.5 + 1.35*v) / count, [low, tip], { roll: (v - .5) * .33, bend: h * .023 });
       }
     }
