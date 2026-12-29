@@ -1,5 +1,9 @@
 # 预览升级任务状态
 
+## R50 十二景验收
+
+四个独立审图任务逐景核对，三轮达标数从 9 到 11 再到 12。溪谷栈桥 R50 为 95.12，海滨花街 95.41。评分、首尾实测与 96 帧水面补拍见[十二景复核表](review-50.md)。
+
 主线为 [Fork PR 1](https://github.com/PengZirong/PetitMaker/pull/1)，分支 feat/high-quality-preview。开始时两端主线均为 17e7b239，基线 3ba2794c，工作区干净，无仓库 AGENTS.md。按 CONTRIBUTING.md 签署 DCO，未合并到主线。
 
 ## 四景独立评审与复拍

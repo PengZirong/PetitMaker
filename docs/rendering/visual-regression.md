@@ -1,5 +1,9 @@
 # 编辑器实景回归
 
+## R48 至 R50
+
+从 R48 起 K、L 也独立验收。两份相邻代码各自启动 Vite，旧版用 5193，当前版用 5173。运行 `node scripts/rendering/balance.mjs 50 ../scratch/water36` 前把第二个参数换成旧版工作树，准备好 `artifacts/twelve` 中的存档。输出路径应当空闲。复拍脚本、数据和检查记录随完整评审包提供。检查命令见 [R50 复核表](review-50.md)。
+
 Node 24，执行 `npm ci`，另开终端 `npm run dev`。默认使用 /usr/bin/chromium，可通过 CHROME 与 EDITOR_URL 覆盖。使用全新浏览器上下文，不接触用户存档。
 
 ```sh
