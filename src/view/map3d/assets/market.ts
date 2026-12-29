@@ -1,0 +1,159 @@
+import type { ModelPart } from '../../../config/catalog/model-spec';
+
+type Point = ModelPart['pos'];
+type Mesh = NonNullable<ModelPart['mesh']>;
+const box = (pos: Point, size: Point, color: string, rotY = 0): ModelPart => ({shape:'box',pos,size,color,rotY});
+
+// Both valances are extrusions. Fold a contrasting strip over the
+// lower scallop, inside the old silhouette. The shared post and roof
+// continue to meet the back of the original cloth.
+function piping(p: ModelPart, cloth: boolean): ModelPart {
+  const source = p.mesh!.vertices;
+  const hem = cloth ? source.slice(0,3) : source.slice(0,7);
+  const vertices: Point[] = [], triangles: Mesh['triangles'] = [];
+  for (const [x,y] of hem) {
+    const i = vertices.length;
+    vertices.push([x,y,-.5],[.88*x,y+.22*(1-y),-.10]);
+    if (i) triangles.push([i-2,i-1,i],[i,i-1,i+1]);
+  }
+  // Keep the back at +.5d. Tuck the top of the trim inside the new
+  // front at -.12d so the two strips leave no slit in side views.
+  const [x,y,z] = p.pos, [w,h,d] = p.size;
+  p.pos = [x,y,z+.19*d];
+  p.size = [w,h,d*.62];
+  return {shape:'mesh',pos:[x,y,z],size:[w,h,d],mesh:{vertices,triangles},
+    color:cloth ? '#f5c777' : p.color==='#88a554' ? '#c8d657' : '#e7ac5c'};
+}
+
+// Rivets at the joints of the two curved frames. Their inner halves
+// are buried in the rails, so a six-vertex stud is enough here.
+const rivet: Mesh = {
+  vertices:[[0,1,0],[.5,.5,0],[0,.5,.5],[-.5,.5,0],[0,.5,-.5],[0,0,0]],
+  triangles:[[0,2,1],[0,3,2],[0,4,3],[0,1,4],[5,1,2],[5,2,3],[5,3,4],[5,4,1]],
+};
+
+// Revolve measured horizontal sections in mm around the centre of the fruit
+// or vessel. Keep strips in one mesh and omit the base buried in the tray.
+function turned(pos: Point, size: Point, color: string,
+  profile: [number, number][], sides: number): ModelPart {
+  const mesh: Mesh = {vertices:[],triangles:[]};
+  const diameter = 2*Math.max(...profile.map(([,r])=>r));
+  const base = profile[0]![0], height = Math.max(...profile.map(([y])=>y))-base;
+  for (const [y,r] of profile) {
+    const start = mesh.vertices.length;
+    for (let i=0;i<sides;i++) {
+      const t = i*2*Math.PI/sides;
+      mesh.vertices.push([Math.sin(t)*r/diameter,(y-base)/height,Math.cos(t)*r/diameter]);
+      if (!start) continue;
+      const a = start+i, b = start+(i+1)%sides;
+      mesh.triangles.push([a-sides,b-sides,a]);
+      if (r) mesh.triangles.push([a,b-sides,b]);
+    }
+  }
+  return {shape:'mesh',mesh,pos,size,color};
+}
+
+function produce(parts: ModelPart[]): void {
+  const top = .8333;
+  parts.push(box([-.205,top,0],[.992,.073,.56],'#b5743c'),
+    box([-.205,top+.063,-.258],[1.02,.092,.064],'#ecac60'));
+  for (let i=0;i<3;i++) {
+    const x = -.522+.302*i;
+    const size = .262+i*.018;
+    parts.push({shape:'sphere',size:[size,.266,size],pos:[x+.042,top+.063,.133],
+      color:['#d8d545','#de4424','#f9be37'][i]!});
+    // Food Apple 01, Oliver Harries (CC0). Two visible shoulders and
+    // a slightly recessed core where the leaf attaches.
+    parts.push(turned([x,top+.068,-.107],[size,.236,size],['#f04b29','#ffb12b','#bed941'][i]!,
+      [[2,14.47],[16,40.9],[39,48.4],[69,35.34],[78,17.72],[74,0]],6));
+    parts.push({shape:'leaf',size:[.103,.155,.046],pos:[x,top+.29,-.107],
+      color:i===1?'#438535':'#829e34',rotZ:i===1?55:-56,rotY:32});
+  }
+  // Ceramic Vase 02, James Ray Cock (CC0), with a contrasting foot,
+  // a rounded shoulder, a flared lip and a dark recess. See catalog-r43.
+  parts.push(turned([.49,top,.042],[.307,.408,.307],'#41a9af',
+    [[2,79.26],[48,93.54],[188,108.99],[236,94.97],[275,68.23],[307,79.07]],9));
+  parts.push({shape:'cylinder',seg:9,pos:[.49,top+.385,.042],size:[.248,.041,.248],taper:1.1,color:'#ffc960'},
+    {shape:'cylinder',seg:9,pos:[.49,top+.426,.042],size:[.194,.004,.194],color:'#5f4134'});
+}
+
+function parcels(parts: ModelPart[]): void {
+  for (const sign of [-1,1]) {
+    const x = sign*.39;
+    const colors = sign>0 ? ['#dc7351','#f7ad59'] : ['#417689','#63c8bb'];
+    let y = .835;
+    for (let i=0;i<2;i++) {
+      const w = .641-i*.209, h = .191+i*.053, z = .026*sign;
+      const lid = sign>0?'#ffe990':'#b7ecb6';
+      parts.push(box([x,y,z],[w,h,w*.76],colors[i]!),
+        box([x,y+h-.058,z],[w+.035,.058,w*.76+.034],lid),
+        box([x-.038,y,z],[.09,h+.008,w*.76+.045],'#ffde92'));
+      y += h+.005;
+    }
+    for (const angle of [-54,54]) {
+      parts.push({shape:'leaf',pos:[x-.038,y-.012,.026*sign],size:[.128,.19,.116],
+        color:'#fff1bd',rotZ:angle,rotY:17});
+    }
+  }
+}
+
+// The fabric is held by the ridge pole. Stretch each stripe to the
+// corresponding valance and tuck the back edge under a common batten.
+function canopy(parts: ModelPart[]): void {
+  const mesh: Mesh = {vertices:[],triangles:[]};
+  for (const [z,y] of [[-.5,.18],[-.39,.54],[-.22,.83],[0,1],[.5,.21]] as const) {
+    const i = mesh.vertices.length;
+    mesh.vertices.push([-.5,y,z],[.5,y,z]);
+    if (i) mesh.triangles.push([i-2,i,i-1],[i-1,i,i+1]);
+  }
+  for (let k=0;k<8;k++) parts.push({shape:'mesh',mesh,pos:[-.875+.25*k,1.905,0],
+    size:[.25,.258,.9667],color:k%2?'#9ce2c5':'#449ea2'});
+  parts.push(box([0,1.915,.45585],[1.99,.055,.055],'#db9b56'));
+}
+
+export function stall(parts: ModelPart[], cloth: boolean): void {
+  const trim: ModelPart[] = [];
+  for (const p of parts) {
+    if (p.mesh && (cloth ? p.color==='#6cb0ad' && p.mesh.vertices.length===10 :
+      p.pos[2]<-.47 && p.mesh.vertices.length===14)) {
+      // Deepen the scallops, keeping the seam fixed to the awning.
+      const drop = cloth ? .116 : .098;
+      p.size = [p.size[0],p.size[1]+drop,p.size[2]];
+      p.pos = [p.pos[0],p.pos[1]-drop,p.pos[2]];
+      trim.push(piping(p,cloth));
+      if (cloth) p.color = Math.round((p.pos[0]+.875)*4)%2 ? '#78c8ad' : '#358b95';
+    }
+    // Spend the hidden bevels of the plinth, support and rear lintel
+    // on the display goods. Keep the rounded countertop and front trim.
+    if (['#b6d3e9','#bcab97','#83634b','#a36d4c','#87b497'].includes(p.color) && p.mesh) {
+      p.shape = 'box';
+      delete p.mesh;
+      if (p.color==='#87b497') {
+        p.pos = [0,1.7833,0];
+        p.size = [2,.167,.9667];
+        p.color = '#396e73';
+      }
+      if (p.color==='#bcab97') p.color = '#ebcf99';
+    }
+    if (cloth && p.shape==='sphere' && p.pos[1]<2) {
+      p.shape = 'mesh';
+      p.mesh = rivet;
+      p.color = '#bd8031';
+      p.size = [.128,p.size[1],.102];
+    } else if (!cloth && p.shape==='sphere' && p.detail) {
+      p.detail = 0;
+      p.color = Math.abs(p.pos[0])>.4 ? '#ffad41' : '#fff6b6';
+      p.size = [.14,.144,.14];
+    }
+    if (cloth && p.shape==='cylinder' && p.size[0]<.11) p.seg = 6;
+  }
+  parts.push(...trim);
+  const wood = cloth ? '#855334' : '#633823';
+  for (const sign of [-1,1]) parts.push(box([sign*(cloth ? .86:.79),cloth ? .15:.07,cloth?-.36:-.43],
+    [.075,cloth ? .61:.69,.063],wood));
+  parts.push(box([0,.733,cloth?-.391:-.445],[cloth?1.85:1.67,.048,.034],'#dfa160'));
+  if (cloth) {
+    canopy(parts);
+    parcels(parts);
+  } else produce(parts);
+}

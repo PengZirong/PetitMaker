@@ -1,3 +1,5 @@
+import { marketFinish } from './market-finish';
+import { PLANTER } from './sprouting-pot';
 import * as THREE from 'three';
 import { PAVILION } from './district';
 import { PORCH_HEIGHT, DOOR_STEP_HEIGHT } from './joinery';
@@ -43,10 +45,12 @@ export function finishOf(key: string): Finish {
 }
 
 // Indices are the shader’s uFinish values. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench', 'pavilion'] as const;
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench', 'pavilion', 'stall', 'planter'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
+  if (key === 'm:furniture-food-stall' || key === 'm:furniture-bazaar-stall') return 'stall';
+  if (key === 'm:'+PLANTER) return 'planter';
   if (key === 'm:'+PAVILION) return 'pavilion';
   if (key === 'm:decoration-stone-garden-mossy-rock') return 'moss';
   if (key === 'm:furniture-park-bench') return 'bench';
@@ -110,7 +114,8 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4');
+  const market = finish === 'stall' || finish === 'planter';
+  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4');
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
@@ -128,7 +133,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       #include <begin_vertex>
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
-      vPatina = fract(dot(instanceMatrix[3].xz,vec2(.692,.318)));
+      vPatina = fract(dot(instanceMatrix[3].xz,${market ? 'vec2(.267,.432)' : 'vec2(.692,.318)'}));
       if (uFinish == 4. && abs(position.z) > .45 && abs(normal.z) > .98 && color.r > .98) {
         // End-grain coordinates in unstretched bridge space. The station at
         // each bank rises above the catenary by the same amount as the logs.
@@ -216,6 +221,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         diffuseColor.rgb *= 1.-.228*shelter;
       }
       if (uFinish == 6.) grain = c.g > c.r ? detail.g * .032 : detail.r * .21;
+      ${market ? marketFinish : ''}
       float ground = smoothstep(-.025,.29,vLocalPart.y);
       // Deck timbers sit below their local origin, so ground-level occlusion applied
       // to the entire bridge would turn even the exposed cut faces dark brown.

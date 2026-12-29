@@ -94,6 +94,31 @@ export function cabinGlass(parts: ModelPart[]): (geo: BufferGeometry) => void {
   };
 }
 
+// A continuous mortar bed closes the underside. Only the splayed
+// shoulders of each stone stand clear of the bed. Keep all the broad
+// top faces level and stagger the chipped corners between courses.
+function flagstone(x: number, z: number, [w,h,d]: Point, seed: number): ModelPart {
+  const vertices: Point[] = [], triangles: Point[] = [];
+  for (const inset of [0,.013]) {
+    const a = .5-inset/w, b = .5-inset/d, y = inset ? 1 : 0;
+    for (let i=0;i<4;i++) {
+      const dx = i===0 || i===3 ? -1 : 1, dz = i<2 ? -1 : 1;
+      const r = .018+.009*((seed*3+i*2)%5);
+      const side: Point = [dx*a,y,dz*(b-r/d)];
+      const end: Point = [dx*(a-r/w),y,dz*b];
+      if (i%2===0) vertices.push(side,end);
+      else vertices.push(end,side);
+    }
+  }
+  for (let i=0;i<8;i++) {
+    const j = (i+1)%8;
+    triangles.push([i,i+8,j],[j,i+8,j+8]);
+    if (i>0 && i<7) triangles.push([8,j+8,i+8]);
+  }
+  return {shape:'mesh',mesh:{vertices,triangles},pos:[x,h-.015,z],size:[w,.015,d],
+    color:['#d4bd9b','#ae9885','#dfc8a5','#bca87d','#c6a887'][seed%5]!};
+}
+
 /** Each cabin owns its entrance position. Stay within the unrotated lot and
  * stop at the front edge, leaving paving and neighbour cells untouched. */
 export function cabin(parts: ModelPart[]): void {
@@ -173,9 +198,8 @@ export function cabin(parts: ModelPart[]): void {
     const height = .104-.024*row;
     parts.push(box([x,0,near-(row+.5)*depth],[w*count-.034,height-.012,depth+.014],'#735840'));
     for (let i=0;i<count;i++) {
-      const stone = box([x+(i-(count-1)/2)*w,0,near-(row+.5)*depth],
-        [w-.018,height,depth-.017], ['#cdb697','#a69383','#d1bc9f'][(i+row)%3]!);
-      parts.push(stone);
+      parts.push(flagstone(x+(i-(count-1)/2)*w,near-(row+.5)*depth,
+        [w-.018,height,depth-.017],i+row*2));
     }
   }
 }
