@@ -223,7 +223,9 @@ if (vGridW.y < .09 && uLand.y > 0.) {
   vec2 edge = textureLod(uCoast, vGridW.xz / uCoastSize + .5, 0.).rg * 2. - 1.;
   float beach = edge.r * ${REACH.toFixed(1)};
   float overlap = 1. - smoothstep(.42, .93, abs(edge.g));
-  float sandShare = float(diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b);
+  // Identify sand from the original slab. Warm soil exposed beneath
+  // green turf must not trigger the wave film or smooth beach normal.
+  float sandShare = float(vColor.r > vColor.g && vColor.g > vColor.b);
   if (overlap > 0. && abs(vGridW.y - ${GROUND_SLAB_Y.toFixed(4)}) < .0005) {
     vec2 shore = mat2(.819,.574,-.574,.819) * vGridW.xz;
     float patchTone = meadowNoise(shore*.58);

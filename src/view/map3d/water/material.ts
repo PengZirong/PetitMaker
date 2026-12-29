@@ -105,11 +105,11 @@ vec4 riverCells(vec2 coord, float time) {
     // Carry the third Voronoi site through the same search. A caustic
     // junction is where all three distances coincide.
     third = min(third, max(distSq,nextSite));
-    if (distSq < nearest) {
-      nextSite=nearest;
-      nearest=distSq;
-      seed=r.x;
-    } else nextSite=min(nextSite,distSq);
+    // Keep ties with the earlier seed. A nearer sample displaces the
+    // current nearest into second place without branching per site.
+    nextSite = min(nextSite, max(distSq,nearest));
+    seed = distSq < nearest ? r.x : seed;
+    nearest = min(nearest,distSq);
   }
   return vec4(sqrt(nearest),sqrt(nextSite)-sqrt(nearest),seed,third-nearest);
 }
@@ -208,41 +208,48 @@ if (uWaterFlags.x > .5) {
   }
   pool *= 1.+.274*rippleSlope;
   pool += (swell-.5)*vec3(.02,.077,.045);
-  // Cool, broken silhouettes of the bank at glancing angles. This is a
-  // directional tint, with no dependency on a second scene render.
-  float facing = max(0.,dot(vWaterField.xy,reflection.xz));
-  // Concentrate the reflected bank under the turf overhang. Remap
-  // only inland water, leaving the shore-depth estimate and sea untouched.
-  float overhang = shore + (.84+.68*(1.-shore))*shore*(1.-shore)*(1.-sea);
-  float shadeBank = (1.-smoothstep(.17,.93,overhang-.32*grad.x-.18*grad.y));
-  float recess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
-  pool *= 1. - vec3(.21,.24,.12) * recess * (.64+.69*swell);
-  pool *= 1. - (vec3(.275,.486,.349) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
-  // The lip darkens gradually beneath the last few centimetres of
-  // running water. A warmer sliver of submerged bank precedes the curl.
-  // A one-cell pool can spill over opposite edges. Every vertex then
-  // carries the lip mask but the two signed flows cancel. Leave the
-  // bed and refracted lenses visible across those narrow pools.
+  float recess = 0.;
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
-  float arcLine = lip + (.148*grad.x+.093*grad.y)*lip;
-  float approaching = smoothstep(.62,.89,arcLine) * (1.-smoothstep(.89,1.,arcLine));
-  float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
-  float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
-  float curlShadow = smoothstep(.58,1.,arcLine);
-  pool = mix(pool,vec3(.024,.167,.087),.53*curlShadow);
-  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.13+.25*swell)*(.42+.58*streak));
-  pool += vec3(.032,.058,.025)*approaching*streak*fine;
-  // A narrow warm reflection against the exposed earth. The changing
-  // width follows the water normals rather than the grid tessellation.
-  float undercut = 1.-smoothstep(.015,.28,overhang+.12*grad.y+.16*grad.x);
-  float siltLip = 1.-smoothstep(.14,.574,overhang+.196*grad.y+.161*grad.x);
-  vec3 earthRim = mix(vec3(.071,.057,.016),vec3(.201,.123,.037),swell);
-  pool = mix(pool,earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
-  float vein = smoothstep(.27,.454,shore)*(1.-smoothstep(.454,.543,shore));
-  pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave);
-  // Silt sits in the narrow shadow of the undercut. Increase opacity
-  // there so the pale, submerged wall cannot wash out the soil colour.
-  pool = mix(pool,vec3(.042,.031,.012),.56*recess);
+  // No bank or spill contribution on open sea. Preserve the full
+  // interpolation where a river meets it, including coastal falls.
+  if (sea < 1. || lip > 0.) {
+    // Cool, broken silhouettes of the bank at glancing angles. This is a
+    // directional tint, with no dependency on a second scene render.
+    float facing = max(0.,dot(vWaterField.xy,reflection.xz));
+    // Concentrate the reflected bank under the turf overhang. Remap
+    // only inland water, leaving the shore-depth estimate and sea untouched.
+    float overhang = shore + (.84+.68*(1.-shore))*shore*(1.-shore)*(1.-sea);
+    float shadeBank = (1.-smoothstep(.17,.93,overhang-.32*grad.x-.18*grad.y));
+    recess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
+    pool *= 1. - vec3(.21,.24,.12) * recess * (.64+.69*swell);
+    pool *= 1. - (vec3(.275,.486,.349) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
+    // The lip darkens gradually beneath the last few centimetres of
+    // running water. A warmer sliver of submerged bank precedes the curl.
+    // A one-cell pool can spill over opposite edges. Every vertex then
+    // carries the lip mask but the two signed flows cancel. Leave the
+    // bed and refracted lenses visible across those narrow pools.
+    if (lip > 0.) {
+      float arcLine = lip + (.148*grad.x+.093*grad.y)*lip;
+      float approaching = smoothstep(.62,.89,arcLine) * (1.-smoothstep(.89,1.,arcLine));
+      float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
+      float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
+      float curlShadow = smoothstep(.58,1.,arcLine);
+      pool = mix(pool,vec3(.024,.167,.087),.53*curlShadow);
+      pool = mix(pool,vec3(.275,.166,.063),rimLight*(.13+.25*swell)*(.42+.58*streak));
+      pool += vec3(.032,.058,.025)*approaching*streak*fine;
+    }
+    // A narrow warm reflection against the exposed earth. The changing
+    // width follows the water normals rather than the grid tessellation.
+    float undercut = 1.-smoothstep(.015,.28,overhang+.12*grad.y+.16*grad.x);
+    float siltLip = 1.-smoothstep(.14,.574,overhang+.196*grad.y+.161*grad.x);
+    vec3 earthRim = mix(vec3(.071,.057,.016),vec3(.201,.123,.037),swell);
+    pool = mix(pool,earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
+    float vein = smoothstep(.27,.454,shore)*(1.-smoothstep(.454,.543,shore));
+    pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave);
+    // Silt sits in the narrow shadow of the undercut. Increase opacity
+    // there so the pale, submerged wall cannot wash out the soil colour.
+    pool = mix(pool,vec3(.042,.031,.012),.56*recess);
+  }
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   // Break inland glints into short, advecting filaments. A quiet
   // surface does not need a fall or a wind field to reflect a ripple.

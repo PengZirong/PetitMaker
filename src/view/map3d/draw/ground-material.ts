@@ -85,12 +85,21 @@ if (dot(vRoll,vRoll) > .5) up = normalize(vRoll).y;
 // Separate slow changes in pigment from the short tilted blade strokes. Keep the
 // contrast of the wider bands below the shadow contrast, even from a high orbit.
 vec2 soil = mat2(.819,.574,-.574,.819) * p.xz;
-float landPatch = meadowNoise(soil * .58);
-float grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
-float fleck = meadowNoise(soil * vec2(23.0,12.5) + vec2(grain * 1.7,landPatch));
+// The blue floor under the translucent water and the cool pebbles
+// use their own vertex colours. Skip the three land samples there.
+bool grass = diffuseColor.g > max(diffuseColor.r, diffuseColor.b);
+float landPatch = .5, grain = .5, fleck = .5;
+if (grass || diffuseColor.r > diffuseColor.b) {
+  landPatch = meadowNoise(soil * .58);
+  grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
+  // Only raised walls keep hair detail beyond the lawn's fine cutoff.
+  if (fine > 0. || vBank.x >= .5) {
+    fleck = meadowNoise(soil * vec2(23.0,12.5) + vec2(grain * 1.7,landPatch));
+  }
+}
 float crisp = .036 + .16 * (1.0 - fine);
 float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
-if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
+if (grass) {
   float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
   vec3 lawn = mix(vec3(.061,.296,.028), vec3(.191,.511,.050), cover);
   lawn = mix(lawn, diffuseColor.rgb, .126);
@@ -118,56 +127,23 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   if (top < 1. && vBank.x >= .5) {
     ${terraceFace}
   } else if (top < 1.) {
-    float fringe = meadowNoise(vec2((p.x+p.z)*17. + grain*1.36, p.y*2.3));
-    float lip = .218 + (.092 * (grain - .5) + .084 * (fringe - .5) + .048 * (landPatch - .5)) * detail;
-    float feather = .008 + min(.06, footprint * .54);
-    float grass = 1.0 - smoothstep(lip - feather, lip + feather, depth);
-    turf = max(top, grass * uLand.x);
-    lawn *= 1.0 - .208 * smoothstep(.108, .29, depth) * (1.0 - top) * uLand.x;
-    // A dark root seam and a warm lip lead into gently tilted sediment, continuous around a turn.
-    float line = p.y * 2.3 + .27 * landPatch + .09 * grain + dot(p.xz, vec2(.055,-.073));
-    float wave = .5 + .5 * sin(line * 6.2831853);
-    float grainWall = meadowNoise(vec2((p.x+p.z)*3.2, p.y*8.0) + grain);
-    float strata = (.048 * (wave-.5) + .118 * (grainWall-.5) - .046 * smoothstep(.86,.98,wave)) * detail;
-    // Pale mineral band between a deeper root layer and the warm,
-    // gently sloping sandstone face. Shade by height below the actual crest.
-    float strataEdge = depth + (.026*(grain-.5)+.083*(landPatch-.5)) * uLand.y;
-    float ledge = smoothstep(.436,.511,strataEdge) * (1.-smoothstep(.557,.614,strataEdge));
-    earth = mix(vec3(.89,.538,.156), vec3(1.14,.784,.27),smoothstep(.264,.455,strataEdge));
-    earth += vec3(.48,.416,.248) * ledge;
-    earth *= 1. - .21*smoothstep(.746,.957,strataEdge);
-    earth *= 1.0 + strata + .19 * (landPatch - .5) * uLand.y;
-    earth *= 1.0 - .19 * (1.0 - smoothstep(.0, .073 + feather, abs(depth-lip))) * uLand.x;
-    earth *= mix(.66, 1., smoothstep(.0,.18,p.y));
-    // Irregular sand inclusions in the exposed soil. Fold X and Z into a
-    // continuous horizontal coordinate across corners, independent of chunks.
-    vec2 face = vec2(p.x + p.z, p.y) * vec2(5.3, 8.7);
-    face.x += floor(face.y) * .53;
-    float seed = meadowHash(floor(face));
-    vec2 chip = fract(face) - .5 + .29 * vec2(cos(seed*31.),sin(seed*57.));
-    float stone = (1. - smoothstep(.11,.25,length(chip))) * smoothstep(.66,.86,seed);
-    earth += stone * detail * (vec3(.21,.15,.072) - .41 * max(0.,-chip.y));
-    // Dappled fringe of wild straw at the waterline, varied along the bank.
-    float bank = smoothstep(.37,.85,vBank.y + (grain - .5) * .55 + (landPatch - .5) * .48);
-    lawn = mix(lawn, vec3(.51,.332,.118) * (.79+.42*grain), bank * detail * (.14+.51*(1.-top)));
-    // vBank.y is a proximity mask, not the height of the rolled face.
-    // The overhang and buried toe have independent UV weights. Follow
-    // the water plane to keep the lower turf damp through every bend.
+    // The slab bank is only a quarter-cell high above the water. Its UV
+    // summit drapes over the submerged toe, so measuring from vBank.x
+    // would turn the entire face green. Anchor the root mat to the slab.
     float sub = (${GROUND_SLAB_Y} - p.y) / ${WATER_RECESS};
-    float heel = smoothstep(.17,.48,vBank.y) * (1.-top) * detail;
-    float wetEdge = sub + (fringe-.5)*.39 + (grain-.5)*.33 + (landPatch-.5)*.38;
-    vec3 roots = mix(vec3(.238,.122,.042),vec3(.329,.245,.081),fringe);
-    lawn = mix(lawn,roots,heel*smoothstep(.26,.79,wetEdge)*.84);
-    lawn *= 1.-vec3(.47,.48,.29)*smoothstep(.53,1.07,wetEdge)*heel;
-    // Follow the water plane through both the rolled corner and the
-    // straight run. The upper grass and lower ochre soil share a soft edge.
-    float strand = smoothstep(.22,.39,sub + .072*(grain-.5));
-    float loam = smoothstep(.43,.72,sub+.083*(fringe-.5)+.066*(landPatch-.5));
-    lawn = mix(lawn, mix(vec3(.092,.226,.025),vec3(.126,.059,.022),loam),
-      strand*(1.-top)*uLand.x*.68);
-    float rootLine = p.y + (.5-fringe)*.092 + (.5-grain)*.037;
-    foot = (1.-smoothstep(.027,.073,rootLine)) * uLand.x;
-    lawn = mix(lawn, vec3(.121,.346,.026) * (.9+.24*grain), foot*(1.-top)*(1.-damp));
+    float fringe = meadowNoise(vec2((p.x+p.z)*17. + grain*1.36, p.y*2.3));
+    float edge = sub - .55 + ((.26*(fringe-.5)+.13*(grain-.5))*detail
+                                + .14*(landPatch-.5)*uLand.y);
+    float feather = clamp(.67*footprint / ${WATER_RECESS}, .047, .23);
+    turf = max(top, (1.-smoothstep(-feather,feather,edge))*uLand.x);
+    // The lip shades its own roots. Expose warmer loam underneath and
+    // let it darken again where the water meets the wall around a turn.
+    float shadow = smoothstep(.17,.64,sub);
+    lawn *= 1. - vec3(.19,.29,.16)*shadow*(1.-top);
+    float wet = smoothstep(.78,1.04,sub + .13*(grain-.5)*detail);
+    earth = mix(vec3(.389,.187,.068),vec3(.143,.073,.032),wet);
+    earth *= .79 + .21*smoothstep(.0,.19,edge);
+    earth *= 1. + .32*(landPatch-.5)*uLand.y + .24*(grain-.5)*detail;
   }
   if (top > 0.) {
     // Use the same tilted blade marks for both pigment and partial occlusion.
@@ -220,10 +196,10 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
       // Stagger and mirror leaves in each group to avoid repeated triads.
       q.x += q.y * .77 * (fract(plot*13.)-.5);
       q.y *= plot < .5 ? -1. : 1.;
-      float bladeA = length(q*vec2(1.1,1.81));
-      float bladeB = length((q-vec2(.097,.093))*vec2(1.34,1.81));
-      float bladeC = length((q+vec2(.082,-.092))*vec2(1.08,1.96));
-      float heads = min(min(bladeA,bladeB),bladeC);
+      vec2 bladeA = q*vec2(1.1,1.81);
+      vec2 bladeB = (q-vec2(.097,.093))*vec2(1.34,1.81);
+      vec2 bladeC = (q+vec2(.082,-.092))*vec2(1.08,1.96);
+      float heads = sqrt(min(min(dot(bladeA,bladeA),dot(bladeB,bladeB)),dot(bladeC,bladeC)));
       float blur = footprint*.86;
       float group = smoothstep(.43,.68,plot+.27*(meadow-.55)) * smoothstep(.012,.053,footprint);
       group *= .18 + .82*smoothstep(.24,.66,meadow+.47*(landPatch-.5));

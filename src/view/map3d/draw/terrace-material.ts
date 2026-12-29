@@ -38,9 +38,10 @@ export const terraceFace = /* glsl */ `
   // Low grass clusters interrupt the foot rather than following
   // the upper fringe. A few isolated tips stand above them.
   float sprig = smoothstep(.61,.88,fringe+.27*roots) * hairs;
-  float tipsY = .083 + .071*(grain-.5)*wallDetail + .043*(fleck-.5)*hairs
-               + .042*roots + .041*scallop.y + .069*sprig;
-  foot = (1.-smoothstep(tipsY-feather,tipsY+feather,base))*uLand.x;
+  float tipsY = .078 + .053*(grain-.5)*wallDetail + .033*(fleck-.5)*hairs
+               + .036*roots + .033*scallop.y + .037*sprig;
+  float softTip = feather + .009*sprig;
+  foot = (1.-smoothstep(tipsY-softTip,tipsY+softTip,base))*uLand.x;
   float fresh = 1.-smoothstep(.004,.115,base + .043*scallop.x-.07*roots);
   vec3 toe = mix(vec3(.305,1.19,.048),vec3(.472,1.745,.106),fresh);
   // The final earth-to-grass mix applies coverage. Keep that feather
