@@ -125,8 +125,8 @@ const earth = /* glsl */ `
   fleck.x += fleck.y*(grainTint-.5);
   float mote = (1.-smoothstep(.08,.327,length(fleck)))*smoothstep(.62,.88,grainTint);
   float sifting = (mote-.035)*(1.-smoothstep(.026,.09,groundPixel));
-  vec3 clay = mix(vec3(.589,.287,.098),vec3(.702,.386,.147),cloud);
-  clay += vec3(.144,.119,.071)*sifting;
+  vec3 clay = mix(vec3(.363,.155,.044),vec3(.517,.260,.087),cloud);
+  clay += vec3(.108,.087,.048)*sifting;
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
   clay *= .994 + .016 * diffuseColor.g;
@@ -134,9 +134,9 @@ const earth = /* glsl */ `
   // without amplifying subpixel stones in the distance.
   float track = smoothstep(.29,.76,cloud + .29*silt);
   clay *= 1. + .241*(grit-.5)*gritWeight + (.247*silt + .036*(track-.5))*siltWeight;
-  clay += vec3(.066,.043,.024)*smoothstep(.183,.494,silt)*siltWeight;
+  clay += vec3(.054,.032,.016)*smoothstep(.183,.494,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
-  clay += vec3(.078,.048,.029)*smoothstep(.54,.97,grit)*nearby;
+  clay += vec3(.057,.033,.018)*smoothstep(.54,.97,grit)*nearby;
   // Soil pockets vary the reach of the underlying grass within the
   // existing feather; full coverage remains fixed at each landing.
   a *= 1. - margin * (.075 + .23*smoothstep(.45,.91,grit)

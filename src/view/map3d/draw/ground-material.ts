@@ -94,6 +94,9 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
   vec3 lawn = mix(vec3(.061,.296,.028), vec3(.191,.511,.050), cover);
   lawn = mix(lawn, diffuseColor.rgb, .126);
+  // Richer spring grass beneath the brighter tips. Preserve the diffuse
+  // return in shadowed hollows and the separate sand and wet-bank tones.
+  lawn *= mix(vec3(.84,.89,.68),vec3(.705,.785,.52),landPatch);
   lawn *= 1.0 + .095 * (grain - .5) * detail;
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
   float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);

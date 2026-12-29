@@ -26,9 +26,9 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     // Offset pairs of high headlands and long low ledges. Do not
     // space identical cones along the horizon.
     const ledge = id % 3 === 1;
-    const length = Math.min(.36*span, (ledge ? 22 : 9)+15*rand(3));
+    const length = Math.min(.31*span, (ledge ? 15 : 9)+13*rand(3));
     const breadth = 3+5*rand(4);
-    const rise = (ledge ? .58 : 1) * (1.42 + 4.18*rand(5));
+    const rise = ledge ? 2.08 + 1.92*rand(5) : 1.42 + 4.18*rand(5);
     const phase = 6.28*rand(6);
     const offset = pos.length/3;
     // A thin tidal shelf surrounds the shaded stone and a rolling crown.
@@ -43,7 +43,9 @@ export function reefs(width: number, height: number, environment: RenderProfile[
         // Break the skyline with a valley crossing the whole island.
         const cross = r*u*tooth;
         const valley = .61*Math.exp(-37*(cross-.24*Math.sin(phase))**2);
-        const ridge = ledge ? .88+.14*r*Math.sin(3*a+phase) :
+        // A shallow saddle and two uneven shoulders break the long
+        // ledge silhouette, including from the low beach lens.
+        const ridge = ledge ? .93 - valley + .26*r*Math.sin(3*a+phase) + .16*cross :
           1.12+.38*cross*Math.sin(phase)-valley+.19*r*Math.cos(5*a+phase);
         const top = ridge + .24*r*(rand(91+k)-.5);
         const level = SEA_Y + .014 + rise*y*top;
