@@ -1,5 +1,8 @@
 import type { MeshData } from '../types';
-import { layerToY } from '../coords';
+import { layerToY, waterSurfaceY } from '../coords';
+import type { Pt } from '../../../shared/terrain/quadrant-poly';
+import type { Region } from './terrain-geometry';
+import { basinWall } from './terrain-water-faces';
 import { terrainColor, type Rgb } from '../../draw/palette';
 import { quad } from '../mesh-emit';
 
@@ -44,14 +47,57 @@ export function markLanding(mesh: MeshData, summit: number, bottom: number): voi
   for (let k = 0; k < 4; k++) mesh.uv.push(summit, -bottom);
 }
 
+// Each of the two banks owns its half of an inside bend. Stop before
+// mid-cell so even a one-cell pond keeps some straight wall between turns.
+const REACH = .46;
+const RADIUS = .24;
+const fillet = [0, Math.PI/8, Math.PI/4].map(a => [Math.cos(a), Math.sin(a)] as const);
+
+export interface PoolBend {
+  shift: Pt;
+  crown: Point[];
+}
+
+/** Sweep the same roll as a straight bank around a 45° turn, then run
+ * diagonally to the bisector. The neighbour uses the transposed frame:
+ * at the join both offsets must coincide at every height, across buckets. */
+export function emitPoolBend(r: Region, tier: number, [x, z]: Pt, [nx, nz]: Pt, [tx, tz]: Pt): PoolBend {
+  const mesh = r.solid, h = layerToY(tier), col = terrainColor(tier);
+  const at = (u: number, v: number, y: number): Point => [x + u*nx + v*tx, y, z + u*nz + v*tz];
+  const reverse = nx*tz - nz*tx < 0;
+  let crown: Point[] = [];
+  let prev: Point[] = [];
+  for (const [inset,drop] of arc) {
+    const radius = RADIUS + inset;
+    const mid = (RADIUS + REACH)/2 - radius*Math.SQRT1_2;
+    const row = fillet.map(([c, s]) => at(RADIUS - radius*c, REACH - radius*s, h - drop));
+    row.push(at(mid, mid, h - drop));
+    if (!prev.length) crown = [...row, at(0, 0, h)];
+    for (let i = 1; i < row.length; i++) {
+      const a = reverse ? i : i-1, b = reverse ? i-1 : i;
+      const p = row[a]!, q = row[b]!;
+      if (prev.length) quad(mesh, [prev[a]!, p, q, prev[b]!], col);
+      if (inset === 0) {
+        const floor = layerToY(tier-1);
+        markLanding(mesh, h, waterSurfaceY(tier));
+        quad(mesh, [p, [p[0], floor, p[2]], [q[0], floor, q[2]], q], col);
+        basinWall(r, [[p[0], p[2]], [q[0], q[2]]], [x + (nx+tx)*.5, z + (nz+tz)*.5], tier);
+      }
+    }
+    prev = row;
+  }
+  return { shift: [tx*REACH, tz*REACH], crown };
+}
+
 interface CapEdges {
   exposed: readonly boolean[];
   seal: readonly boolean[];
   round?: readonly number[];
+  bends?: readonly (PoolBend | undefined)[];
 }
 
 export function roundedCap(
-  mesh: MeshData, [x, height, z]: Point, color: Rgb, { exposed, seal, round = [] }: CapEdges,
+  mesh: MeshData, [x, height, z]: Point, color: Rgb, { exposed, seal, round = [], bends }: CapEdges,
 ): void {
   const [west, east, north, south] = exposed;
   const open = [west, south, east, north];
@@ -62,14 +108,28 @@ export function roundedCap(
     const y = height - drop;
     const corners: [Point, Point, Point, Point] = [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]];
     const ring = corners.map((point, i): Point[] => {
+      const shift = bends?.[i]?.shift;
+      if (shift) return [[point[0] + shift[0], y, point[2] + shift[1]]];
       if ((round[i] ?? -1) < 0 || !previous.length) return [point];
       const cx = x + (i < 2 ? CAP_RADIUS : 1 - CAP_RADIUS);
       const cz = z + (i === 0 || i === 3 ? CAP_RADIUS : 1 - CAP_RADIUS);
       const r = CAP_RADIUS - inset;
       return turns[i]!.map(([dx, dz]) => [cx + dx * r, y, cz + dz * r]);
     });
-    if (!previous.length) quad(mesh, corners, color);
-    else for (let i = 0; i < 4; i++) {
+    if (!previous.length) {
+      if (!bends) quad(mesh, corners, color);
+      else {
+        // Keep the grid corner on the dry side and the tangent on the
+        // wet side. The complete perimeter meets both adjoining caps.
+        const center: Point = [x + .5, y, z + .5];
+        const rim = corners.flatMap((p, i) => {
+          const turn = bends[i];
+          if (!turn) return [p];
+          return open[i] ? [...turn.crown].reverse() : turn.crown;
+        });
+        for (let i = 0; i < rim.length; i++) triangle(mesh, center, rim[i]!, rim[(i+1)%rim.length]!, color);
+      }
+    } else for (let i = 0; i < 4; i++) {
       const j = (i + 1) % 4;
       const prev = previous[i]!, next = ring[i]!;
       if (open[i]) quad(mesh, [prev[prev.length - 1]!, next[next.length - 1]!, ring[j]![0]!, previous[j]![0]!], color);
@@ -95,7 +155,7 @@ export function roundedCap(
         }
       }
       // Cap the exposed end of an arc beside a flat neighbour, never between two matching rolls.
-      if (!seal[i] || open[i] === open[(i + 3) % 4]) continue;
+      if (bends?.[i] || !seal[i] || open[i] === open[(i + 3) % 4]) continue;
       const anchor: Point = [i < 2 ? x : x + 1, height, i === 0 || i === 3 ? z : z + 1];
       triangle(mesh, anchor, prev[0]!, next[0]!, color);
     }

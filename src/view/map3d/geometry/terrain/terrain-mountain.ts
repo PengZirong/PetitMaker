@@ -15,7 +15,7 @@ import type { MeshData } from '../types';
 import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, rimFace, stillSide } from './terrain-water-faces';
-import { CAP_RADIUS, markLanding, roundedCap } from './rounded-cap';
+import { CAP_RADIUS, markLanding, emitPoolBend, roundedCap, type PoolBend } from './rounded-cap';
 import { massTop, recessesBeside } from './ground-top';
 
 /** The top of the ground that hides a wall standing against the cell at (x, y) on its whole width: a
@@ -198,7 +198,7 @@ function emitJambs(r: Region, at: CellAt, side: readonly [number, number], edge:
 
 /** A square column of solid ground to `top`: its top and per-layer strata walls, exposed-face culled
  *  against the solid ground of each neighbour, and down to the floor of a waterfall's recess beside it. */
-function emitColumn(r: Region, at: CellAt, top: number): void {
+function emitColumn(r: Region, at: CellAt, top: number, patchOnly = false): void {
   const { state, solid } = r;
   const { x, y, x0, z0 } = at;
   const x1 = x0 + 1, z1 = z0 + 1, yTop = layerToY(top);
@@ -222,21 +222,33 @@ function emitColumn(r: Region, at: CellAt, top: number): void {
     return floor >= 0 && floor < top && landing(0, dy) === floor && landing(dx, dy) === floor ? floor : -1;
   };
   const round = r.rounded ? [convex(-1, -1), convex(-1, 1), convex(1, 1), convex(1, -1)] : [];
-  const trim = ([px, pz]: Pt, [qx, qz]: Pt): Pt => {
+  let bends: PoolBend[] | undefined;
+  const wallEnd = ([px, pz]: Pt, [qx, qz]: Pt, dx: number, dy: number, bank: boolean): Pt => {
     const i = px === x0 ? (pz === z0 ? 0 : 1) : (pz === z0 ? 3 : 2);
+    if (bank && solid.uv && !patchOnly) {
+      // Three uncut banks at the pool's own tier. The second bank
+      // checks the same four cells, including the dry diagonal.
+      const tx = qx - px, tz = qz - pz;
+      if (landing(-tx, -tz) === top && landing(dx-tx, dy-tz) === top) {
+        const bend = emitPoolBend(r, top, [px, pz], [dx, dy], [tx, tz]);
+        (bends ??= [])[i] = bend;
+        return [px + bend.shift[0], pz + bend.shift[1]];
+      }
+    }
     const d = round[i]! >= 0 ? CAP_RADIUS : 0;
     return [px + d * (qx - px), pz + d * (qz - pz)];
   };
   for (const [dx, dy, p1, p2] of sides) {
     const neighbor = massTop(state, x + dx, y + dy);
     exposed?.push(neighbor < top);
-    const a = r.rounded ? trim(p1, p2) : p1, b = r.rounded ? trim(p2, p1) : p2;
     // A pool dug into the same tier leaves only a quarter cell of dry
     // wall. Carry its actual surface in the landing slot. A partial cut
     // may expose a different height on each half, so keep it unchanged.
     const beside = r.rounded && neighbor === top - 1 ? getCell(state.cells, x + dx, y + dy)?.terrain : null;
     const waterline = beside?.type === TerrainType.Water && beside.elevation === top &&
       !beside.patchOnly && !beside.corners?.some(c => c !== 'square') ? waterSurfaceY(top) : undefined;
+    const a = r.rounded ? wallEnd(p1, p2, dx, dy, waterline !== undefined) : p1;
+    const b = r.rounded ? wallEnd(p2, p1, dx, dy, waterline !== undefined) : p2;
     emitStrata(solid, neighbor, top, [a[0], a[1], b[0], b[1]], r.rounded ? { waterline } : undefined);
     emitJambs(r, at, [dx, dy], [p1, p2], top);
   }
@@ -253,7 +265,7 @@ function emitColumn(r: Region, at: CellAt, top: number): void {
       !!other.corners?.some(c => c !== 'square') || massTop(state, x + dx, y + dy) >= top;
   };
   roundedCap(solid, [x0, yTop, z0], terrainColor(top), {
-    exposed, seal: [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)], round,
+    exposed, seal: [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)], round, bends,
   });
 }
 
@@ -267,7 +279,7 @@ export function emitMountain(r: Region, t: TerrainCell, at: CellAt): void {
 
   if (!trimmed) {
     // Fast path (square cells, the majority).
-    emitColumn(r, at, top);
+    emitColumn(r, at, top, t.patchOnly);
     return;
   }
 
