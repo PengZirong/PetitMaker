@@ -7,7 +7,8 @@ import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
 import { campMaterial, hearthDepth } from './camp-material';
 import { blossomKey, bonfireKey, campCraft, outingCraft } from './outings';
-import { gardenCraft } from './garden-craft';
+import { basketMaterial, poseBasket } from './basket';
+import { DAISIES, gardenCraft } from './garden-craft';
 import { districtLandmark } from './district';
 import { detailedModel, structuralGroup } from './craft';
 import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
@@ -27,6 +28,8 @@ export class AssetLayer {
   private fireDepth?: THREE.MeshDepthMaterial;
   private fireCaster?: {mesh: THREE.Mesh; prior?: THREE.Material};
   private flowerShadows = new FlowerShadows();
+  private basketShadows = new FlowerShadows(poseBasket);
+  private baskets?: THREE.Material;
   private rockDepth?: THREE.MeshDepthMaterial;
   private rockCasters = new Map<THREE.InstancedMesh, THREE.Material | undefined>();
   private petals?: THREE.Material;
@@ -71,6 +74,7 @@ export class AssetLayer {
   constructor(private renderer: THREE.WebGLRenderer, private fade: ProximityFade, private invalidate: () => void) {}
 
   private surface(key: string, detail: boolean, solid: boolean): THREE.Material {
+    if (detail && key==='m:'+DAISIES) return this.baskets ??= basketMaterial(this.fade,this.breeze);
     if (detail && campCraft(key)) {
       this.atlas ??= finishAtlas();
       if (key === blossomKey) return this.blossom ??= campMaterial(this.fade,this.atlas,this.breeze,false,true);
@@ -178,7 +182,7 @@ export class AssetLayer {
       else if (range < (key === 'm:facility-station' ? 86 : districtLandmark(key) ? 49 : 27)) {
         if (!this.detailed.has(key)) {
           const model = flower ? flowerGeometry(key) : detailedModel(key);
-          if (model && key.startsWith('m:building-')) indexCorners(model);
+          if (model && (key.startsWith('m:building-') || key==='m:'+DAISIES)) indexCorners(model);
           this.detailed.set(key, model);
         }
         geometry = this.detailed.get(key) ?? group.geo;
@@ -198,6 +202,7 @@ export class AssetLayer {
         || key === 'm:decoration-green-street-patio-umbrella' || key === 'm:decoration-sprouting-star-large-planter'
         || key === 'm:furniture-bazaar-stall' || key === 'm:furniture-food-stall')) this.animated = true;
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
+      if (key==='m:'+DAISIES) this.basketShadows.update(group.mesh,geometry.hasAttribute('aBouquet'));
       group.mesh.material = flower
         ? range < 27 ? (this.petals ??= flowerMaterial(this.fade, this.breeze)) : this.originals.get(group)!
         : replacement?.material ?? this.surface(key, range < 27 && geometry !== group.geo,
@@ -227,7 +232,10 @@ export class AssetLayer {
       this.pickers.delete(mesh);
     }
     for (const group of this.originals.keys()) {
-      if (groups.get(group.mesh.name) !== group) this.originals.delete(group);
+      if (groups.get(group.mesh.name) !== group) {
+        this.basketShadows.update(group.mesh,false);
+        this.originals.delete(group);
+      }
     }
   }
 
@@ -250,6 +258,7 @@ export class AssetLayer {
     this.pickers.clear();
     for (const [group, mat] of this.originals) {
       this.flowerShadows.update(group.mesh,false);
+      this.basketShadows.update(group.mesh,false);
       group.mesh.material = mat;
       group.mesh.geometry = group.geo;
       group.boundsStale = true;
@@ -262,6 +271,8 @@ export class AssetLayer {
     for (const replacement of this.replacements.values()) replacement?.dispose();
     this.loader?.dispose();
     this.flowerShadows.dispose();
+    this.basketShadows.dispose();
+    this.baskets?.dispose();
     this.petals?.dispose();
     this.atlas?.dispose();
     this.detailed.clear();

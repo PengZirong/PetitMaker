@@ -1,3 +1,4 @@
+import { BufferAttribute, Vector3 } from 'three';
 import { DAISY_STAND } from './daisy-stand';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import type { BufferGeometry } from 'three';
@@ -14,13 +15,44 @@ export function gardenCraft(key: string): boolean {
   return key==='m:'+DAISIES || key==='m:'+DAISY_STAND || key==='m:'+TEA_TABLE || key===STAKES;
 }
 
-/** Open curled floret. The preview uses two-sided paper-thin petals.
- * Both the petal fold and the curled tip share one open surface. */
+// Both shoulders wrap round the tip. A raised midrib and a second,
+// recessed face give a closed lenticular petal even when viewed edge on.
 const floret: Mesh = {
-  vertices: [[0,0,0],[-.37,.25,.05],[-.5,.65,.08],[-.34,.91,.15],[0,1,0],[.34,.91,.15],
-    [.5,.65,.08],[.37,.25,.05],[0,.5,.5],[0,.83,-.09]],
-  triangles: [[0,8,1],[1,8,2],[2,8,9],[2,9,3],[3,9,4],[4,9,5],[5,9,6],[6,9,8],[6,8,7],[7,8,0]],
+  vertices: [[0,0,0],[-.49,.42,.11],[-.39,.86,.15],[0,1,0],[.39,.86,.15],[.49,.42,.11],
+    [0,.567,.66],[0,.594,-.39]],
+  triangles: [],
 };
+for (let i=0;i<6;i++) {
+  const next = (i+1)%6;
+  floret.triangles.push([i,6,next],[i,next,7]);
+}
+
+// The stand and the box use the same catalogue. Retain all cardinal
+// points of the tub, replacing only the almost straight stretches of
+// the 24-sided courses. Spend the removed faces on the flower backs.
+const sides = 16;
+function reduceRings(p: ModelPart): void {
+  const original = p.mesh;
+  if (!original) return;
+  const floor = p.color==='#beb6a9', soil = p.color==='#99664b';
+  const start = floor ? 1 : 0;
+  const vertices: Mesh['vertices'] = [], triangles: Mesh['triangles'] = [];
+  if (floor || soil) vertices.push(original.vertices[floor ? 0 : 24]!);
+  for (let i=0;i<original.vertices.length-start-Number(soil);i+=24) {
+    const base = vertices.length;
+    for (let j=0;j<24;j++) {
+      if (j%6===1 || j%6===5) continue;
+      vertices.push(original.vertices[start+i+j]!);
+    }
+    for (let j=0;j<sides;j++) {
+      const a = base+j, b = base+(j+1)%sides;
+      if (i) triangles.push([a-sides,b-sides,b],[a-sides,b,a]);
+      else if (floor) triangles.push([0,b,a]);
+      else if (soil) triangles.push([0,a,b]);
+    }
+  }
+  p.mesh = {vertices,triangles};
+}
 
 const enamel: Record<string,string> = {
   '#beb6a9':'#c68d56', '#b8ac96':'#72452c', '#c3bcaf':'#bc834f',
@@ -30,13 +62,13 @@ const enamel: Record<string,string> = {
 };
 
 /** Roll the upper binding of the flower box over its five authored
- * 24-point rings. Keep the outer wall and soil line in place. The
+ * simplified rings. Keep the outer wall and soil line in place. The
  * narrow bevel picks up the light above a darker inner return. */
 function boxBinding(p: ModelPart, trim: ModelPart[]): void {
   const mesh = p.mesh;
-  if (mesh?.vertices.length!==120) return;
+  if (mesh?.vertices.length!==5*sides) return;
   const vertices = mesh.vertices.map(([x,y,z],i): ModelPart['pos']=>{
-    const ring = Math.floor(i/24);
+    const ring = Math.floor(i/sides);
     if (ring===1) return [x,.752,z];
     if (ring===2) return [x*.952,1,z*.952];
     if (ring===3) return [x,.87,z];
@@ -45,8 +77,8 @@ function boxBinding(p: ModelPart, trim: ModelPart[]): void {
   const side: Mesh['triangles'] = [], bead: Mesh['triangles'] = [], inner: Mesh['triangles'] = [];
   for (const face of mesh.triangles) {
     const first = Math.min(...face);
-    if (first>=48) inner.push(face);
-    else if (first>=24) bead.push(face);
+    if (first>=2*sides) inner.push(face);
+    else if (first>=sides) bead.push(face);
     else side.push(face);
   }
   p.mesh = {vertices,triangles:side};
@@ -57,11 +89,11 @@ function boxBinding(p: ModelPart, trim: ModelPart[]): void {
 // The raised collars on the wooden tub use the existing seven rings.
 // The ornament and the broad face of the middle stave stay in place.
 function staves(p: ModelPart, trim: ModelPart[]): void {
-  if (p.mesh?.vertices.length!==169) return;
+  if (p.mesh?.vertices.length!==1+7*sides) return;
   const vertices = p.mesh.vertices;
   const wood: Mesh['triangles'] = [], seam: Mesh['triangles'] = [], foot: Mesh['triangles'] = [];
   for (const face of p.mesh.triangles) {
-    const ring = Math.floor((Math.min(...face)-1)/24);
+    const ring = Math.floor((Math.min(...face)-1)/sides);
     (ring===0 ? foot : ring===2 || ring===5 ? seam : wood).push(face);
   }
   p.mesh = {vertices,triangles:wood};
@@ -82,6 +114,7 @@ function raiseStem(p: ModelPart): number {
 }
 
 export function daisyBox(parts: ModelPart[]): void {
+  for (const p of parts.slice(0,4)) reduceRings(p);
   const trim: ModelPart[] = [];
   let lift = 0;
   for (const p of parts) {
@@ -94,14 +127,14 @@ export function daisyBox(parts: ModelPart[]): void {
       p.pos = [p.pos[0],p.pos[1]+lift,p.pos[2]];
       // A sliver of shade separates the ten petals around each head.
       const offset = Math.sin((p.rotZ??0)*.07+17*p.pos[0]);
-      p.size = [p.size[0]*(.81+.10*offset),p.size[1]*(lift ? .956+.043*offset : 1),p.size[2]*1.38];
+      p.size = [p.size[0]*(.95+.075*offset),p.size[1]*(lift ? .956+.043*offset : 1),p.size[2]*1.19];
     }
     if (p.shape==='sphere' && p.color==='#b98a52') {
       // Let the petals show around the pollen head even when looking
       // straight down. This small centre needs only one icosahedron.
       p.detail=0;
       p.pos = [p.pos[0],p.pos[1]+lift,p.pos[2]];
-      p.size=[p.size[0]*.61,p.size[1],p.size[2]*.61];
+      p.size=[p.size[0]*.64,p.size[1]*1.04,p.size[2]*.64];
       if (lift) p.color='#de9235';
       lift=0;
     }
@@ -113,9 +146,60 @@ export function daisyBox(parts: ModelPart[]): void {
   for (let j=0;j<10;j++) {
     const a = (j+.2)*Math.PI/5;
     parts.push({shape:'mesh',mesh:floret,color:j%2 ? '#588f36' : '#94c03d',
-      pos:[.176*Math.sin(a),.407,.147*Math.cos(a)],size:[.162,.183+.037*Math.cos(3*a),.048],
-      rotX:46+11*Math.sin(2*a),rotY:a*180/Math.PI});
+      pos:[.176*Math.sin(a),.407,.147*Math.cos(a)],size:[.161,.229+.057*Math.cos(3*a),.055],
+      rotX:53+16*Math.sin(2*a),rotY:a*180/Math.PI});
   }
+}
+
+// The opaque vessel stays fixed while its eight rooted shoots turn
+// together. Carry the stalk, tissue and root-to-tip coordinates through
+// the expanded geometry for the colour and depth passes.
+export function basketFlowers(parts: ModelPart[]): (geo: BufferGeometry)=>void {
+  const shoots: {part: ModelPart; stem: number; tissue: number}[] = [];
+  const vessel: ModelPart[] = [];
+  let stem = 0;
+  for (const part of parts) {
+    if (part.color==='#426b29') stem++;
+    const pollen = part.color==='#aa5b1f' || part.color==='#de9235';
+    const leaf = part.color==='#55913b' || part.color==='#72a84b'
+      || part.color==='#588f36' || part.color==='#94c03d';
+    if (part.mesh===floret || part.color==='#426b29' || pollen || leaf) {
+      shoots.push({part,stem,tissue:leaf ? -1 : pollen ? 2 : part.mesh===floret ? 1 : 0});
+    } else vessel.push(part);
+  }
+  parts.splice(0,parts.length,...vessel,...shoots.map(x=>x.part));
+  return geo=>{
+    const n = geo.getAttribute('normal');
+    const tags = new Int8Array(n.count*3);
+    let offset = n.count;
+    for (const {part,stem,tissue} of shoots.reverse()) {
+      const count = part.mesh?.triangles.length ?? (part.shape==='sphere' ? 20*(1+(part.detail??0))**2
+        : part.shape==='cylinder' ? 4*part.seg! : 16);
+      offset -= count*3;
+      for (let i=offset;i<offset+count*3;i++) {
+        tags[i*3] = stem;
+        tags[i*3+1] = tissue;
+      }
+      if (part.mesh!==floret) continue;
+      const sums = floret.vertices.map(()=>new Vector3());
+      const normal = new Vector3();
+      let v = offset;
+      for (const face of floret.triangles) {
+        normal.fromBufferAttribute(n,v);
+        for (const k of face) sums[k]!.add(normal);
+        v+=3;
+      }
+      for (const sum of sums) sum.normalize();
+      v = offset;
+      for (const face of floret.triangles) for (const k of face) {
+        const sum = sums[k]!;
+        n.setXYZ(v,sum.x,sum.y,sum.z);
+        tags[3*v+2] = Math.round(100*floret.vertices[k]![1]);
+        v++;
+      }
+    }
+    geo.setAttribute('aBouquet',new BufferAttribute(tags,3));
+  };
 }
 
 // An open annulus. A lower outer edge makes a rolled return.

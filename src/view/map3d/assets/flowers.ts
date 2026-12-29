@@ -17,7 +17,7 @@ export function gardenFlower(key: string): boolean {
 
 // Each petal has a pinched throat, a recessed midrib and two rolled margins.
 // Local +Y points away from the receptacle, local -Z faces the blossom.
-function blade(leaf: boolean, curl: number): Mesh & { petal: boolean } {
+function blade(leaf: boolean, curl: number, fold = false): Mesh & { petal: boolean } {
   const vertices: Mesh['vertices'] = [[0,0,0]], triangles: Mesh['triangles'] = [];
   const bands: [number,number][] = leaf ? [[.34,.49],[.72,.37]] : [[.29,.349],[.66,.515],[.91,.372]];
   for (const [y,w] of bands) {
@@ -32,6 +32,13 @@ function blade(leaf: boolean, curl: number): Mesh & { petal: boolean } {
   const tip = vertices.length;
   vertices.push([leaf ? .035 : -.04,1,leaf ? .25 : -curl-.17]);
   triangles.push([tip-3,tip,tip-2],[tip-2,tip,tip-1]);
+  // Fold the exposed margin back toward the stalk. Both shoulders
+  // and the tip are shared with the front, so the edge remains closed
+  // when the flower nods or is viewed in profile.
+  if (fold) {
+    vertices.push([.018,.766,.46-.62*curl]);
+    triangles.push([tip-3,tip+1,tip],[tip,tip+1,tip-1]);
+  }
   return { vertices, triangles, petal: !leaf };
 }
 
@@ -103,7 +110,7 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
     }
     const noise = hashInts01(i,71);
     const [w,h,d] = p.size;
-    blades.push({ ...p,shape: 'mesh', mesh: blade(leaf,(rose ? .94 : .36)+noise*.43),
+    blades.push({ ...p,shape: 'mesh', mesh: blade(leaf,(rose ? .94 : .36)+noise*.43,!leaf),
       rotY: (p.rotY ?? 0) + (leaf ? shoot * 52 : 0),
       rotX: (p.rotX ?? 0) + (leaf ? -17 + (noise-.5)*25 : (noise-.5)*9),
       size: leaf ? [w*1.08,h*1.12,d*1.16] : [w*1.02,h*(.958+.074*noise),d] });
@@ -267,6 +274,8 @@ export class FlowerShadows {
   private originals = new WeakMap<THREE.Mesh,THREE.Material | undefined>();
   private depth?: THREE.MeshDepthMaterial;
 
+  constructor(private pose = poseFlower) {}
+
   update(mesh: THREE.Mesh, enabled: boolean): void {
     if (!enabled) {
       if (this.originals.has(mesh)) {
@@ -277,7 +286,8 @@ export class FlowerShadows {
     }
     if (!this.depth) {
       this.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking,side: THREE.DoubleSide });
-      this.depth.onBeforeCompile = shader => { shader.vertexShader = poseFlower(shader.vertexShader); };
+      this.depth.customProgramCacheKey = ()=>this.pose===poseFlower ? 'garden-depth' : 'basket-depth';
+      this.depth.onBeforeCompile = shader => { shader.vertexShader = this.pose(shader.vertexShader); };
     }
     if (!this.originals.has(mesh)) this.originals.set(mesh,mesh.customDepthMaterial);
     mesh.customDepthMaterial = this.depth;

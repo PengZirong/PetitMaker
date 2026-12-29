@@ -1,7 +1,7 @@
 import { smoothProduce } from './market';
 import { DAISY_STAND, daisyStand } from './daisy-stand';
 import * as THREE from 'three';
-import { DAISIES, STAKES, TEA_TABLE, benchEdges, daisyBox, gardenCraft, gardenTable, stakeCaps } from './garden-craft';
+import { DAISIES, STAKES, TEA_TABLE, benchEdges, basketFlowers, daisyBox, gardenCraft, gardenTable, stakeCaps } from './garden-craft';
 import { campCraft, dressOuting, outingCraft } from './outings';
 import { PAVILION, cabin, cabinGlass, cabinShade, pavilion } from './district';
 import { PLANTER, planter, glazePlanter } from './sprouting-pot';
@@ -134,9 +134,11 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (id === 'bridge-plank') plankBridge(parts);
   if (id === 'decoration-green-street-patio-umbrella') patioUmbrella(parts);
   if (id === 'furniture-park-bench') benchSlats(parts);
+  const basket = id===DAISIES ? basketFlowers(parts) : undefined;
   const glass = isCabin ? cabinGlass(parts) : undefined;
   const shingles = isCabin && spec.heightInLayers ? leafShingles(parts, spec.heightInLayers*LAYER_HEIGHT) : undefined;
   const geo = buildModel({ ...spec, parts }, getCatalogItem(id!), 'full', Number(tier ?? 1), spec);
+  basket?.(geo);
   glass?.(geo);
   shingles?.(geo);
   if (isCabin) cabinShade(geo);
