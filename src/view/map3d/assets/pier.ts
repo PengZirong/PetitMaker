@@ -27,7 +27,7 @@ function flotationRing(x: number, color: string): ModelPart[] {
 }
 
 // A rolled shoulder on each light-painted post cap catches the sky.
-const cap: ModelPart['mesh'] = {
+const cap: NonNullable<ModelPart['mesh']> = {
   vertices: [[-.5, 0, -.5], [.5, 0, -.5], [.5, 0, .5], [-.5, 0, .5],
     [-.37, 1, -.37], [.37, 1, -.37], [.37, 1, .37], [-.37, 1, .37]],
   triangles: [[4, 6, 5], [4, 7, 6], [0, 4, 1], [1, 4, 5], [1, 5, 2], [2, 5, 6],

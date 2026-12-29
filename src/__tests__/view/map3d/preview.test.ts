@@ -53,7 +53,9 @@ describe('3D preview', () => {
     expect(compile('ground')).toMatch(/if \(uSceneStyle\.y > 0\.\) \{\s+float upness/);
     const sea = compile('water');
     expect(sea).toMatch(/if \(fine > 0\.\) \{\s+float ripple/);
-    expect(sea).toContain('foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea)');
+    expect(sea).toContain('float coastDetail = 1.-smoothstep(.16,.42,footprint)');
+    expect(sea).toContain('foam = mix(foam,clamp(surf,0.,1.)*coastDetail,sea)');
+    expect(sea).toContain('surf = mix(surf,front,smoothstep(.56,1.08,nearBeach))');
   });
 
   it('restores the original material and its shader cache identity on repeated comparisons', () => {
