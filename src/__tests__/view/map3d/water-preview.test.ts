@@ -100,6 +100,24 @@ describe('water preview', () => {
     }
   });
 
+  it('distinguishes an entire flagged pool from an ordinary one-way lip', () => {
+    // A single raised row pours north and south. Its two masks overlap
+    // at all four vertices but the two signed flows cancel in each cell.
+    const state = terrainOf(['. . . . .', 'M2 W2 W2 W2 M2', 'M1 M1 M1 M1 M1']);
+    const sheets: FallSheet[] = [];
+    const { water } = buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+    expect(sheets).toHaveLength(6);
+    const wet = toGeometry(water,'water');
+    waterField(wet,state);
+    const flow = wet.getAttribute('aFlow');
+    for (let i = 0; i < flow.count; ++i) {
+      expect(flow.getZ(i)).toBe(1);
+      expect(flow.getX(i)).toBe(0);
+      expect(flow.getY(i)).toBe(0);
+    }
+    wet.dispose();
+  });
+
   it('shares curved edges between jets and gives the landing a broken silhouette', () => {
     const state = terrainOf(['M2 M2 M2 M2 M2', 'M2 W2 W2 W2 M2', 'M2 W2 W2 W2 M2', '. W0 W0 W0 .', '. W0 W0 W0 .']);
     const sheets: FallSheet[] = [];

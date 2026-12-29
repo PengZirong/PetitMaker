@@ -50,9 +50,9 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
 // reflection on both sides of their common edge, in world coordinates.
 const spillColour = /* glsl */ `
 vec3 spillTint(vec2 site, float time, float reflections) {
-  float fold = meadowNoise(site*4.63 + vec2(.39,-.77)*time);
-  float flash = smoothstep(.54,.91,fold)*reflections;
-  return vec3(.034,.185,.116)*(.85+.29*fold) + vec3(.033,.056,.087)*flash;
+  float fold = meadowNoise(site*6.84 + vec2(.65,-1.16)*time);
+  float flash = smoothstep(.69,.92,fold)*reflections;
+  return vec3(.034,.185,.116)*(.91+.15*fold) + vec3(.023,.048,.061)*flash;
 }
 `;
 
@@ -213,14 +213,17 @@ if (uWaterFlags.x > .5) {
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
   // Concentrate the reflected bank under the turf overhang. Remap
   // only inland water, leaving the shore-depth estimate and sea untouched.
-  float overhang = shore + .81*shore*(1.-shore)*(1.-sea);
+  float overhang = shore + (.84+.68*(1.-shore))*shore*(1.-shore)*(1.-sea);
   float shadeBank = (1.-smoothstep(.17,.93,overhang-.32*grad.x-.18*grad.y));
   float recess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
   pool *= 1. - vec3(.21,.24,.12) * recess * (.64+.69*swell);
   pool *= 1. - (vec3(.275,.486,.349) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
   // The lip darkens gradually beneath the last few centimetres of
   // running water. A warmer sliver of submerged bank precedes the curl.
-  float lip = vLip*uWaterFlags.z;
+  // A one-cell pool can spill over opposite edges. Every vertex then
+  // carries the lip mask but the two signed flows cancel. Leave the
+  // bed and refracted lenses visible across those narrow pools.
+  float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
   float arcLine = lip + (.148*grad.x+.093*grad.y)*lip;
   float approaching = smoothstep(.62,.89,arcLine) * (1.-smoothstep(.89,1.,arcLine));
   float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
@@ -237,9 +240,9 @@ if (uWaterFlags.x > .5) {
   pool = mix(pool,earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
   float vein = smoothstep(.27,.454,shore)*(1.-smoothstep(.454,.543,shore));
   pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave);
-  // The inward face of the bank blocks reflected sky. Let the shallow
-  // gravel and caustics resume beside this short, cool contact shadow.
-  pool = mix(pool,vec3(.013,.077,.064),.43*recess);
+  // Silt sits in the narrow shadow of the undercut. Increase opacity
+  // there so the pale, submerged wall cannot wash out the soil colour.
+  pool = mix(pool,vec3(.042,.031,.012),.56*recess);
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   // Break inland glints into short, advecting filaments. A quiet
   // surface does not need a fall or a wind field to reflect a ripple.
@@ -351,7 +354,7 @@ if (uWaterFlags.x > .5) {
   #endif
   // Wet soil under an overhang sees little sky. Carry that mask
   // through the specular term too, especially when facing the sun.
-  float openSky = 1.-.84*recess;
+  float openSky = 1.-.96*recess;
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w*openSky);
   // An inland channel is often viewed along the sun. Preserve the bed
   // instead of painting a broad white patch over the near half. Light
@@ -359,11 +362,9 @@ if (uWaterFlags.x > .5) {
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
   pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky;
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
-  diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth+.085*recess, .81) + .17*foam)*toeCover;
-  // Only occlude the streambed where it actually ends. Distort the
-  // upstream extent without moving the shared, fully covered edge.
-  if (lip > .63) {
-    float turn = smoothstep(.72+.11*grad.y,1.,lip);
+  diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth+.204*recess, .81) + .17*foam)*toeCover;
+  if (lip > .74) {
+    float turn = smoothstep(.82+.09*grad.y,1.,lip);
     diffuseColor = mix(diffuseColor,vec4(spillTint(p,t,uWaterFlags.w),.985),turn);
   }
 }
@@ -422,11 +423,11 @@ if (uWaterFlags.z > .5) {
   sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);
-  // Match the pool exactly at the seam. Fast ribbons carry its tint
+  // Match the pool tint at the seam. Fast ribbons carry its tint
   // farther downstream before breaking into the vertical strands.
   float span = past + .87*h;
-  if (span < .32) {
-    float turn = smoothstep(.0,.18+.075*surge+.063*curl,span);
+  if (span < .275) {
+    float turn = smoothstep(.0,.125+.087*surge+.063*curl,span);
     diffuseColor = mix(vec4(spillTint(vGridW.xz,t,uWaterFlags.w),.985),diffuseColor,turn);
   }
 }
