@@ -14,7 +14,15 @@ const scenes={
   A:['河谷','A','A'],B:['庭院','B','B','R2'],C:['密林','C','P9'],D:['海岸','D','P12','D','D','P12'],
 }
 const rounds=Array.from({length:last-32},(_,i)=>last-i)
-const data={}
+const data={},scores={}
+for(const review of ['district-review','four-scene-review']){
+  let current
+  for(const line of readFileSync('docs/rendering/'+review+'.md','utf8').split('\n')){
+    if(line.startsWith('## '))current=line.match(/^## (?:field|R)(\d+)\b/)?.[1]
+    const row=line.match(/^\| ([A-H])\b.*?\*\*(\d+\.\d+)\*\*/)
+    if(current&&row)scores[current+row[1]]=row[2]
+  }
+}
 const names={medium:'原中景',focus:'近景',side:'侧视',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
 for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scenes)){
   const core='ABCD'.includes(key), dir=core?'field':'district'
@@ -31,9 +39,18 @@ for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scen
     for(const k of ['map','view','objects','matrix','projection','time','mode','width','height','profile'])
       assert.deepEqual(metrics[0][k],metrics[1][k],key+' '+k)
     const cost=metrics.map(m=>[m.calls,m.triangles])
-    return {title,code,player,photos,json,cost}
+    let classic
+    if(i===0){
+      const base=(core?'field16/':'extra32/')+key+'-'+view+'-classic'
+      const stock=JSON.parse(readFileSync(path(base+'.json')))
+      assert(existsSync(path(base+'.png')))
+      for(const k of ['map','view','objects','matrix','projection','time','width','height'])
+        assert.deepEqual(stock[k],metrics[1][k],'Classic '+key+' '+k)
+      classic={photo:base+'.png',json:base+'.json',cost:[stock.calls,stock.triangles]}
+    }
+    return {title,code,player,photos,json,cost,classic}
   })
-  data[n+key]={name,shots,clips,board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
+  data[n+key]={name,shots,clips,scores:[scores[(n-1)+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · 八景复拍</title>
@@ -56,7 +73,7 @@ footer{gap:18px;border-top:1px solid #42675d;margin-top:34px;padding-top:18px}sm
 <main>
 <header><h1>PetitMaker · 八景复拍</h1><a id="board">查看多机位对照图</a></header>
 <nav>${Object.entries(scenes).map(([k,[name]])=>'<button data-scene="'+k+'">'+name+'</button>').join('')}</nav>
-<div class="controls"><select id="round" aria-label="版本">${rounds.map(i=>'<option value="'+i+'">R'+(i-1)+' → R'+i+'</option>').join('')}</select><select id="view" aria-label="机位"></select><small id="count"></small></div>
+<div class="controls"><select id="round" aria-label="版本">${rounds.map(i=>'<option value="'+i+'">R'+(i-1)+' → R'+i+'</option>').join('')}</select><select id="view" aria-label="机位"></select><label id="toggle"><input type="checkbox" id="stock"> 左侧换为 Classic</label><small id="count"></small></div>
 <div class="grid">
 <section><div class="meta"><a id="ref">参考图</a></div><img id="source" alt="参考原图"><small>参考图来自不同存档。只比较相近物件、构图与材质。R2 为官方图，其余为玩家实拍。</small></section>
 <section><div class="meta"><a id="older"></a><a id="newer"></a></div>
@@ -76,21 +93,26 @@ function render(reset=true){
  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)))
  if(reset){by('view').replaceChildren(...item.shots.map((v,i)=>new Option(v.title,i)))}
  const shot=item.shots[Number(by('view').value)]
- by('count').textContent=item.objects.toLocaleString()+' 个存档对象 · HQ 完整档'
+ by('toggle').hidden=!shot.classic
+ const classic=shot.classic&&by('stock').checked
+ by('count').textContent='独立复评 '+item.scores.map(v=>v||'待评').join(' → ')+'  ·  '+item.objects.toLocaleString()+' 个存档对象 · HQ 完整档'
  by('board').href=root+item.board
  by('ref').textContent=(shot.code==='R2'?'官网':'玩家实机')+' · '+shot.code+' 参考原图'
  by('ref').href=by('source').src=root+shot.player
  for(const i of [0,1]){
    const label=by(i?'newer':'older'),meter=by(i?'right':'left')
-   label.textContent=(i?'右 · R':'左 · R')+(n-1+i)
-   label.href=by(i?'after':'before').src=root+shot.photos[i]
-   meter.href=root+shot.json[i]
-   meter.textContent=shot.cost[i][0]+' 次绘制 / '+shot.cost[i][1].toLocaleString()+' 个三角形'
+   const ref=!i&&classic?shot.classic:null
+   label.textContent=ref?'左 · Classic':(i?'右 · R':'左 · R')+(n-1+i)
+   label.href=by(i?'after':'before').src=root+(ref?ref.photo:shot.photos[i])
+   meter.href=root+(ref?ref.json:shot.json[i])
+   const counts=ref?ref.cost:shot.cost[i]
+   meter.textContent=counts[0]+' 次绘制 / '+counts[1].toLocaleString()+' 个三角形'
    if(movies[i].getAttribute('src')!==root+item.clips[i]){movies[i].pause();movies[i].src=root+item.clips[i]}
  }
- by('hint').textContent=item.name+('ABCD'.includes(scene)?' · 参考构图 · 12 帧':' · 近景 · 8 帧')+' · 每秒采样 4 帧，播放速度不代表实时帧率'
+ by('hint').textContent='HQ  R'+(n-1)+' / R'+n+' · '+item.name+('ABCD'.includes(scene)?' · 参考构图 · 12 帧':' · 近景 · 8 帧')+' · 每秒采样 4 帧，播放速度不代表实时帧率'
 }
 buttons.forEach(b=>b.onclick=()=>{scene=b.dataset.scene;render()})
+by('stock').onchange=()=>render(false)
 by('view').onchange=()=>render(false)
 by('round').onchange=()=>render(false)
 by('sync').onclick=()=>{for(const m of movies){m.currentTime=0;m.play()}}
