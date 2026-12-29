@@ -147,12 +147,15 @@ if (uWaterFlags.x > .5) {
     // Fully marine fragments have no river gravel. Skip the four local stones.
     if (sea < .9999) {
       vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
-      float bed = gravel(bottom*3.48,footprint);
+      float bed = gravel(bottom*2.71,footprint);
       float shoals = smoothstep(.14,.76,meadowNoise(p*.74+4.11));
       // In still pools, sunlight reaches the shallows in irregular
       // broad patches. Use the shoal mask already sampled for the gravel.
-      pool += vec3(.029,.096,.026) * resolve * (1.-sea) * shoals * (.38+.62*shore);
-      pool += pool * bed * resolve * (1.-sea) * (.38+1.29*shoals)*(1.-.18*depth);
+      // The lit patches span several stones. Adjacent banks keep their
+      // darker reflected strip even when the centre catches direct sun.
+      float sunbed = (.24+.76*shoals)*smoothstep(.19,.86,shore);
+      pool += vec3(.055,.142,.037) * resolve * (1.-sea) * sunbed;
+      pool += pool * bed * resolve * (1.-sea) * (.48+1.04*shoals)*(1.-.19*depth);
     }
     // A varying world-space scale stretches cells at river mouths.
     // Fade the caustics at the crossing and take only one sample.
@@ -354,11 +357,11 @@ if (uWaterFlags.z > .5) {
   float white = veins * (.080+.176*jet) * smoothstep(.0,.37,h);
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
-  vec3 sheet = mix(vec3(.021,.183,.073),vec3(.038,.281,.124),jet);
+  vec3 sheet = mix(vec3(.014,.136,.114),vec3(.025,.245,.178),jet);
   // The lip reflects the pool above it. Let fast ribbons curl over
   // the edge before their neighbours instead of drawing a black rule.
   float bend = smoothstep(.01,.14+.097*surge,h+.29*past);
-  vec3 crown = vec3(.033,.192,.101)*(.92+.25*ribbon);
+  vec3 crown = vec3(.023,.174,.136)*(.92+.25*ribbon);
   sheet = mix(crown,sheet,bend);
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
@@ -366,13 +369,13 @@ if (uWaterFlags.z > .5) {
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
   float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
-  float froth = min(1.,white+.99*foot+(.015+.117*curl*curl)*crest+.052*jet*folds
+  float froth = min(1.,white+.91*foot+(.015+.117*curl*curl)*crest+.052*jet*folds
     + silk*(.028+.068*surge)*bend);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   // Round off the visible turn with the same blue skylight as the
   // elevated pool. Fade it out before reaching the aerated curtain.
   float glare = 1.-smoothstep(.0,.117+.078*surge,past+.89*h);
-  sheet = mix(sheet,vec3(.063,.206,.156)*(.89+.23*curtain),glare*uWaterFlags.w);
+  sheet = mix(sheet,vec3(.053,.204,.218)*(.89+.23*curtain),glare*uWaterFlags.w);
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);
 }
