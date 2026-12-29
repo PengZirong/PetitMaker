@@ -17,6 +17,7 @@ import { roadTileCanvas } from '../../shared/road/tile-texture';
 import { roadMaterialTexture } from '../../shared/road/material-texture';
 import { buildRoadTrimMeshes, RoadTrimCache, type RoadTrimPart } from '../geometry/roads/road-mesh';
 import { roadFinish, softenRoadEdge } from '../draw/road-edge';
+import { drawLevelSheet } from '../draw/level-sheet';
 import { toGeometry } from '../draw/mesh-upload';
 
 /** What the road surfaces read from the scene that holds them. */
@@ -130,6 +131,7 @@ export class RoadSurfaces3D {
       mesh.renderOrder = part.mound ? 0 : coatingLayer(getCatalogItem(part.material));
       // A flat decal on the surface casts no shadow of its own — and the shadow depth pass ignores
       // vertex alpha, so letting it cast would print the feather's full square silhouette. A mound is solid.
+      if (!part.mound && !this.host.paint) drawLevelSheet(mesh, () => this.preview);
       mesh.castShadow = !!part.mound;
       mesh.receiveShadow = true;
       this.host.scene.add(mesh);

@@ -21,6 +21,7 @@ import { groundControls, type TerrainOptions } from '../draw/ground-material';
 import { previewMaterial } from '../draw/preview-material';
 import { WATER_OPACITY } from '../draw/palette';
 import { softenSeaEdge } from '../draw/sea-edge';
+import { drawLevelSheet } from '../draw/level-sheet';
 import { toGeometry } from '../draw/mesh-upload';
 import { UNDER_RANK, WATER_RANK, applyFacingRank } from '../draw/depth-rank';
 import { addGridOverlay, addLabelFade, type GridUniforms } from '../draw/grid-drape';
@@ -101,6 +102,7 @@ export class TerrainLayer3D {
           frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
           this.wetDrawn = strips.some(box => frustum.intersectsBox(box));
         };
+        drawLevelSheet(mesh, () => !!this.fallMat);
       }
       // Draw the fading seabed before water chunks blend and write their depth.
       if (baseMaterial === this.opaqueMat) mesh.renderOrder = -1;
@@ -284,7 +286,10 @@ export class TerrainLayer3D {
       if (this.fallMat) waterField(geo, state);
       const mesh = new THREE.Mesh(geo, this.wetMat);
       mesh.receiveShadow = !!this.fallMat;
-      if (this.fallMat) mesh.onBeforeRender = this.markWater;
+      if (this.fallMat) {
+        mesh.onBeforeRender = this.markWater;
+        drawLevelSheet(mesh, () => !!this.fallMat);
+      }
       scene.add(mesh);
       entry.meshes.push(mesh);
       entry.geometries.push(geo);
