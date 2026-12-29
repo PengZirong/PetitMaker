@@ -51,8 +51,6 @@ uniform sampler2D uLattice;
 float meadowNoise(vec2 p) {
   vec2 f = fract(p);
   vec2 eased = f*f*(3.-2.*f);
-  // This texture has one level. Avoid implicit derivatives in divergent
-  // ground, river and coast branches at the edge of a material.
-  return textureLod(uLattice,(floor(p)+.5+eased) / ${size}.0,0.).r;
+  return texture2D(uLattice,(floor(p)+.5+eased) / ${size}.0).r;
 }
 `;

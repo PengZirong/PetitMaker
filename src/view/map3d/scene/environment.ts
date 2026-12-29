@@ -62,29 +62,33 @@ function softenLambert(): void {
     const fogLine = 'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );';
     chunks.fog_fragment = chunks.fog_fragment.replace(fogLine, `${fogLine}
       #ifdef HQ_SUN
-        float petitDistance = (vFogDepth - fogNear) / max(.001, fogFar-fogNear);
-        // Ground humidity pools below the crowns. The upper canopy
-        // keeps its silhouette until it reaches the distant mist.
-        vec3 hazeSite = cameraPosition - vViewPosition * mat3(viewMatrix);
-        float lowMist = 1.-smoothstep(.35,4.7,hazeSite.y);
-        float nearVeil = smoothstep(.062,.276,petitDistance)
-                       * (1.-smoothstep(.33,.72,petitDistance));
-        // Fade the near half of the linear fog shoulder more slowly.
-        // A smooth remap fixes both endpoints, including the sea horizon.
-        fogFactor *= 1.-.46*(1.-fogFactor)*(1.-.46*lowMist);
-        fogFactor += (.017+.081*lowMist) * nearVeil * (1.-fogFactor);
-        #ifdef HQ_SHELF
-          // Water below the low mist still needs contrast between the
-          // bright crests. Preserve the near and far endpoints exactly.
-          fogFactor -= .68*seaSpray*fogFactor*(1.-fogFactor);
-        #endif
-        #ifdef HQ_PIER
-          // Fade the vertical veil up from the wet end of the piles,
-          // including the lower half of the ramp in the dry-air band.
-          // Preserve the horizon and the immediate foreground.
-          float pierAir = smoothstep(-.42,.63,hazeSite.y);
-          fogFactor -= (.39+.52*pierAir)*fogFactor*(1.-fogFactor);
-        #endif
+        // Both corrections are zero at the endpoints, and no term
+        // below depends on derivatives from the neighbouring fragment.
+        if (fogFactor > 0. && fogFactor < 1.) {
+          float petitDistance = (vFogDepth - fogNear) / max(.001, fogFar-fogNear);
+          // Ground humidity pools below the crowns. The upper canopy
+          // keeps its silhouette until it reaches the distant mist.
+          vec3 hazeSite = cameraPosition - vViewPosition * mat3(viewMatrix);
+          float lowMist = 1.-smoothstep(.35,4.7,hazeSite.y);
+          float nearVeil = smoothstep(.062,.276,petitDistance)
+                         * (1.-smoothstep(.33,.72,petitDistance));
+          // Fade the near half of the linear fog shoulder more slowly.
+          // A smooth remap fixes both endpoints, including the sea horizon.
+          fogFactor *= 1.-.46*(1.-fogFactor)*(1.-.46*lowMist);
+          fogFactor += (.017+.081*lowMist) * nearVeil * (1.-fogFactor);
+          #ifdef HQ_SHELF
+            // Water below the low mist still needs contrast between the
+            // bright crests. Preserve the near and far endpoints exactly.
+            fogFactor -= .68*seaSpray*fogFactor*(1.-fogFactor);
+          #endif
+          #ifdef HQ_PIER
+            // Fade the vertical veil up from the wet end of the piles,
+            // including the lower half of the ramp in the dry-air band.
+            // Preserve the horizon and the immediate foreground.
+            float pierAir = smoothstep(-.42,.63,hazeSite.y);
+            fogFactor -= (.39+.52*pierAir)*fogFactor*(1.-fogFactor);
+          #endif
+        }
       #endif
     `);
   }
