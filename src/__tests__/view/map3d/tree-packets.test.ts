@@ -37,8 +37,8 @@ it('orders the leader first without exchanging shadow and colour triangles or ch
 it('keeps the R45 caster count while pruning interior blades from the medium colour mesh', () => {
   const bounds = new THREE.Box3(new THREE.Vector3(-1,0,-1), new THREE.Vector3(1,4,1));
   for (const [id, limit, casters] of [
-    ['tree-apple', 1750, 884], ['tree-plum', 1750, 884], ['tree-mango', 1850, 938],
-    ['tree-ginkgo', 1200, 717], ['tree-peach', 1850, 506],
+    ['tree-apple', 1660, 884], ['tree-plum', 1650, 884], ['tree-mango', 1720, 938],
+    ['tree-ginkgo', 1200, 717], ['tree-peach', 1690, 506], ['tree-fir', 920, 682],
   ] as const) {
     const mesh = crown(id, bounds, 2)!;
     expect(mesh.index!.count / 3, id).toBeLessThan(limit);
@@ -80,4 +80,29 @@ it('gives the folded blossoms volume below the throat at every side angle', () =
     geometry.dispose();
   }
   material.dispose();
+});
+
+it('closes each bud around the same five shoulders at both levels of detail', () => {
+  const anchor = new THREE.Vector3(.7,.5,0);
+  const axis = new THREE.Vector3(.6,.8,0);
+  const point = new THREE.Vector3();
+  const buds = [false,true].map(close => {
+    const shape = new PlantShape();
+    shape.flowerBud(anchor, axis, .86, .16, { bend: .05, close, bough: new THREE.Vector3() });
+    const mesh = shape.geometry();
+    const indices = mesh.index!.array, position = mesh.getAttribute('position');
+    expect(indices.length / 3).toBe(close ? 20 : 10);
+    expect(point.fromBufferAttribute(position,0).length()).toBeLessThan(anchor.length());
+    const edges = new Set<string>();
+    for (let i = 0; i < indices.length; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const a = indices[i+j], b = indices[i+(j+1)%3];
+        if (!edges.delete(b + ',' + a)) edges.add(a + ',' + b);
+      }
+    }
+    expect(edges.size).toBe(0);
+    mesh.dispose();
+    return position.array.slice(0,7*3);
+  });
+  expect(buds[1]).toEqual(buds[0]);
 });

@@ -39,6 +39,10 @@ const ROUND_EDGE = [[-.91, .41], [-.85, .78], [-.32, .965],
 // row. Spreading the shoulders keeps light off the shadow core.
 const SPOON_EDGE = [[-.98, .48], [-.72, .87], [.06, 1], [.79, .86], [.93, .43]] as const;
 
+// Sheltered fruit-tree blades keep both shoulders and a broad, tilted
+// tip. Omit the extra arc sample where skirts overlap at map scale.
+const TUCKED_EDGE = [[-.97,.46],[-.52,.94],[.53,.97],[.95,.45]] as const;
+
 // Two overlapping, offset tips share a root and the same five triangles.
 // Mix them with single leaves so a whole branch never repeats one lip.
 const PAIRED_EDGE = [[-.94, .56], [-.57, .96], [-.12, .78],
@@ -226,15 +230,16 @@ export class PlantShape {
    * The off-axis tip and different sky normals across the fold keep the lip
    * readable when the camera looks down on a fully lit crown. */
   drape(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
-    { roll, bend, short = false, round = false, spoon = false }:
-      { roll: number; bend: number; short?: boolean; round?: boolean; spoon?: boolean }): void {
+    { roll, bend, short = false, round = false, spoon = false, tucked = false }:
+      { roll: number; bend: number; short?: boolean; round?: boolean; spoon?: boolean; tucked?: boolean }): void {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 0.92, axis.z).normalize();
     // Paint small, overlapping shadows across the broad blades with the
     // existing mipmapped tile. A shared projection avoids a stamp per leaf.
     const u = root.x * .58 + root.y * .13, v = root.z * .58 - root.y * .41;
     const k = this.vertex(root, n, base, bend * 0.78, [u, v, short ? .85 : .67]);
-    const edge = short ? SHORT_EDGE : spoon ? SPOON_EDGE : round ? ROUND_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
+    const edge = short ? SHORT_EDGE : tucked ? TUCKED_EDGE : spoon ? SPOON_EDGE
+      : round ? ROUND_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
     for (let j = 0; j < edge.length; j++) {
       const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
@@ -253,6 +258,34 @@ export class PlantShape {
           [p.x * .58 + p.y * .13, p.z * .58 - p.y * .41, .67 - .31 * t]);
       }
       if (j > 0) this.indices.push(k, k + j, k + j + 1);
+    }
+  }
+
+  /** A closed bud grows from inside the host bough. Keep the tip and
+   * shoulder in the same place as the second ring rolls in at close range. */
+  flowerBud(anchor: THREE.Vector3, facing: THREE.Vector3, angle: number, radius: number,
+    { bend, close, bough }: { bend: number; close: boolean; bough: THREE.Vector3 }): void {
+    const side = new THREE.Vector3(facing.z,0,-facing.x).normalize();
+    const up = new THREE.Vector3().crossVectors(facing, side);
+    const base = anchor.clone().lerp(bough, .24);
+    const root = this.vertex(base, facing.clone().negate(), new THREE.Color('#87403f'), bend*.91, BLOSSOM);
+    const tip = this.vertex(anchor.clone().addScaledVector(facing, 1.48*radius), facing,
+      new THREE.Color('#ffe5d6'), bend*1.1, BLOSSOM);
+    const rose = new THREE.Color('#eb5681'), pink = new THREE.Color('#ffa9b0');
+    for (let row = 0; row <= Number(close); row++) {
+      const first = root + 2 + row*5;
+      for (let i = 0; i < 5; i++) {
+        const a = angle + i * .4 * Math.PI + row*.41;
+        const n = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
+        const reach = (row ? 1.12 : .55) + .14 * Math.sin(3*a);
+        const p = anchor.clone().addScaledVector(facing, reach*radius).addScaledVector(n, (row ? .65 : .87)*radius);
+        const color = rose.clone().lerp(pink, .24 + .43 * row + .23 * Math.sin(2*a));
+        this.vertex(p, n.addScaledVector(facing, row ? .72 : .12).normalize(), color, bend*(1 + .067*row), BLOSSOM);
+        const l = first + i, r = first + (i+1)%5;
+        if (row) this.quad(l-5,r-5,l,r);
+        else this.indices.push(root,r,l);
+        if (!close || row) this.indices.push(tip,l,r);
+      }
     }
   }
 

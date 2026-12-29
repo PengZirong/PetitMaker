@@ -97,10 +97,11 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
         tip.lerp(high, .10);
       }
       const roll = (round ? .28 : .40) * (seedHash01(seed, m + 130) - .5) + .33 * sweep;
-      // Preserve the detailed notched outer fringe and the paired
-      // young shoots. Five points suffice for the supporting upper lip.
-      const spoon = detail === 2 && !silhouette && j > 0 && !short;
-      g.drape(root, axis, round ? half * 1.18 : half, [base, tip], { roll, bend, short, round, spoon });
+      // Keep paired and silhouette tips. Flatten just the leading arc
+      // of a blade where the next skirt covers it, never at close range.
+      const tucked = detail < 3 && j > 0 && !short && (outer < .8 || j === 2);
+      const spoon = detail === 2 && j > 0 && !short && !tucked;
+      g.drape(root, axis, round ? half * 1.18 : half, [base, tip], { roll, bend, short, round, spoon, tucked });
     }
   }
   g.castsShadow = true;
@@ -136,10 +137,10 @@ type Bough = readonly [azimuth: number, offset: number, rise: number, spread: nu
 const FLOWERING: readonly Bough[] = [
   // A low, spreading arm faces a short upright one. A second leader
   // clears the saddle so yaw changes the skyline, not just flower order.
-  [.09, 1.31, 1.60, .83, .46], [1.58, .94, 2.04, .61, .68],
+  [.09, 1.41, 1.67, .87, .46], [1.58, .84, 2.14, .61, .74],
   [3.42, 1.08, 1.83, .79, .55], [4.92, .86, 2.19, .85, .53],
-  [.92, .92, 2.38, .85, .55], [2.69, 1.02, 2.98, .76, .64],
-  [4.03, .74, 2.59, .61, .65], [5.83, .52, 3.24, .99, .64],
+  [.92, .98, 2.32, .85, .55], [2.69, 1.11, 2.78, .77, .64],
+  [4.03, .74, 2.59, .61, .65], [5.83, .62, 3.34, .91, .74],
 ];
 // Keep the solid clusters shallow so their lit caps cannot bury the
 // moving fan tips, even in an elevated view. Leave the leader taller.
@@ -252,25 +253,39 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
   const side = branch % 2 ? 1 : -1;
   for (let b = 0; b < count; b++) {
     const n = branch * 13 + b;
-    const bud = b % 2 === 1;
+    // Some forks carry a tight knot of buds, others bear an isolated
+    // half-open flower. Keep those stages fixed through LOD switches.
+    const closed = b === 3 || (b === 1 && branch % 2 === 1);
+    const companion = b % 2 === 1;
+    const bud = companion || (b === 2 && branch % 4 === 0);
     const pair = Math.floor(b / 2);
     // Fan later flowers to either side of the fork instead of
     // directing the second one back into the centre of the tree.
     const azimuth = pair === 0 ? 0 : pair === 1 ? 1.22 : -1.36;
-    const a = start + side * (azimuth - (bud ? .59 + .16 * size : 0));
-    const y = (pair ? .48 : .16) + .31 * (hashInts01(seed, n, 4) - .5) + (bud ? .17 : 0);
+    const a = start + side * (azimuth - (companion ? .59 + .16 * size : 0));
+    const y = (pair ? .48 : .16) + .31 * (hashInts01(seed, n, 4) - .5) + (companion ? .17 : 0);
     const lean = hashInts01(seed, n, 53) - .5;
-    const pitch = THREE.MathUtils.degToRad((bud ? 11 : 18) + 26 * hashInts01(seed, branch, b + 13));
+    const pitch = THREE.MathUtils.degToRad((pair ? 24 : 5) + 41 * hashInts01(seed, branch, b + 13));
     const normal = radial(a + .94 * lean - side * (bud ? .18 : 0), Math.cos(pitch), Math.sin(pitch));
     const roll = 2 * Math.PI * seedHash01(seed, n + 56);
-    const radius = (bud ? .138 : .278) + (bud ? .068 : .162) * size + .024 * lean;
+    const radius = (bud ? .133 : .249) + (bud ? .062 : .124) * size + .035 * lean;
     // Trace the tapered hull at this latitude. The lower band carries
     // an extra leaf lip. Only open petals clear its full thickness.
     const shell = Math.sqrt(1 - y * y) * (1 - .14 * y);
     const lip = detail ? .088 * (1 - THREE.MathUtils.smoothstep(y, .12, .47)) : 0;
     const anchor = radial(a, spread * (shell + lip), y * height)
       .add(center).addScaledVector(normal, radius * (bud ? .013 : .19));
-    g.blossom(anchor, normal, roll, radius, { bend: (.021 + .006 * size) * center.y, close: detail === 3, bough: detail >= 2 ? center : undefined });
+    const bend = (.021 + .006 * size) * center.y, close = detail === 3;
+    if (closed) {
+      g.flowerBud(anchor, normal, roll, radius, { bend, close, bough: center });
+      if (b === 1 && branch !== 5) {
+        const twin = radial(a - side * .36, spread * (shell + lip), (y - .18) * height).add(center);
+        const outward = radial(a - side * .53, .94, .34).normalize();
+        g.flowerBud(twin, outward, -roll, radius * .71, { bend, close, bough: center });
+      }
+    } else {
+      g.blossom(anchor, normal, roll, radius, { bend, close, bough: detail >= 2 ? center : undefined });
+    }
   }
 }
 
@@ -345,7 +360,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       + .29 * (seedHash01(seed, i + 32) - .5) : 0;
     const h = form ? form[2] : pine ? 1.64 + 1.95 * layer : 1.78 + rise + 1.74 * layer + 0.19 * (size - 0.5)
       + (fan ? 0.095 * Math.sin(phase * 2.72) : 0);
-    const offset = form ? form[1] : pine ? .077 + .165 * size : top ? (mango ? .41 : broad ? .29 : .2) : broad
+    const offset = form ? form[1] : pine ? .091 + .28 * size : top ? (mango ? .41 : broad ? .29 : .2) : broad
       ? .88 + .41 * seedHash01(seed, i + 12) - layer * .36
       : 1.18 - layer * 0.39 + 0.13 * Math.sin(phase * 1.63);
     const center = radial(phase, offset, h);
@@ -372,6 +387,12 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const joint = new THREE.Vector3(0.046, (mango ? 1.16 : .93) + i * 0.089, 0);
       const elbow = radial(phase + (fan ? habit.twist * 1.24 : .15), offset * .59, h - .5);
       if (fan) joint.x += .065;
+      if (peach) {
+        // Start at varying heights on the bowed stock. Opposite forks
+        // rise sharply or bow outwards underneath the lower flower sprays.
+        joint.y += .12 * Math.cos(phase*2);
+        elbow.add(radial(phase + Math.PI / 2, .22 * Math.cos(phase + i), .14 * Math.sin(phase)));
+      }
       if ((mango || orchard) && detail > 1) {
         // Open the lower fork on alternating sides while keeping the
         // elbow tucked in the skirt and the joint embedded in the stock.
@@ -452,7 +473,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         const v = seedHash01(seed + i, k);
         const a = phase + (k + .39*(v-.5)) * 2 * Math.PI / count;
         // Bent tips fall in broken clusters instead of identical rings.
-        const flank = Math.sin(a*3. + phase) * .5 + .5;
+        const flank = .5 + .33 * Math.sin(a*3 + phase) + .17 * Math.cos(a - phase);
         const anchor = radial(a, spread * .86, height * (.11 + v * .16)).add(center);
         const tip = low.clone().lerp(high, .13 + v * .31 + .29*flank);
         g.drape(anchor, radial(a, spread * (.28 + .235*flank), -height * (.536 + v * .41 + .28*flank)),
@@ -472,7 +493,10 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       for (let j = -1; j <= 1; j++) {
         const axis = radial(a + j * 0.66, length * (j ? 0.81 : 1),
           -.16 - j * .039);
-        g.oval(anchor, axis, length * .25, [color, tip], 0.025 * h);
+        if (detail === 2 && j !== 0) {
+          // Flanking needles roll around a central oval in opposite directions.
+          g.drape(anchor, axis, length * .25, [color, tip], { bend: .025 * h, roll: j*.15, round: true });
+        } else g.oval(anchor, axis, length * .25, [color, tip], .025 * h);
       }
     }
     if (peach) {
