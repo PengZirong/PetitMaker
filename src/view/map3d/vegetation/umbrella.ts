@@ -71,8 +71,8 @@ export function umbrellaCrown(id: UmbrellaTree, bounds: THREE.Box3, detail: Tree
   const bottle = detail > 1 && id === 'tree-baobab';
   const shoulder = waist.clone().lerp(fork, .72);
   shoulder.x += pine ? .14 : -.06;
-  const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), bottle ? .53 : root]];
-  if (detail > 1) base.push([waist.clone().multiplyScalar(bottle ? .47 : .32), root * (bottle ? 1.04 : 1.135)]);
+  const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), bottle ? .568 : root]];
+  if (detail > 1) base.push([waist.clone().multiplyScalar(bottle ? .39 : .32), root * (bottle ? 1.04 : 1.135)]);
   g.trunk([...base, [waist, root * (bottle ? .69 : .79)], [shoulder, neck * .92],
     [fork, neck * 1.11], [leader, .11]], wood, detail > 1);
   if (bottle) {
@@ -93,7 +93,7 @@ export function umbrellaCrown(id: UmbrellaTree, bounds: THREE.Box3, detail: Tree
     const joint = radial(a + .49 * (habit - .5), spread * .63, rise - height * .94);
     const origin = fork.clone().lerp(leader, i * .073);
     if (detail) {
-      g.branch(origin, joint, [neck * .54, .092], wood, { sides: 5 });
+      g.branch(origin, joint, [neck * .54, .092], wood, { sides: i < 3 ? 5 : 4 });
       // The last, thin segment disappears inside the foliage shell.
       g.branch(joint, center, [.10, .046], wood, { sides: 3 });
     } else g.branch(origin, center, [.139, .044], wood, { sides: 3 });

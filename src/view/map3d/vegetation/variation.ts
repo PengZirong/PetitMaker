@@ -23,6 +23,15 @@ const fruitHabits = [
   new THREE.Vector3(.89, .96, .98),
   new THREE.Vector3(1, .87, .91),
 ];
+// A low-discrepancy rotation through the four crown profiles. A move
+// of two or three cells along either axis carries the next tree beyond
+// one profile, while a little jitter keeps longer rows from repeating.
+function orchardHabit(x: number, z: number, apple: boolean): THREE.Vector3 {
+  const noise = hashInts01(89, x, z);
+  // Keep the spread of the low apple boughs over adjoining flower beds.
+  const phase = apple ? noise : (x * .15849365 + z * .19098301) / 8 + .06 * noise;
+  return fruitHabits[Math.floor((phase - Math.floor(phase)) * fruitHabits.length)]!;
+}
 const canonical = new THREE.Matrix4();
 const individual = new THREE.Matrix4();
 
@@ -66,7 +75,7 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(flowering ? floweringSpread : spreading);
     } else if (orchard || mango || mesh.name === 'm:tree-avocado') {
-      individual.scale(fruitHabits[Math.floor(hashInts01(89, x, z) * fruitHabits.length)]!);
+      individual.scale(orchardHabit(x, z, mesh.name === 'm:tree-apple'));
     }
     if (restore && !matches(array, i, individual)) continue;
     writeMatrix(group, i, restore ? canonical : individual);

@@ -155,17 +155,21 @@ export class PlantShape {
       const ambient = j === 0 ? .56 : j === 1 ? 1.08 : j === 2 ? .88 : .64;
       // Three rounded buttresses meet a single, continuous soil line.
       // The second ring projects farthest before rolling into the waist.
-      const relief = lobed ? (j === 0 ? .252 : j === 1 ? .248 : j === 2 ? .116 : .056) : j ? .056 : .14;
+      const relief = lobed ? (j === 0 ? .31 : j === 1 ? .32 : j === 2 ? .116 : .056) : j ? .056 : .14;
       const slope = lobed && j < 3 ? (j === 0 ? -.22 : .39) : j === 0 ? .33 : .07;
       for (let i = 0; i < sides; i++) {
         const a = i * Math.PI * 2 / sides + j * .084;
         const grain = Math.sin(a * 3 + .61) * .72 + .28 * Math.cos(a * 4);
-        const point = radial(a, radius * (1 + grain * relief), 0).add(center);
+        // Stagger the toe crests instead of projecting a single horizontal
+        // rim around the foot. Keep the entire first ring at soil height.
+        const arch = lobed && j === 1 ? .34 * grain * center.y : 0;
+        const point = radial(a, radius * (1 + grain * relief), arch).add(center);
         const ridge = lobed ? relief * (1.12 * Math.sin(4 * a) - 2.16 * Math.cos(3 * a + .61)) : grain * .15;
-        const normal = radial(a + ridge, 1, slope).normalize();
+        const roll = lobed && j === 1 ? .45 * grain : 0;
+        const normal = radial(a + ridge, 1, slope + roll).normalize();
         // Root valleys occlude skylight close to the ground. Fade that
         // contact tone before the first fork, even on a deep trunk.
-        const contact = lobed && j < 2 ? (j ? .74 : .47) + .19*grain : 1;
+        const contact = lobed && j < 2 ? (j ? .73 : .43) + .30*grain : 1;
         const color = bark.clone().multiplyScalar(ambient * contact * (1 + .25 * grain));
         color.r *= 1 + .08 * Math.cos(a + j);
         this.vertex(point, normal, color, 0);

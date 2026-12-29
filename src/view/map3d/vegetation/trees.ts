@@ -279,13 +279,18 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
   } else {
     const lobed = peach && detail >= 2;
     if (lobed) fruitStock(g, fork, wood, { detail, seed, mango, flowering: true });
-    else g.trunk([[new THREE.Vector3(), rootRadius], [waist, .216 * girth], [fork, .185 * girth],
+    else if (fan && detail >= 2) {
+      // Bind the golden tree's former five root spikes into a single,
+      // smooth stock. Four-sided inner limbs pay for the extra ring.
+      g.trunk([[new THREE.Vector3(), rootRadius], [waist.clone().multiplyScalar(.37), rootRadius * 1.08],
+        [waist, .237 * girth], [fork, .185 * girth], [new THREE.Vector3(-.12, 2.65, 0), .058]], wood, true);
+    } else g.trunk([[new THREE.Vector3(), rootRadius], [waist, .216 * girth], [fork, .185 * girth],
       [new THREE.Vector3(-.12, 2.65, 0), .058]], wood);
     if (detail >= 2) {
       for (let i = 0; i < 5; i++) {
         const angle = i*1.257 + .3, t = seedHash01(seed, i + 240);
         const root = radial(angle, rootRadius + (ginkgo ? .099 : .024) + .033*t, lobed ? .002 : .021);
-        if (!lobed) g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
+        if (!lobed && !fan) g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
         if (i%2 === 0) {
           g.leaf(root,radial(angle+.42,.123,.127+.061*t),.056,
             [new THREE.Color('#406332'),new THREE.Color('#9ac245')],[.026]);
@@ -347,10 +352,10 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         joint.y += .092 * Math.sin(phase + i);
         elbow.add(radial(phase + 1.57, .15 * Math.cos(phase + i), -.064 * (1 - layer)));
       }
-      g.branch(joint, elbow, mango ? [.255, .15] : fan ? [.145, .093] : [.12, .077], wood, { sides: 5 });
+      g.branch(joint, elbow, mango ? [.255, .15] : fan ? [.145, .093] : [.12, .077], wood, { sides: fan || broad ? 4 : 5 });
       // Branch tips under dense fruiting crowns overlap the sun silhouette.
       g.castsShadow = !broad;
-      g.branch(elbow, center, mango ? [.16, .066] : fan ? [.102, .043] : [.084, .046], wood, { sides: peach ? 3 : 4 });
+      g.branch(elbow, center, mango ? [.16, .066] : fan ? [.102, .043] : [.084, .046], wood, { sides: peach || broad ? 3 : 4 });
       g.castsShadow = true;
     }
     const sides = (peach || ginkgo) && !detail ? 5 : (fan || peach ? [6, 6, 7, 9] : [6, 8, 10, 12])[detail]!;
@@ -464,11 +469,15 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         // forks. The stalk and calyx follow the same fruit.
         const lift = Math.max(0, 1.67 - fruit.y);
         const upper = THREE.MathUtils.smoothstep(fruit.y, 1.8, 2.18);
-        fruit.add(radial(phase, -.47 * lift - .32 * upper, .77 * lift + .08 * upper));
+        // Let the outward-facing tips peek through the leaf lip while
+        // keeping the lowest and most sheltered fruit clear of underplanting.
+        const exposed = i === 1 || i === 3;
+        fruit.add(radial(phase, -.47 * lift - (exposed ? .14 : .32) * upper,
+          .77 * lift + (exposed ? -.04 : .08) * upper));
         fruit.add(radial(phase + Math.PI / 2, .23 * (size - .5), 0));
       }
       const stalk = radial(phase, spread * 0.62, height * (mango ? .26 : -.09)).add(center);
-      const radius = .181 + .027 * size;
+      const radius = mango ? .163 + .063 * size : .181 + .027 * size;
       const pedicel = fruit.clone().add(new THREE.Vector3(0, mango ? radius * 1.23 : .076, 0));
       if (mango) {
         const knuckle = radial(phase, -.068, .14).add(pedicel);

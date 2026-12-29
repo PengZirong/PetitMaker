@@ -141,3 +141,52 @@ it('reserves the bark and fruit surface coordinates for the orchard', () => {
     geo.dispose();
   }
 });
+
+it('separates adjacent fruit crown profiles in two- and three-cell rows, including negative coordinates', () => {
+  const geo = new THREE.BoxGeometry();
+  const material = new THREE.MeshLambertMaterial();
+  for (const [dx, dz] of [[2, 0], [3, 0], [0, 2], [0, 3]] as const) {
+    const instances = Array.from({ length: 48 }, (_, i) => ({
+      x: dx * i - 42, y: 0, z: dz * i - 55.5, rotationY: Math.PI,
+      scaleX: 1, scaleY: 1, scaleZ: 1, color: [1, 1, 1] as const,
+    }));
+    const mesh = new THREE.InstancedMesh(geo, material, instances.length);
+    const group = { mesh, geo, instances, boundsStale: false, capacity: mesh.count, isModel: true };
+    const m = new THREE.Matrix4(), scale = new THREE.Vector3();
+    instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(m, inst)));
+    const original = mesh.instanceMatrix.array.slice();
+    for (const name of ['m:tree-avocado', 'm:tree-mango', 'm:tree-plum']) {
+      mesh.name = name;
+      varyTrees(group);
+      const aspects = instances.map((_, i) => {
+        mesh.getMatrixAt(i, m);
+        scale.setFromMatrixScale(m);
+        return (scale.x / scale.z).toFixed(2);
+      });
+      expect(new Set(aspects).size).toBe(4);
+      expect(aspects.every((v, i) => v !== aspects[i - 1])).toBe(true);
+      varyTrees(group, true);
+      expect(mesh.instanceMatrix.array).toEqual(original);
+    }
+    mesh.dispose();
+  }
+  geo.dispose();
+  material.dispose();
+});
+
+it('arches the baobab and golden root shoulders above a level footprint within the old triangle budget', () => {
+  for (const [id, budget] of [['tree-baobab', 938], ['tree-ginkgo', 1436], ['tree-flame', 1616]] as const) {
+    const geo = crown(id, box, 2)!;
+    const pos = geo.getAttribute('position');
+    const shoulders = [];
+    for (let i = 0; i < 12; i++) {
+      expect(pos.getY(i)).toBeCloseTo(0);
+      shoulders.push(pos.getY(12 + i));
+      expect(pos.getY(12 + i)).toBeGreaterThan(0);
+      expect(pos.getY(12 + i)).toBeLessThan(pos.getY(24 + i));
+    }
+    expect(Math.max(...shoulders) - Math.min(...shoulders)).toBeGreaterThan(.06);
+    expect(geo.index!.count / 3).toBeLessThan(budget);
+    geo.dispose();
+  }
+});
