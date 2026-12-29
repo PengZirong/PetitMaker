@@ -13,7 +13,7 @@ const rows = {
   G:['果园步道','P10','P10','P18','P18'],
   H:['池畔聚落','P17','A','P6','P17'],
   F:['大型街区','P19','P16','P21','P19'],
-  A:['河谷','A','A'], B:['庭院','B','B'], C:['密林','C','P9'], D:['海岸','D','P12'],
+  A:['河谷','A','A'], B:['庭院','B','B','R2'], C:['密林','C','P9'], D:['海岸','D','P12','D','D','P12'],
 }
 const read = path => JSON.parse(readFileSync(path+'.json','utf8'))
 const background = '#142625', width = 704, height = 396, pad = 16
@@ -36,8 +36,8 @@ const load = async (path,ref) => {
   const im=sharp(path+'.png')
   return im.resize(width,height,{fit:ref?'contain':'fill',background}).png().toBuffer()
 }
-const refs = key => join(root,key.startsWith('P')?'extra-refs':'players',key)
-const labels = {medium:'原中景',focus:'近景',side:'侧视',probe:'局部复测',player:'参考构图'}
+const refs = key => join(root,key.length>1?'extra-refs':'players',key)
+const labels = {medium:'原中景',focus:'近景',side:'侧视',probe:'局部复测',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
 const headings = ['玩家实机  /  异图参考',...(hasPair?['R'+(round-1)+'  /  HQ']:[]),'R'+round+'  /  HQ']
 const header = () => headings.map((h,i)=>text(h,left(i),13,28,i===headings.length-1?'#f5d18b':undefined))
 for (const group of ['EGHF','ABCD']){
@@ -45,10 +45,12 @@ for (const group of ['EGHF','ABCD']){
   if(!maps.length) continue
   const core = group==='ABCD'
   const series = core?'field':'district'
-  const angles = core?['player','medium']:['medium','focus','side',...(round>=36?['probe']:[])]
+  const views = core?['player','medium']:['medium','focus','side',...(round>=36?['probe']:[])]
   const all = header()
   for(const [i,k] of maps.entries()){
+    const angles = views.concat(({B:['house'],D:['shore','surf','pier']})[k]??[])
     const items = header()
+    if(k==='B')items[0]=text('玩家实机  /  R2 为官网参考',pad,13,28)
     for(const [j,v] of angles.entries()){
       const key = k+'-'+v+'-hq'
       const base = n => join(root,series+n,key)
