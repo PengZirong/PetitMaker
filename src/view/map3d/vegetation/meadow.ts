@@ -130,12 +130,14 @@ class MeadowBatch {
   private placements = new Float32Array(128 * 16);
   private readonly visible: Uint16Array;
   private readonly margin: number;
+  private readonly reachSquared: number;
   count = 0;
 
   constructor(kind: Kind, mat: THREE.Material) {
     const span = longGrass(kind) ? radius : MEADOW_REACH + tile/2 + 1;
     const capacity = (span * 2) ** 2;
     this.visible = new Uint16Array(capacity);
+    this.reachSquared = ((longGrass(kind) ? SEDGE_REACH : MEADOW_REACH) + .001) ** 2;
     this.margin = kind === 'sedge' ? .76 : kind === 'flowers' || kind === 'rim' ? .65 : .43;
     const mesh = this.mesh = new THREE.InstancedMesh(groundShape(kind), mat, capacity);
     mesh.name = 'meadow:' + kind;
@@ -157,7 +159,7 @@ class MeadowBatch {
     matrix.toArray(this.placements, 16 * this.count++);
   }
 
-  select(planes: THREE.Plane[] | undefined, rebuild: boolean): void {
+  select(planes: THREE.Plane[] | undefined, rebuild: boolean, focus: THREE.Vector3): void {
     const { placements, visible, mesh } = this;
     const buffer = mesh.instanceMatrix;
     let n = 0, dirty = rebuild;
@@ -165,6 +167,10 @@ class MeadowBatch {
       const offset = 16 * i;
       if (planes) {
         const x = placements[offset + 12]!, y = placements[offset + 13]!, z = placements[offset + 14]!;
+        // The shader scales every vertex, including displaced tips, to
+        // the root past this radius. Omit only zero-area triangles and
+        // allow a small guard for the GPU's float32 distance.
+        if ((x-focus.x)**2 + (z-focus.z)**2 > this.reachSquared) continue;
         // Include the scale, lean and maximum gust of the whole blade.
         // Sloping frusta need root Y as well.
         // Only test the four side planes: fitNear runs later in the frame.
@@ -203,6 +209,7 @@ export class Meadow {
   private clip = new THREE.Matrix4();
   private lastClip = new THREE.Matrix4();
   private clipped = false;
+  private lastFocus = new THREE.Vector2();
   private state?: GridState;
   private blocked: Uint8Array = new Uint8Array(0);
   private objects = -1;
@@ -226,12 +233,14 @@ export class Meadow {
     if (camera) {
       camera.updateWorldMatrix(true,false);
       this.clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-      if (!rebuild && this.clipped && this.clip.equals(this.lastClip)) return;
+      if (!rebuild && this.clipped && this.clip.equals(this.lastClip) &&
+          this.lastFocus.x === focus.x && this.lastFocus.y === focus.z) return;
+      this.lastFocus.set(focus.x,focus.z);
       this.lastClip.copy(this.clip);
       this.frustum.setFromProjectionMatrix(this.clip);
     } else if (!rebuild && !this.clipped) return;
     this.clipped = !!camera;
-    for (const batch of this.batches.values()) batch.select(camera ? this.frustum.planes : undefined,rebuild);
+    for (const batch of this.batches.values()) batch.select(camera ? this.frustum.planes : undefined,rebuild,focus);
   }
 
   private place(state: GridState, focus: THREE.Vector3): boolean {

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { makeState, setTerrain } from '../../_support/map-state';
 import { TerrainType } from '../../../core/model/types';
-import { Meadow } from '../../../view/map3d/vegetation/meadow';
+import { Meadow, MEADOW_REACH, SEDGE_REACH } from '../../../view/map3d/vegetation/meadow';
 
 it('keeps wind-bent meadow edges, clipped roots, and stable slots across lens changes', () => {
   const state = makeState(144,144);
@@ -39,6 +39,8 @@ it('keeps wind-bent meadow edges, clipped roots, and stable slots across lens ch
       let missed = 0, furthest = 0;
       for (const m of original[i]!) {
         root.setFromMatrixPosition(m);
+        const reach = geo.getAttribute('aLeafPaint').getZ(0) < -2.5 ? SEDGE_REACH : MEADOW_REACH;
+        if (Math.hypot(root.x-focus.x,root.z-focus.z) > reach + .001) continue;
         const present = seen.has(m.elements.join(','));
         for (let j = 0; j < position.count; j++) {
           for (const gust of [-1.33,1.33]) {
@@ -146,5 +148,30 @@ it('keeps clustered wildflowers inside their tile in a full gust and clears edit
   expect(updated.size).toBeGreaterThan(0);
   for (const id of [a,b,c]) expect(updated.has(id)).toBe(false);
   grass.dispose();
+  mat.dispose();
+});
+
+it('reselects fully faded sprays on focus changes with a stationary lens', () => {
+  const state = makeState(144,144), scene = new THREE.Scene(), mat = new THREE.MeshLambertMaterial();
+  const field = new Meadow(scene,mat);
+  const camera = new THREE.PerspectiveCamera(90,1,.1,1500);
+  camera.position.set(0,80,0);
+  camera.lookAt(0,0,0);
+  const focus = new THREE.Vector3(), point = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  field.update(state,focus);
+  const flowers = scene.getObjectByName('meadow:flowers') as THREE.InstancedMesh;
+  const read = () => Array.from({length:flowers.count},(_,i) => {
+    flowers.getMatrixAt(i,matrix);
+    return point.setFromMatrixPosition(matrix).clone();
+  });
+  const all = read();
+  for (const x of [-3,3,0]) {
+    focus.x = x;
+    field.update(state,focus,camera);
+    const expected = all.filter(p=>Math.hypot(p.x-x,p.z) <= SEDGE_REACH+.001);
+    expect(expected.length).toBeLessThan(all.length);
+    expect(read()).toEqual(expected);
+  }
+  field.dispose();
   mat.dispose();
 });
