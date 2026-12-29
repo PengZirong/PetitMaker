@@ -9,10 +9,10 @@ const round = Number(arg)
 assert(Number.isInteger(round) && round >= 32)
 const hasPair = round > 32
 const rows = {
-  E:['阶地住宅','P2','P2','P15'],
-  G:['果园步道','P10','P10','P18'],
-  H:['池畔聚落','P17','A','P6'],
-  F:['大型街区','P19','P16','P21'],
+  E:['阶地住宅','P2','P2','P15','P2'],
+  G:['果园步道','P10','P10','P18','P18'],
+  H:['池畔聚落','P17','A','P6','P17'],
+  F:['大型街区','P19','P16','P21','P19'],
   A:['河谷','A','A'], B:['庭院','B','B'], C:['密林','C','P9'], D:['海岸','D','P12'],
 }
 const read = path => JSON.parse(readFileSync(path+'.json','utf8'))
@@ -37,7 +37,7 @@ const load = async (path,ref) => {
   return im.resize(width,height,{fit:ref?'contain':'fill',background}).png().toBuffer()
 }
 const refs = key => join(root,key.startsWith('P')?'extra-refs':'players',key)
-const labels = {medium:'原中景',focus:'近景',side:'侧视',player:'参考构图'}
+const labels = {medium:'原中景',focus:'近景',side:'侧视',probe:'局部复测',player:'参考构图'}
 const headings = ['玩家实机  /  异图参考',...(hasPair?['R'+(round-1)+'  /  HQ']:[]),'R'+round+'  /  HQ']
 const header = () => headings.map((h,i)=>text(h,left(i),13,28,i===headings.length-1?'#f5d18b':undefined))
 for (const group of ['EGHF','ABCD']){
@@ -45,7 +45,7 @@ for (const group of ['EGHF','ABCD']){
   if(!maps.length) continue
   const core = group==='ABCD'
   const series = core?'field':'district'
-  const angles = core?['player','medium']:['medium','focus','side']
+  const angles = core?['player','medium']:['medium','focus','side',...(round>=36?['probe']:[])]
   const all = header()
   for(const [i,k] of maps.entries()){
     const items = header()

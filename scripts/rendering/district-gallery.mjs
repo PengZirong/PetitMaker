@@ -7,10 +7,10 @@ const last=Number(process.argv[2]), root=process.argv[3]||'artifacts'
 assert(Number.isInteger(last) && last>32)
 const path=(file)=>join(root,'visual-regression',file)
 const scenes={
-  E:['阶地住宅','P2','P2','P15'],
-  G:['果园步道','P10','P10','P18'],
-  H:['池畔聚落','P17','A','P6'],
-  F:['大型街区','P19','P16','P21'],
+  E:['阶地住宅','P2','P2','P15','P2'],
+  G:['果园步道','P10','P10','P18','P18'],
+  H:['池畔聚落','P17','A','P6','P17'],
+  F:['大型街区','P19','P16','P21','P19'],
   A:['河谷','A','A'],B:['庭院','B','B','R2'],C:['密林','C','P9'],D:['海岸','D','P12','D','D','P12'],
 }
 const rounds=Array.from({length:last-32},(_,i)=>last-i)
@@ -23,10 +23,10 @@ for(const review of ['district-review','four-scene-review']){
     if(current&&row)scores[current+row[1]]=row[2]
   }
 }
-const names={medium:'原中景',focus:'近景',side:'侧视',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
+const names={medium:'原中景',focus:'近景',side:'侧视',probe:'局部复测',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
 for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scenes)){
   const core='ABCD'.includes(key), dir=core?'field':'district'
-  const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side']
+  const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side',...(n>=36?['probe']:[])]
   const pair=(view,ext)=>[n-1,n].map(i=>dir+i+'/'+key+'-'+view+'-hq.'+ext)
   const clips=pair(core?'player':'focus','mp4')
   const shots=views.map((view,i)=>{
