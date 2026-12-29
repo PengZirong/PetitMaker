@@ -152,6 +152,37 @@ it('closes the river skirt around four exposed corners with no loose edges along
   expect([...perimeter.values()].every(n=>n===2)).toBe(true);
 });
 
+it('starts an outward river turn before the dry grid corner and keeps the toe outside the slab', () => {
+  const state = makeState(12,12);
+  for (let y=5;y<=7;y++) for (let x=5;x<=7;x++) {
+    if (x!==6 || y!==6) setTerrain(state,x,y,TerrainType.Water,0);
+  }
+  const before = surfaceAt(state,.49,.49);
+  const { ground, water } = buildChunkTerrain(state,0,0,true);
+  expect(water).toEqual(buildChunkTerrain(state,0,0).water);
+  const pos = ground.positions;
+  for (const sx of [-1,1]) for (const sz of [-1,1]) {
+    const arc = new Map<number,number>();
+    for (let i=0;i<pos.length;i+=3) {
+      if (pos[i+1] !== SEA_Y-.033) continue;
+      const x = sx*pos[i]!, z = sz*pos[i+2]!;
+      if (Math.min(x,z)>.35 && Math.max(x,z)<.65) arc.set(x,z);
+    }
+    const samples = [...arc].sort(([a],[b])=>a-b);
+    // The same four facets as before now cover a wider approach.
+    expect(samples).toHaveLength(5);
+    expect(samples[0]![0]).toBeLessThan(.4);
+    expect(samples[4]![1]).toBeLessThan(.4);
+    expect(samples[2]![0]).toBeCloseTo(samples[2]![1],5);
+    expect(samples[2]![0]).toBeLessThan(.565);
+    for (const [x,z] of samples) {
+      expect(Math.max(x,z)).toBeGreaterThan(.5);
+      expect(Math.max(x,z)).toBeLessThan(.64);
+    }
+  }
+  expect(surfaceAt(state,.49,.49)).toEqual(before);
+});
+
 it('backs the beach slope with a single vertical wall instead of an intersecting second bevel', () => {
   const state = makeState(16,16);
   for (let x=0; x<16; x++) {
@@ -238,4 +269,37 @@ it('matches both edges of a rounded river wall where its bend and run meet acros
   const bend = seam(0);
   expect(bend).toHaveLength(1);
   expect(bend).toEqual(seam(1));
+});
+
+it('bridges a run of single-cell steps with a diagonal and two watertight fillets', () => {
+  const state = makeState(32,32);
+  for (let row=-7; row<=7; row++) for (let x=-2; x<=2; x++) {
+    setTerrain(state,16-row+x,16+row,TerrainType.Water,0);
+  }
+  const skirt = new Map<string,number>();
+  const bends = new Set<number>();
+  for (const cx of [0,1]) for (const cz of [0,1]) {
+    const { ground, water } = buildChunkTerrain(state,cx,cz,true);
+    expect(water).toEqual(buildChunkTerrain(state,cx,cz).water);
+    const { positions:p, index } = ground;
+    for (let i=0;i<index.length;i+=3) {
+      const ends = index.slice(i,i+3).filter(k => p[3*k+1]===SEA_Y-.033)
+        .map(k => p[3*k]!.toFixed(5)+','+p[3*k+2]!.toFixed(5));
+      if (ends.length!==2) continue;
+      const edge = ends.sort().join('/');
+      skirt.set(edge,1+(skirt.get(edge) ?? 0));
+    }
+    for (let i=0;i<p.length;i+=3) {
+      // Left-hand bank, away from the two ends. Every step has a
+      // half-grid root and a diagonal centre just under the dry crest.
+      const x = p[i]!, y = p[i+1]!, z = p[i+2]!;
+      const row = Math.round(z+.5);
+      if (Math.abs(row)>5 || Math.abs(y-(GROUND_SLAB_Y-.011))>1e-7) continue;
+      const dx = x+row+2.5, dz = z-row+.5;
+      if (Math.abs(dx-dz)<1e-6 && dx>.18 && dx<.21) bends.add(row);
+    }
+  }
+  expect(bends.size).toBe(11);
+  expect(skirt.size).toBeGreaterThan(0);
+  expect([...skirt.values()].every(n=>n===2)).toBe(true);
 });

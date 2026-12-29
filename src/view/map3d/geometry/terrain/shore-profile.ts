@@ -118,16 +118,26 @@ function canBend(r: Region, at: Along): boolean {
 // Each directed loop visits a corner once, at the start of the outgoing edge.
 function bend(r: Region, at: Along, seed: number, color: Rgb, bottom: number): void {
   const reach = .5;
-  const arcLength = Math.PI * .5 * reach;
+  // Roll into a short diagonal, then roll back to the second tangent.
+  // A single quarter circle leaves alternating square steps along a
+  // diagonal bank. The two fillets fit the same two half-cell edges.
+  const radius = .30;
+  const arcLength = Math.PI * .5 * radius + Math.SQRT2 * (reach-radius);
   const around: Along = (distance, extra, h) => {
     const t = distance / arcLength;
     if (t === 0) return at(extra, reach, h);
     if (t === 1) return at(reach, extra, h);
-    const angle = Math.PI * .5 * t;
-    const s = reach * (1 - Math.cos(angle)), out = reach * (1 - Math.sin(angle));
-    const ripple = .006 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t)**2;
-    return at(s+(extra+ripple)*Math.cos(angle),out+(extra+ripple)*Math.sin(angle),
-      h - .011*Math.sin(Math.PI*t));
+    // Mirror about the middle. Three segments on each fillet, biased
+    // toward the straight run, leave two for the slanted section.
+    const u = Math.min(t,1-t);
+    const q = Math.min(1,u/.375);
+    const angle = Math.PI/4 * q*(.5+.5*q);
+    const diagonal = Math.max(0,u-.375) * 4 * (reach-radius);
+    const ripple = .006 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t)**4;
+    const inner = radius - extra - ripple;
+    const s = radius - inner*Math.cos(angle) + diagonal;
+    const out = reach - inner*Math.sin(angle) - diagonal;
+    return at(t>.5 ? out : s,t>.5 ? s : out,h - .011*Math.sin(Math.PI*t));
   };
   const edge = (t: number) => {
     const d = t*arcLength;
@@ -201,26 +211,42 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
   };
   const inlet = !sea && inside(-.02);
   const outlet = !sea && inside(length+.02);
-  const profile = (p: Pt, sign: number): [Point, Point, Point, Point] => {
-    const [x, z] = p;
-    const u = x + sign * dx * .012, v = z + sign * dz * .012;
-    const straight = sign === 0 || (wet(u - dz * .001, v + dx * .001) && !wet(u + dz * .001, v - dx * .001));
+  const endShape = ([x,z]: Pt, sign: -1 | 1) => {
+    const point = (s: number, side: number) => wet(x+dx*s-dz*side,z+dz*s+dx*side);
+    if (point(sign*.012,.001) && !point(sign*.012,-.001)) return 'run';
     // At an outside turn the banks have different normals. Sweep the
     // shoulder from one normal to the other, leaving the original top and
     // floor vertices fixed. Require three wet quadrants at both scales;
     // narrow cuts and diagonals retain their authored boundary.
-    const exposed = !sea && !straight && (dx === 0 || dz === 0) && [.02,.14].every(d => {
+    const exposed = !sea && (dx === 0 || dz === 0) && [.02,.14].every(d => {
       const forward = sign*d;
-      const point = (s: number, side: number) => wet(x+dx*s-dz*side,z+dz*s+dx*side);
       return point(forward,d) && point(forward,-d) && point(-forward,d) && !point(-forward,-d);
     });
+    if (!exposed) return 'closed';
+    // Require a quarter-cell of straight bank on BOTH sides before
+    // moving the tangent. The opposite chunk asks in the reverse frame.
+    return point(-sign*.25,.017) && !point(-sign*.25,-.017)
+      && point(sign*.017,-.25) && !point(-sign*.017,-.25) ? 'round' : 'corner';
+  };
+  const start = endShape(a,-1), end = endShape(b,1);
+  const profile = (p: Pt, sign: number): [Point, Point, Point, Point] => {
+    const [x, z] = p;
+    const shape = sign < 0 ? start : sign > 0 ? end : 'run';
+    const exposed = shape === 'round' || shape === 'corner';
     const section = sea ? { depth: .045+.092*sample(x,z), height: .021+.039*sample(z-4,x) } : riverSection(x,z);
     // Keep narrow authored inlets behind the water contour.
     const tuck = !sign && (inlet || outlet) && length <= .52 ? .24 : 1;
-    const depth = exposed ? .118 : straight ? tuck*section.depth : 0;
-    const toe: Point = [x - dz * depth, SEA_Y - .033, z + dx * depth];
+    // Widen the outside turn without widening the river lip. The arc
+    // centre moves into the dry quadrant, so its tangents fall BEFORE
+    // the grid corner. Its inner radius still clears the original root.
+    const inset = shape === 'round' ? .114 : 0;
+    const tangent = !sign && (start === 'round' || end === 'round');
+    const reach = tangent ? .112 + .15*(section.depth-.094) : section.depth;
+    const depth = exposed ? .118 : shape === 'run' ? tuck*reach : 0;
+    const tx = x - sign*dx*inset, tz = z - sign*dz*inset;
+    const toe: Point = [tx - dz*depth, SEA_Y-.033, tz + dx*depth];
     const shoulder = depth * (sea ? .56 : .78);
-    const ledge: Point = [x - dz * shoulder, section.height, z + dx * shoulder];
+    const ledge: Point = [tx - dz*shoulder, section.height, tz + dx*shoulder];
     const top: Point = [x,GROUND_SLAB_Y,z], base: Point = [x,bottom,z];
     if (exposed && sign < 0) {
       let low = toe, high = ledge;
@@ -229,7 +255,8 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
       wall(low,high);
       for (let k = 1; k <= 4; k++) {
         const angle = k*Math.PI/8;
-        const radial = (radius: number, y: number) => at(-radius*Math.sin(angle),radius*Math.cos(angle),y);
+        const radial = (radius: number, y: number) => k === 4 ? at(-radius,-inset,y)
+          : at(inset-(radius+inset)*Math.sin(angle),(radius+inset)*Math.cos(angle)-inset,y);
         const foot = radial(depth,toe[1]), rim = radial(shoulder,ledge[1]);
         const n = mesh.positions.length/3;
         mesh.positions.push(...top,...high,...rim,...base,...foot,...low);
