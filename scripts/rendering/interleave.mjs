@@ -2,7 +2,8 @@
 // node scripts/rendering/interleave.mjs 42 /path/to/R32 /path/to/R40 [ABCDEH]
 import {fork,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
-import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
+import {setTimeout as delay} from 'node:timers/promises'
+import {existsSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import assert from 'node:assert/strict'
 const [version,first,second,...selection]=process.argv.slice(2)
@@ -10,6 +11,12 @@ const maps=selection.join('')||'ABCDEH'
 assert(Number(version)>40 && first && second && /^[A-J]+$/.test(maps))
 const root=resolve('artifacts/visual-regression/interleaved'+version)
 mkdirSync(root,{recursive:true})
+// Let external capture jobs release the machine before starting a run.
+const start=Date.now()
+while(existsSync(join(root,'.hold'))){
+  if(Date.now()-start>900000)throw Error('Timing host still busy after 15 minutes')
+  await delay(2000)
+}
 const rounds=[32,40,Number(version)]
 const work=[first,second,process.cwd()]
 const ports=[5194,5193,5173]

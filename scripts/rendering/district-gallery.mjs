@@ -7,12 +7,12 @@ const last=Number(process.argv[2]), root=process.argv[3]||'artifacts'
 assert(Number.isInteger(last) && last>32)
 const path=(file)=>join(root,'visual-regression',file)
 const scenes={
-  I:['林间营地','C','P18','P17'], J:['花市广场','P15','B','P6'],
   E:['阶地住宅','P2','P2','P15','P2'],
   G:['果园步道','P10','P10','P18','P18'],
   H:['池畔聚落','P17','A','P6','P17'],
   F:['大型街区','P19','P16','P21','P19'],
   A:['河谷','A','A'],B:['庭院','B','B','R2'],C:['密林','C','P9'],D:['海岸','D','P12','D','D','P12'],
+  I:['林间营地','C','P18','P17'], J:['花市广场','P15','B','P6'],
 }
 const first=last>=41?40:32
 if(first===32){delete scenes.I;delete scenes.J}
@@ -35,7 +35,15 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
   const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side',...(prev>=35 && !outing?['probe']:[])]
   const pair=(view,ext)=>[prev,n].map(i=>dir+i+'/'+key+'-'+view+'-hq.'+ext)
   const clips=pair(core?'player':'focus','mp4')
-  const wind=core?clips.map(file=>file.replace('.mp4','-wind.mp4')):null
+  const side=[prev,n].map(i=>'district'+i+'/canal/F-side-hq.mp4')
+  const canal=key==='F' && side.every(file=>existsSync(path(file)))
+  const wind=core?clips.map(file=>file.replace('.mp4','-wind.mp4')):canal?side:null
+  if(canal){
+    const tracks=side.map(file=>JSON.parse(readFileSync(path(file.replace('.mp4','-video.json')))))
+    assert.deepEqual(tracks[0].frames,tracks[1].frames)
+    assert.equal(tracks[0].frames.length,8)
+    assert(tracks.every(t=>t.sweep===0))
+  }
   for(const file of wind??[])assert(existsSync(path(file)),file)
   const shots=views.map((view,i)=>{
     const ref=sources[i]
@@ -155,9 +163,9 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <div id="stage"><img id="after" alt="当前版"><img id="before" alt="上一版"><div id="edge"></div></div>
 <input type="range" min="0" max="100" id="slider" value="50" aria-label="拖动比较前后版本">
 <div class="meta"><a id="left"></a><a id="right"></a></div><small>同一存档、时钟、相机与投影。计数仅含主场景。点击上方版本查看原图，点击下方数字查看采集记录。</small></section></div>
-<h2>同轨迹转镜</h2><div class="controls"><label id="wind"><input type="checkbox" id="fixed"> 固定镜头看风动</label><button id="sync">从头同步播放</button><small id="hint"></small></div>
+<h2>同轨迹转镜</h2><div class="controls"><label id="wind"><input type="checkbox" id="fixed"> <span id="motion">固定镜头看风动</span></label><button id="sync">从头同步播放</button><small id="hint"></small></div>
 <div class="movies"><video controls playsinline muted></video><video controls playsinline muted></video></div>
-<h2>逐景评分</h2><small>选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
+<h2>逐景评分</h2><small>${first===40?'前八景各自验收。林间营地与花市广场单列探索。':''}选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
 <tbody>${[...rounds,first].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===first?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
 ${timingTable()}${interleavedTable()}
@@ -170,6 +178,7 @@ let scene='E'
 function render(reset=true){
  const id=by('round').value,item=db[id+scene],{prev,n}=item
  by('wind').hidden=!item.wind
+ by('motion').textContent=scene==='F'?'固定侧面镜头看瀑口':'固定镜头看风动'
  const fixed=item.wind && by('fixed').checked
  for(const cell of document.querySelectorAll('[data-score]'))cell.setAttribute('aria-current',String(cell.dataset.score===id+scene))
  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)))
