@@ -107,3 +107,29 @@ it('binds the submitted bridge bounds and preserves the first-person and obstruc
   timber.dispose();
   texture.dispose();
 });
+
+it('maps both solid and fading garden bridges by the fourteen authored slats', async () => {
+  await loadModels(bridges);
+  const key = 'm:bridge-light-wood';
+  const shape = detailedModel(key)!;
+  const p = shape.getAttribute('position'), n = shape.getAttribute('normal');
+  const hits = new Set<number>();
+  for (let i=0;i<p.count;i++) {
+    if (Math.abs(Math.abs(p.getZ(i))-.44)<.001 && n.getY(i)>.4) hits.add(Math.floor(p.getX(i)*14+7));
+  }
+  expect([...hits].sort((a,b)=>a-b)).toEqual(Array.from({length:14},(_,i)=>i));
+  const texture = new THREE.Texture();
+  for (const fade of [undefined,createProximityFade()]) {
+    const timber = finishMaterial(fade,texture,'timber');
+    const span = finishMaterial(fade,texture,surfaceOf(key));
+    expect(span.customProgramCacheKey()).not.toBe(timber.customProgramCacheKey());
+    const shader = {...THREE.ShaderLib.lambert,uniforms:{}} as Parameters<typeof span.onBeforeCompile>[0];
+    span.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    expect(shader.vertexShader).toContain('vSlat = vec2(position.x*14.');
+    expect(shader.fragmentShader).toContain('float board = floor(vSlat.x);');
+    timber.dispose();
+    span.dispose();
+  }
+  texture.dispose();
+  shape.dispose();
+});

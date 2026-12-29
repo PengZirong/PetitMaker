@@ -104,3 +104,20 @@ it('caps each stone with six upward triangles above the mortar', async () => {
     }
   }
 });
+
+it('uses separate shoulders for the lime, apple and pomegranate within the old display budget', async () => {
+  const id = 'furniture-food-stall';
+  await loadModels([id]);
+  const parts = getSpec(id)!.parts.map(p=>({...p}));
+  stall(parts,false);
+  const front = parts.slice(-8,-2).filter(p=>p.pos[2]<0);
+  expect(front).toHaveLength(3);
+  expect(front.map(p=>p.mesh!.triangles.length)).toEqual([81,81,81]);
+  expect(new Set(front.map(p=>p.size[1])).size).toBe(3);
+  for (const p of front) {
+    expect(p.pos[1]).toBeCloseTo(.9013);
+    expect(p.mesh!.vertices[0]![1]).toBe(0);
+  }
+  const shoulders = front.map(p=>p.mesh!.vertices[18]![1]);
+  expect(new Set(shoulders).size).toBe(3);
+});

@@ -77,6 +77,14 @@ function produce(parts: ModelPart[]): void {
   const rounded: ModelPart[] = [];
   parts.push(box([-.205,top,0],[.992,.073,.56],'#b5743c'),
     box([-.205,top+.063,-.258],[1.02,.092,.064],'#ecac60'));
+  // Equal index budgets for the dimpled apple, stemmed pomegranate and lime.
+  // Five meridian sections of each CC0 scan plus a closing pole. Reuse
+  // the same silhouettes at both distances. See catalog-r48.md.
+  const profiles: [number,number][][] = [
+    [[2,22.37],[28,55.3],[54,61.77],[90,47.26],[109,13.44],[115,0]],
+    [[2,14.47],[16,40.9],[39,48.4],[69,35.34],[78,17.72],[74,0]],
+    [[1,5.04],[8,20.83],[39,33.14],[66,21.4],[74,11.5],[76,0]],
+  ];
   for (let i=0;i<3;i++) {
     const x = -.522+.302*i;
     const size = .262+i*.018;
@@ -84,9 +92,11 @@ function produce(parts: ModelPart[]): void {
     // exposes the shoulders. Preserve the dimple on each front fruit.
     rounded.push(turned([x+.042,top+.069,.149],[size,.264,size],['#d8d545','#de4424','#f9be37'][i]!,
       [[2,14.47],[39,48.4],[69,35.34],[78,0]],6));
-    rounded.push(turned([x,top+.068,-.107],[size,.236,size],['#f04b29','#ffb12b','#bed941'][i]!,
-      [[2,14.47],[16,40.9],[39,48.4],[69,35.34],[78,17.72],[74,0]],9));
-    parts.push({shape:'leaf',size:[.096,.132,.037],pos:[x,top+.29,-.107],
+    const height = [.247,.236,.29][i]!;
+    const width = i===2 ? .24 : size;
+    rounded.push(turned([x,top+.068,-.107],[width,height,width],['#f04437','#ffb12b','#aecf30'][i]!,
+      profiles[i]!,9));
+    parts.push({shape:'leaf',size:[.096,.132,.037],pos:[x,top+height+.045,-.107],
       color:i===1?'#438535':'#829e34',rotZ:i===1?55:-56,rotY:32});
   }
   // Ceramic Vase 02, James Ray Cock (CC0). Keep the gold rim sharply

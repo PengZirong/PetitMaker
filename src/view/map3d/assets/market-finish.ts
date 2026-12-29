@@ -45,7 +45,7 @@ export const marketFinish = /* glsl */ `
         // The ceramic neck and ear share one glaze. The horizontal
         // decoration runs only on the body, never across the aperture.
         bool ceramic = c.b>.4 && c.g>.33 && c.r<.07;
-        bool apple = c.b<.068 && c.r>.48 && shop.x<.30 && shop.y>.88;
+        bool fruit = c.b<.068 && max(c.r,c.g)>.48 && shop.x<.30 && shop.y>.88;
         if (ceramic) {
           glaze = true;
           grain = .024*detail.g;
@@ -60,10 +60,10 @@ export const marketFinish = /* glsl */ `
             diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.94,.63,.24),.84*band);
             diffuseColor.rgb += vec3(.47,.63,.64)*highlight;
           }
-        } else if (apple) {
+        } else if (fruit) {
           // Keep each fruit recognisable, letting only the ripeness vary.
           float blush = smoothstep(.93,1.15,shop.y);
-          diffuseColor.rgb *= mix(vec3(.72,.57,.43),vec3(1.22,1.14,1.01),blush);
+          diffuseColor.rgb *= mix(vec3(.84,.72,.56),vec3(1.33,1.25,1.08),blush);
           diffuseColor.rgb += vec3(.14,.04,.006)*blush*vPatina;
           grain = .035*detail.g;
         } else if (c.b>.145 && c.g>.15) {

@@ -125,7 +125,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   const market = finish === 'stall' || finish === 'planter' || finish === 'display' || finish === 'basket';
   // Eliminate unused timber, metal and foliage code for the busiest
   // beach meshes. The constant and cache key must always change together.
-  const fixed = (!!fade && span) || finish === 'house' || finish === 'villa' || finish === 'pier'
+  const fixed = finish === 'span' || (!!fade && span) || finish === 'house' || finish === 'villa' || finish === 'pier'
     || finish === 'canvas' || finish === 'lounger' || finish === 'bench';
   mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : fixed ? 'catalog-finish-' + finish : 'catalog-finish-v4');
   mat.onBeforeCompile = (s, renderer) => {
@@ -142,11 +142,18 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       varying vec3 vLocalPart;
       varying vec3 vFacing;
       varying float vPatina;
+      ${finish === 'span' ? 'varying vec2 vSlat;' : ''}
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
       vPatina = fract(dot(instanceMatrix[3].xz,${market ? 'vec2(.267,.432)' : 'vec2(.692,.318)'}));
+      ${finish === 'span' ? `
+      // The fourteen garden planks span the unscaled local X axis.
+      // Include only their top faces, never the handrails and posts.
+      float pitch = length(instanceMatrix[0].xyz)/14.;
+      vSlat = vec2(position.x*14.+7., abs(abs(position.z)-.44)<.001 && normal.y>.4 ? pitch : 0.);
+      ` : ''}
       ${finish === 'house' ? `
       // A stable warm/cool stain on each plot. Keep the glazing neutral
       // and let the light on the blades carry the tone into the eaves.
@@ -235,6 +242,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       varying vec3 vLocalPart;
       varying vec3 vFacing;
       varying float vPatina;
+      ${finish === 'span' ? 'varying vec2 vSlat;' : ''}
       uniform sampler2D uAtlas;
       uniform vec2 uAssetWind;
       uniform float uFinish;
@@ -252,6 +260,20 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         craftUV = craftUV.yx * vec2(.64,.88);
       // Longitudinal fibres on crosswise logs and upright fence stakes, even on mirrored joins.
       if (logDeck) craftUV = vLocalPart.zx;
+      ${finish === 'span' ? `
+      // Crosswise fibres flow around occasional knots. The cut direction
+      // and growth-ring spacing are constant on a board at every length.
+      float board = floor(vSlat.x);
+      vec2 cut = fract(board*vec2(.618,.387) + vec2(vPatina,.14));
+      float axis = vLocalPart.z;
+      float offset = (fract(vSlat.x)-.5)*vSlat.y;
+      vec2 knot = vec2(axis-.96*(cut.y-.5),offset-.10*(cut.x-.5));
+      float pool = max(0.,1.-dot(knot*knot,vec2(23.,103.)));
+      if (vSlat.y>0.) {
+        float sweep = knot.y * pool * pool;
+        craftUV = vec2(axis*(.44+.25*cut.y)+cut.x, cut.y+(offset+.62*sweep)*(.71+.68*cut.x));
+      }
+      ` : ''}
       if (fence) craftUV = vec2(vLocalPart.y, dot(vLocalPart.xz,vec2(.76,.65)));
       ${finish === 'villa' ? `
       if (vLocalPart.z < -.78 && abs(vLocalPart.x) < .7 && vLocalPart.y > .25 && vLocalPart.y < 2.11) {
@@ -275,6 +297,19 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       float ground = smoothstep(-.025,.29,vLocalPart.y);
       // Deck timbers sit below their local origin, so ground-level occlusion applied
       // to the entire bridge would turn even the exposed cut faces dark brown.
+      ${finish === 'span' ? `
+      float soften = clamp(length(fwidth(vLocalPart.xz)),.003,.085);
+      if (vSlat.y>0.) {
+        float pin = length(vec2(offset,abs(axis)-.66));
+        float small = 1.-smoothstep(.028,.083,soften);
+        float stud = (1.-smoothstep(.012,.021+soften,pin))*small;
+        float rim = smoothstep(.009,.021,pin);
+        grain *= .59;
+        diffuseColor.rgb *= mix(vec3(.94,.86,.81),vec3(1.055,1.06,1.095),cut.x);
+        diffuseColor.rgb *= 1.-.27*smoothstep(.74,.96,pool)*small;
+        diffuseColor.rgb = mix(diffuseColor.rgb,mix(vec3(.51,.30,.115),vec3(.123,.062,.024),rim),stud);
+      }
+      ` : ''}
       if (logDeck) {
         ground = smoothstep(-.32,-.075,vLocalPart.y);
         // Cross-cut wood has no longitudinal striations. Shape the round barrel
@@ -385,6 +420,15 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       }
       #ifdef USE_FOG
         float nightLight = 1.-smoothstep(.06,.22,fogColor.g);
+        ${market ? `
+        // Warm bounce off the pale counter below the canopy. Keep a
+        // contact shadow at the tray and preserve the night exposure.
+        if (uFinish == 14. && abs(shop.x)<.79 && shop.y>.84 && shop.y<1.49) {
+          float lift = smoothstep(.84,1.04,shop.y)*(1.-smoothstep(1.32,1.48,shop.y));
+          float fill = (.20+.12*max(0.,dot(normal,viewMatrix[1].xyz)))*lift*(1.-nightLight);
+          outgoingLight += diffuseColor.rgb * vec3(1.,.91,.75) * fill;
+        }
+        ` : ''}
         if (glassPane) outgoingLight = mix(outgoingLight, vec3(1.,.55,.124), .86*nightLight);
         if (uFinish == .0 && !glaze) {
           // Warm bounce under the projecting porch and on upward-facing steps.
