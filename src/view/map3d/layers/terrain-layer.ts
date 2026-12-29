@@ -174,7 +174,7 @@ export class TerrainLayer3D {
         frame.receiveShadow = true;
         mat.depthWrite = this.wetMat.depthWrite;
         mat.alphaTest = 1 / 255;
-        this.restore.push(trimTerrain(frame), previewMaterial(mat, 'water', time), () => {
+        this.restore.push(trimTerrain(frame), previewMaterial(mat, 'ocean', time), () => {
           frame.geometry = original;
           aligned.dispose();
           frame.receiveShadow = receiveShadow;

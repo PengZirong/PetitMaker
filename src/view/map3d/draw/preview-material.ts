@@ -13,7 +13,7 @@ export function sceneStyle(time: THREE.IUniform<number>): THREE.IUniform<THREE.V
   return style;
 }
 
-type Surface = 'ground' | 'water' | 'fall' | 'object';
+type Surface = 'ground' | 'ocean' | 'water' | 'fall' | 'object';
 
 // The grid pass already supplies vGridW in map coordinates, including on the sea frame.
 // The same phase on either side of a chunk boundary keeps edits and camera motion seamless.
@@ -79,7 +79,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       shader.uniforms.uStreamTime = time;
       shader.uniforms.uLattice = { value: field!.texture };
       if (surface === 'ground') bindGround(mat, shader);
-      else bindWater(mat, shader, surface === 'fall');
+      else bindWater(mat, shader, surface === 'fall', surface === 'ocean');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise)
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + (surface === 'ground' ? 'float bladeShade = 0.;\n' : '') + '{\n' + body + '\n}');

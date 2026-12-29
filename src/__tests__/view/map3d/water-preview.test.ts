@@ -39,7 +39,7 @@ describe('water preview', () => {
 
   it('turns only the curtain normal before Lambert shading and shares the existing water texture', () => {
     const clock = { value: 0 };
-    const compile = (kind: 'water' | 'fall') => {
+    const compile = (kind: 'water' | 'fall' | 'ocean') => {
       const material = new THREE.MeshLambertMaterial({flatShading:true});
       const undo = previewMaterial(material,kind,clock);
       const shader = {...THREE.ShaderLib.lambert,uniforms:{}} as Parameters<typeof material.onBeforeCompile>[0];
@@ -48,6 +48,11 @@ describe('water preview', () => {
     };
     const pool = compile('water'), drop = compile('fall');
     expect(pool.shader.uniforms.uLattice!.value).toBe(drop.shader.uniforms.uLattice!.value);
+    const outer = compile('ocean');
+    expect(outer.shader.fragmentShader).toContain('const vec4 vWaterField = vec4(0.,0.,1.,1.)');
+    expect(pool.shader.fragmentShader).toContain('varying vec4 vWaterField');
+    expect(outer.shader.uniforms.uLattice!.value).toBe(pool.shader.uniforms.uLattice!.value);
+    outer.undo();
     const body = drop.shader.fragmentShader;
     const turn = body.indexOf('normal = normalize(mix(normal,roll');
     expect(turn).toBeGreaterThan(body.indexOf('#include <normal_fragment_maps>'));

@@ -19,7 +19,7 @@ export function waterControls(material: Material): { value: Vector4 } {
   return flags;
 }
 
-export function bindWater(material: Material, shader: Parameters<Material['onBeforeCompile']>[0], falling: boolean): void {
+export function bindWater(material: Material, shader: Parameters<Material['onBeforeCompile']>[0], falling: boolean, ocean = false): void {
   shader.uniforms.uWaterFlags = waterControls(material);
   if (!falling) shader.fragmentShader = '#define HQ_SUN 1\n#define HQ_SHELF\n' + shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + bedFunctions)
@@ -44,8 +44,14 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
       ((falling ? 'attribute vec4 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
+  // Outer strips have the fixed tuple supplied by waterField without a
+  // map. Exposing it as a constant removes inland flow, bed and cascade
+  // branches there. Edited buckets always retain all interpolated inputs.
+  const inputs = ocean
+    ? 'const vec4 vWaterField = vec4(0.,0.,1.,1.); const vec2 vFlow = vec2(0.); const float vLip = 0.;'
+    : 'varying vec4 vWaterField;' + flow;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow + spillColour);
+    .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags;' + inputs + spillColour);
 }
 
 // Replace the flat lighting break where the fan at the lip meets its
@@ -157,12 +163,14 @@ if (uWaterFlags.x > .5) {
   // Two offset advection phases bound texture stretch near a change in current.
   float phase = fract(t * .23);
   vec2 drift = vec2(.066, .117) * t;
-  float swell = meadowNoise(p*.67 - drift - vFlow * phase);
-  if (speed > .001) {
+  float swell = .5;
+  if (swellDetail > 0.) swell = meadowNoise(p*.67 - drift - vFlow * phase);
+  if (speed > .001 && swellDetail > 0.) {
     swell = mix(swell,meadowNoise(p*.67 - drift - vFlow * fract(phase+.5)),abs(2.*phase-1.));
   }
   swell = mix(.5,swell,swellDetail);
-  float crossWave = meadowNoise(p*2.6 + vec2(.22,-.093)*t + swell);
+  float crossWave = .5;
+  if (swellDetail > 0. || sea < 1.) crossWave = meadowNoise(p*2.6 + vec2(.22,-.093)*t + swell);
   vec2 grad = vec2(swell-.5,(crossWave-.5)*fine);
   // Oblique wave trains intersect in a sheltered channel. Use the same
   // slope for the sky, displaced bed and passing light under the surface.
@@ -234,7 +242,7 @@ if (uWaterFlags.x > .5) {
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
   // No bank or spill contribution on open sea. Preserve the full
   // interpolation where a river meets it, including coastal falls.
-  if (sea < 1. || lip > 0.) {
+  if (sea < .99999 || lip > 0.) {
     // Cool, broken silhouettes of the bank at glancing angles. This is a
     // directional tint, with no dependency on a second scene render.
     float facing = max(0.,dot(vWaterField.xy,reflection.xz));
