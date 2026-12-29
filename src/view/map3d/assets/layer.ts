@@ -1,3 +1,4 @@
+import { coastDetailRange } from './coast-detail';
 import { indexCorners } from './corner-index';
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
@@ -32,6 +33,7 @@ export class AssetLayer {
   private baskets?: THREE.Material;
   private rockDepth?: THREE.MeshDepthMaterial;
   private rockCasters = new Map<THREE.InstancedMesh, THREE.Material | undefined>();
+  private solidPetals?: THREE.Material;
   private petals?: THREE.Material;
   private breeze = { value: new THREE.Vector2() };
   animated = false;
@@ -180,12 +182,16 @@ export class AssetLayer {
       // Keep the three- to four-cell village facades and the 20-cell
       // pier readable after single-cell furniture drops its fine trim.
       else if (range < (key === 'm:facility-station' ? 86 : districtLandmark(key) ? 49 : 27)) {
-        if (!this.detailed.has(key)) {
-          const model = flower ? flowerGeometry(key) : detailedModel(key);
-          if (model && (key.startsWith('m:building-') || key==='m:'+DAISIES)) indexCorners(model);
-          this.detailed.set(key, model);
+        const boundary = flower ? 11.5 : coastDetailRange(key);
+        const compact = boundary !== undefined && range > boundary;
+        const cacheKey = compact ? key + '|middle' : key;
+        if (!this.detailed.has(cacheKey)) {
+          const model = flower ? flowerGeometry(key, compact) : detailedModel(key, compact);
+          if (model && (key.startsWith('m:building-') || key==='m:'+DAISIES
+            || key==='m:decoration-moonlit-crane-plum-pavilion' || (compact && !flower))) indexCorners(model);
+          this.detailed.set(cacheKey, model);
         }
-        geometry = this.detailed.get(key) ?? group.geo;
+        geometry = this.detailed.get(cacheKey) ?? group.geo;
       } else if (range > 64 && key.startsWith('m:')) {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
@@ -193,7 +199,7 @@ export class AssetLayer {
       if (geometry !== group.geo && (replacement || flower || gardenCraft(key) || outingCraft(key) || districtLandmark(key) || key === 'm:decoration-laneway-streetlamp'
         || key === 'm:building-myhouse'
         || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station'
-        || key === 'm:furniture-sunflower-lounger')) {
+        || key === 'm:decoration-green-street-patio-umbrella' || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
@@ -203,10 +209,14 @@ export class AssetLayer {
         || key === 'm:furniture-bazaar-stall' || key === 'm:furniture-food-stall')) this.animated = true;
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
       if (key==='m:'+DAISIES) this.basketShadows.update(group.mesh,geometry.hasAttribute('aBouquet'));
-      group.mesh.material = flower
-        ? range < 27 ? (this.petals ??= flowerMaterial(this.fade, this.breeze)) : this.originals.get(group)!
-        : replacement?.material ?? this.surface(key, range < 27 && geometry !== group.geo,
-          geometry !== group.geo && outsideFade(group.mesh, geometry, this.fade, eye));
+      const solid = !replacement && geometry !== group.geo && outsideFade(group.mesh, geometry, this.fade, eye);
+      if (flower) {
+        group.mesh.material = range >= 27 ? this.originals.get(group)! : solid
+          ? (this.solidPetals ??= flowerMaterial(undefined, this.breeze))
+          : (this.petals ??= flowerMaterial(this.fade, this.breeze));
+      } else {
+        group.mesh.material = replacement?.material ?? this.surface(key, range < 27 && geometry !== group.geo, solid);
+      }
       if (group.mesh.geometry !== geometry) {
         recast ||= group.mesh.castShadow;
         group.mesh.geometry = geometry;
@@ -273,6 +283,7 @@ export class AssetLayer {
     this.flowerShadows.dispose();
     this.basketShadows.dispose();
     this.baskets?.dispose();
+    this.solidPetals?.dispose();
     this.petals?.dispose();
     this.atlas?.dispose();
     this.detailed.clear();

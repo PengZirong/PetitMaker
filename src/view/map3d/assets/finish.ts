@@ -120,7 +120,11 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
   const market = finish === 'stall' || finish === 'planter' || finish === 'display' || finish === 'basket';
-  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : finish === 'house' || finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4');
+  // Eliminate unused timber, metal and foliage code for the busiest
+  // beach meshes. The constant and cache key must always change together.
+  const fixed = finish === 'house' || finish === 'villa' || finish === 'pier'
+    || finish === 'canvas' || finish === 'lounger' || finish === 'bench';
+  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : fixed ? 'catalog-finish-' + finish : 'catalog-finish-v4');
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
@@ -437,10 +441,8 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       }
       #include <opaque_fragment>
     `);
-    // House programs do not need the joinery, pier or awning branches.
-    // Their shared surface code is otherwise identical to the catalogue.
-    if (finish === 'house' || finish === 'villa') {
-      const parameter = 'uniform float uFinish;', value = 'const float uFinish = 0.;';
+    if (fixed) {
+      const parameter = 'uniform float uFinish;', value = `const float uFinish = ${s.uniforms.uFinish!.value}.;`;
       s.vertexShader = s.vertexShader.replace(parameter, value);
       s.fragmentShader = s.fragmentShader.replace(parameter, value);
     }

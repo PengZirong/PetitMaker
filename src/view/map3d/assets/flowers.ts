@@ -7,6 +7,7 @@ import { addProximityFade, ensureFadeRadius, type ProximityFade } from '../draw/
 import { LAYER_HEIGHT } from '../geometry/coords';
 import { buildModel } from '../models/build-model';
 import { getSpec } from '../models/registry';
+import { applyDepthRank } from '../draw/depth-rank';
 import { windBasis } from '../vegetation/wind';
 
 type Mesh = NonNullable<ModelPart['mesh']>;
@@ -77,7 +78,7 @@ function closedBud(stem: ModelPart, color: string, blades: ModelPart[]): ModelPa
 
 /** Preserve the catalog stalks and two open flowers. The shortest stalk
  * carries a bud in the same variety's pigment. */
-export function flowerGeometry(key: string): THREE.BufferGeometry | null {
+export function flowerGeometry(key: string, compact = false): THREE.BufferGeometry | null {
   if (!gardenFlower(key)) return null;
   const id = key.slice(2), spec = getSpec(id);
   if (!spec) return null;
@@ -114,6 +115,19 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
       rotY: (p.rotY ?? 0) + (leaf ? shoot * 52 : 0),
       rotX: (p.rotX ?? 0) + (leaf ? -17 + (noise-.5)*25 : (noise-.5)*9),
       size: leaf ? [w*1.08,h*1.12,d*1.16] : [w*1.02,h*(.958+.074*noise),d] });
+  }
+  if (compact) {
+    // Keep the outer vertices of each blade and one midrib. Reuse these
+    // indices for colour, veins and the depth pass so the wind stays aligned.
+    for (const p of blades) {
+      const mesh = p.mesh!;
+      if (mesh.vertices.length === 8) {
+        mesh.triangles = [[0,1,5],[0,5,3],[1,4,5],[3,5,6],[4,7,5],[5,7,6]];
+      } else {
+        mesh.triangles = [[0,1,5],[0,5,3],[1,4,5],[3,5,6],[4,7,5],[5,9,6],[7,10,5],[5,10,9]];
+        if (mesh.vertices.length === 12) mesh.triangles.push([7,11,10],[10,11,9]);
+      }
+    }
   }
   const geo = buildModel({ ...spec, parts: base.concat(blades) },getCatalogItem(id),'full',1,spec);
   // The builder tracks part groups through the non-indexed merge. Keep a
@@ -178,11 +192,12 @@ export function flowerGeometry(key: string): THREE.BufferGeometry | null {
   return indexed;
 }
 
-export function flowerMaterial(fade: ProximityFade, breeze = { value: new THREE.Vector2() }): THREE.MeshLambertMaterial {
+export function flowerMaterial(fade: ProximityFade | undefined, breeze = { value: new THREE.Vector2() }): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  addProximityFade(mat,fade);
+  if (fade) addProximityFade(mat,fade);
+  else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'garden-flower-v4';
+  mat.customProgramCacheKey = () => fade ? 'garden-flower-v4' : 'solid-garden-flower-v4';
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat,shader,renderer);
     // Three finishes Lambert's direct light loop with the scene's sun.

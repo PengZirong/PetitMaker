@@ -1,3 +1,4 @@
+import { coastJoinery } from './coast-detail';
 import { smoothProduce } from './market';
 import { DAISY_STAND, daisyStand } from './daisy-stand';
 import * as THREE from 'three';
@@ -96,7 +97,7 @@ function house(parts: ModelPart[]): void {
 }
 
 /** Detail variants are exclusive to the scene. No writes to the catalog sidecars. */
-export function detailedModel(key: string): THREE.BufferGeometry | null {
+export function detailedModel(key: string, compact = false): THREE.BufferGeometry | null {
   const outing = outingCraft(key);
   const small = outing || gardenCraft(key);
   if (!small && key !== 'm:' + PAVILION && key !== 'm:' + PLANTER && (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-stone-garden-mossy-rock$|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|'))) return null;
@@ -134,6 +135,7 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (id === 'bridge-plank') plankBridge(parts);
   if (id === 'decoration-green-street-patio-umbrella') patioUmbrella(parts);
   if (id === 'furniture-park-bench') benchSlats(parts);
+  if (compact) coastJoinery(id!, parts);
   const basket = id===DAISIES ? basketFlowers(parts) : undefined;
   const glass = isCabin ? cabinGlass(parts) : undefined;
   const shingles = isCabin && spec.heightInLayers ? leafShingles(parts, spec.heightInLayers*LAYER_HEIGHT) : undefined;
