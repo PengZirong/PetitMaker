@@ -21,6 +21,8 @@ it('shares one awning and pottery program without changing other timber finishes
     expect(material.customProgramCacheKey()==='catalog-market').toBe(market);
     expect(shader.uniforms.uFinish!.value).toBe([14,14,15,12][i]);
     expect(shader.fragmentShader.includes('float aaShop')).toBe(market);
+    expect(shader.fragmentShader.includes('bool wax = false')).toBe(market);
+    expect(shader.fragmentShader.includes('if (wax)')).toBe(market);
     expect(shader.vertexShader.includes('front*hem')).toBe(market);
     expect(material.userData.rigidCatalog).toBe(!market);
     expect(shader.vertexShader.includes('vec2(.267,.432)')).toBe(market);
@@ -120,4 +122,30 @@ it('uses separate shoulders for the lime, apple and pomegranate within the old d
   }
   const shoulders = front.map(p=>p.mesh!.vertices[18]![1]);
   expect(new Set(shoulders).size).toBe(3);
+});
+
+
+it('fits three distinct rear fruit above the tray without increasing the display budget', async () => {
+  const id = 'furniture-food-stall';
+  await loadModels([id]);
+  const parts = getSpec(id)!.parts.map(p=>({...p}));
+  stall(parts,false);
+  const rear = parts.slice(-8,-2).filter(p=>p.pos[2]>0);
+  const front = parts.slice(-8,-2).filter(p=>p.pos[2]<0);
+  const mouth = parts.at(-9)!.mesh!;
+  expect(mouth.triangles).toHaveLength(7);
+  expect(rear).toHaveLength(3);
+  expect(new Set(rear.map(p=>p.size[1])).size).toBe(3);
+  let cost = mouth.triangles.length+8; // Extra leaf on the avocado
+  for (const fruit of rear) {
+    cost += fruit.mesh!.triangles.length;
+    expect(fruit.pos[2]+fruit.size[2]/2).toBeLessThanOrEqual(.28);
+    expect(fruit.pos[1]).toBeCloseTo(.9023);
+    for (const neighbour of [...front,...rear]) {
+      if (neighbour===fruit) continue;
+      const gap = Math.hypot(fruit.pos[0]-neighbour.pos[0],fruit.pos[2]-neighbour.pos[2]);
+      expect(gap).toBeGreaterThan((fruit.size[2]+neighbour.size[2])/2);
+    }
+  }
+  expect(cost).toBeLessThanOrEqual(3*30+36); // R49 rear row and closed cylinder
 });

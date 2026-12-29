@@ -446,6 +446,14 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
           float lift = smoothstep(.84,1.04,shop.y)*(1.-smoothstep(1.32,1.48,shop.y));
           float fill = (.20+.12*max(0.,dot(normal,viewMatrix[1].xyz)))*lift*(1.-nightLight);
           outgoingLight += diffuseColor.rgb * vec3(1.,.91,.75) * fill;
+          if (wax) {
+            // Let a small highlight roll over the smoothed fruit. Suppress
+            // it at a distance where a whole apple is only a few pixels.
+            vec3 halfRay = normalize(normalize(vViewPosition)+viewMatrix[1].xyz*.86+viewMatrix[0].xyz*.34);
+            float polish = pow(max(dot(normal,halfRay),0.),22.);
+            float fade = 1.-smoothstep(.023,.074,aaShop);
+            outgoingLight += vec3(.37,.278,.142)*polish*fade*(1.-nightLight);
+          }
         }
         ` : ''}
         if (glassPane) outgoingLight = mix(outgoingLight, vec3(1.,.55,.124), .86*nightLight);

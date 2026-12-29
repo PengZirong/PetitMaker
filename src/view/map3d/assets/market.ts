@@ -85,13 +85,21 @@ function produce(parts: ModelPart[]): void {
     [[2,14.47],[16,40.9],[39,48.4],[69,35.34],[78,17.72],[74,0]],
     [[1,5.04],[8,20.83],[39,33.14],[66,21.4],[74,11.5],[76,0]],
   ];
+  // Food Kiwi, Avocado and Apple 01, Oliver Harries (CC0). Expose
+  // the tapered avocado neck above two lower shoulders. Keep all three
+  // bases inside the tray and clear of the front fruit. See catalog-r50.
+  const rear: [number,number][][] = [
+    [[2,13.88],[38,35.61],[75,28.51],[90,0]],
+    [[2,16.78],[53,50.29],[124,30.24],[144,0]],
+    [[2,14.47],[39,48.4],[69,35.34],[78,0]],
+  ];
+  const rearX = [-.48,-.138,.124] as const;
   for (let i=0;i<3;i++) {
     const x = -.522+.302*i;
     const size = .262+i*.018;
-    // Food Apple 01, Oliver Harries (CC0). The raised back row only
-    // exposes the shoulders. Preserve the dimple on each front fruit.
-    rounded.push(turned([x+.042,top+.069,.149],[size,.264,size],['#d8d545','#de4424','#f9be37'][i]!,
-      [[2,14.47],[39,48.4],[69,35.34],[78,0]],6));
+    const w = [.228,.252,.259][i]!;
+    rounded.push(turned([rearX[i]!,top+.069,.15],[w,[.287,.359,.232][i]!,w],
+      ['#bf8234','#82b733','#fbce3b'][i]!,rear[i]!,7));
     const height = [.247,.236,.29][i]!;
     const width = i===2 ? .24 : size;
     rounded.push(turned([x,top+.068,-.107],[width,height,width],['#f04437','#ffb12b','#aecf30'][i]!,
@@ -99,17 +107,27 @@ function produce(parts: ModelPart[]): void {
     parts.push({shape:'leaf',size:[.096,.132,.037],pos:[x,top+height+.045,-.107],
       color:i===1?'#438535':'#829e34',rotZ:i===1?55:-56,rotY:32});
   }
+  parts.push({shape:'leaf',size:[.098,.125,.032],pos:[rearX[1],top+.406,.15],
+    color:'#386744',rotZ:-48,rotY:-26});
   // Ceramic Vase 02, James Ray Cock (CC0). Keep the gold rim sharply
   // distinct from the rounded shoulder and glaze. See catalog-r43.
   rounded.push(turned([.49,top,.042],[.307,.408,.307],'#41a9af',
     [[2,79.26],[48,93.54],[188,108.99],[236,94.97],[275,68.23],[307,79.07]],12));
+  // Only the inside of the neck is visible from above. A single flat
+  // nonagon replaces a closed cylinder with the same outline.
+  const mouth: Mesh = {vertices:[],triangles:[]};
+  for (let i=0;i<9;i++) {
+    const t = i*2*Math.PI/9;
+    mouth.vertices.push([.5*Math.sin(t),0,.5*Math.cos(t)]);
+    if (i>1) mouth.triangles.push([0,i-1,i]);
+  }
   parts.push({shape:'cylinder',seg:9,pos:[.49,top+.385,.042],size:[.248,.041,.248],taper:1.1,color:'#ffc960'},
-    {shape:'cylinder',seg:9,pos:[.49,top+.426,.042],size:[.194,.004,.194],color:'#5f4134'});
+    {shape:'mesh',mesh:mouth,pos:[.49,top+.43,.042],size:[.194,1,.194],color:'#5f4134'});
   parts.push(...rounded,handle(top));
 }
 
 // buildModel expands faces before calculating flat normals. Rejoin only
-// the eight smooth meshes appended after the last sharp-edged cylinder.
+// the eight smooth meshes and flat disc after the sharp-edged vase rim.
 // Never merge the handle into the vessel or adjacent apples into each other.
 export function smoothProduce(geo: BufferGeometry, parts: ModelPart[]): void {
   const normal = geo.getAttribute('normal');

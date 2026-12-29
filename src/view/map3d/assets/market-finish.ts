@@ -3,6 +3,7 @@
 // joints from turning into flickering lines in oblique, distant views.
 export const marketFinish = /* glsl */ `
   vec3 shop = vLocalPart;
+  bool wax = false;
   float aaShop = clamp(length(fwidth(shop)),.002,.105);
   float lot = floor(3.*vPatina);
   if (uFinish >= 16.) {
@@ -45,7 +46,7 @@ export const marketFinish = /* glsl */ `
         // The ceramic neck and ear share one glaze. The horizontal
         // decoration runs only on the body, never across the aperture.
         bool ceramic = c.b>.4 && c.g>.33 && c.r<.07;
-        bool fruit = c.b<.068 && max(c.r,c.g)>.48 && shop.x<.30 && shop.y>.88;
+        bool fruit = c.b<.068 && max(c.r,c.g)>.42 && shop.x<.30 && shop.y>.895;
         if (ceramic) {
           glaze = true;
           grain = .024*detail.g;
@@ -62,16 +63,28 @@ export const marketFinish = /* glsl */ `
           }
         } else if (fruit) {
           // Keep each fruit recognisable, letting only the ripeness vary.
-          float blush = smoothstep(.93,1.15,shop.y);
-          diffuseColor.rgb *= mix(vec3(.84,.72,.56),vec3(1.33,1.25,1.08),blush);
+          wax = true;
+          float blush = smoothstep(.923,1.165,shop.y);
+          float cluster = smoothstep(.018,.074,abs(shop.z-.019));
+          diffuseColor.rgb *= mix(vec3(.64,.47,.34),vec3(1.38,1.39,1.04),blush);
+          diffuseColor.rgb *= .65+.35*cluster;
           diffuseColor.rgb += vec3(.14,.04,.006)*blush*vPatina;
-          grain = .035*detail.g;
+          grain = .045*detail.g;
         } else if (c.b>.145 && c.g>.15) {
           // Dyed paper and the shadow of the lid. The tray remains timber.
           if (lot>.5 && c.r<.91) diffuseColor.rgb = mix(c,lot>1.5?c.brg:c.gbr,.55);
           float edge = min(abs(shop.y-.965),abs(shop.y-1.21));
           float recess = 1.-smoothstep(.005,.019+aaShop,edge);
-          diffuseColor.rgb *= 1.11+.14*vFacing.y-.39*recess;
+          diffuseColor.rgb *= 1.11+.14*vFacing.y-.51*recess;
+          if (shop.y<1.21 && c.r<.86 && vFacing.y<.5) {
+            // Two rows of alternating diamond motifs on dyed paper,
+            // clear of the raised ribbons, bow and lid.
+            float row = floor(shop.y*11.);
+            vec2 motif = fract(vec2(9.*(shop.x+shop.z)+.5*row,shop.y*11.))-.5;
+            float stamp = 1.-smoothstep(.12,.22+aaShop,abs(motif.x)+abs(motif.y));
+            diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.96,.76,.47),
+              .62*stamp*(1.-smoothstep(.012,.046,aaShop)));
+          }
           if (shop.y>1.285) {
             // Highlight the upper folds, leaving the inner loops amber.
             diffuseColor.rgb *= mix(vec3(.74,.43,.22),vec3(1.18,1.07,.91),vFacing.y);
