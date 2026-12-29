@@ -232,3 +232,17 @@ it('clips only rigid finishes at a side plane and keeps a turned projecting roof
   expect(draw()).toHaveLength(6);
   geo.dispose();
 });
+
+it('clips narrow swept trees only when a common plane rejects every sector', () => {
+  for (const [width, flex, expected] of [[1,0,4], [1,1,5], [30,0,5]] as const) {
+    const { geo, mesh, draw } = fixture();
+    geo.scale(width,6,1);
+    const n = geo.getAttribute('position').count;
+    geo.setAttribute('aFlex', new THREE.BufferAttribute(new Float32Array(n).fill(flex), 1));
+    geo.setAttribute('aLeafPaint', new THREE.BufferAttribute(new Float32Array(n*3), 3));
+    mesh.setMatrixAt(0, moved(6.8));
+    mesh.instanceMatrix.needsUpdate = true;
+    expect(draw()).toHaveLength(expected);
+    expect(mesh.count).toBe(16);
+  }
+});

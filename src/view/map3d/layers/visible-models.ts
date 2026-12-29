@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { treeBounds } from '../vegetation/wind';
+import { treeBounds, treeEnvelope } from '../vegetation/wind';
 import type { InstanceGroup } from './object-layer';
 
 const prefixHooks = new WeakSet<THREE.InstancedMesh['onBeforeRender']>();
@@ -14,14 +14,23 @@ export function hasVisiblePrefix(mesh: THREE.InstancedMesh): boolean {
 // several cells past the roof. Recheck the actual eight corners with
 // one support point per side plane in object space. Include skew and
 // negative scale. The depth rank moves vertices only along the eye ray.
-function inLens(box: THREE.Box3, transform: THREE.Matrix4, frustum: THREE.Frustum): boolean {
-  const { min, max } = box, e = transform.elements;
+function inLens(boxes: readonly THREE.Box3[], transform: THREE.Matrix4, frustum: THREE.Frustum, sphere: THREE.Sphere): boolean {
+  const e = transform.elements;
   for (let i = 0; i < 4; i++) {
+    if (frustum.planes[i]!.distanceToPoint(sphere.center) >= sphere.radius) continue;
     const {normal: {x,y,z}, constant} = frustum.planes[i]!;
     const u = x*e[0] + y*e[1] + z*e[2], v = x*e[4] + y*e[5] + z*e[6], w = x*e[8] + y*e[9] + z*e[10];
-    const limit = constant + x*e[12] + y*e[13] + z*e[14]
-      + u*(u < 0 ? min.x : max.x) + v*(v < 0 ? min.y : max.y) + w*(w < 0 ? min.z : max.z);
-    if (limit < -.01) return false;
+    const offset = constant + x*e[12] + y*e[13] + z*e[14];
+    // Reject only if ONE plane excludes every sector. A triangle
+    // joining corners outside opposite sides can still cross the lens.
+    let inside = false;
+    for (const {min,max} of boxes) {
+      if (offset + u*(u < 0 ? min.x : max.x) + v*(v < 0 ? min.y : max.y) + w*(w < 0 ? min.z : max.z) >= -.01) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) return false;
   }
   return true;
 }
@@ -41,6 +50,8 @@ class ModelBatch {
   private world = new THREE.Matrix4();
   private bounds = new THREE.Sphere();
   private rigidBox = new THREE.Box3();
+  private rigidSupport = [this.rigidBox];
+  private crown?: readonly THREE.Box3[];
   private length = 0;
   private prefix = 0;
   private sorted = false;
@@ -76,6 +87,7 @@ class ModelBatch {
       sphere.center.set(0, 0, 0);
       sphere.radius = bounds.radius + bounds.center.length() + .75;
     }
+    const crown = trees ? treeEnvelope(geometry) : undefined;
     const rigid = !trees && !Array.isArray(mesh.material) && mesh.material.userData.rigidCatalog;
     if (rigid && !geometry.boundingBox) geometry.computeBoundingBox();
     const local = rigid ? geometry.boundingBox : null;
@@ -84,8 +96,9 @@ class ModelBatch {
     const edited = this.length !== count || this.version !== instanceMatrix.version || this.source !== instanceMatrix.array;
     // Wind and moving water can request a frame while the camera and
     // every slot stand still. Their animation fits inside these bounds.
-    if (edited || changedBox || trees !== this.trees || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
+    if (edited || this.crown !== crown || changedBox || trees !== this.trees || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
       this.trees = trees;
+      this.crown = crown;
       this.view = view;
       this.world.copy(mesh.matrixWorld);
       this.bounds.copy(sphere);
@@ -104,13 +117,13 @@ class ModelBatch {
     const order = this.order;
     if (this.trees) this.depth ??= new Float32Array(order.length);
     const depth = this.trees ? this.depth : undefined;
-    const rigid = !this.rigidBox.isEmpty();
+    const boxes = this.crown ?? (this.rigidBox.isEmpty() ? undefined : this.rigidSupport);
     let prefix = 0, back = count;
     for (let i = 0; i < count; i++) {
       mesh.getMatrixAt(i, matrix);
       sphere.copy(this.bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
       if (sphere.radius > 0 && frustum.intersectsSphere(sphere) &&
-          (!rigid || inLens(this.rigidBox, matrix.premultiply(mesh.matrixWorld), frustum))) {
+          (!boxes || inLens(boxes, matrix.premultiply(mesh.matrixWorld), frustum, sphere))) {
         order[prefix++] = i;
         // Signed distance to the near plane is linear in view depth, even
         // at the edge of a wide-angle lens. Wind fits the same sphere.
