@@ -182,3 +182,29 @@ it('clips interleaved trees at the wind envelope and rechecks it after a change 
   detailed.dispose();
   still.dispose();
 });
+
+it('submits nearer crowns first and reuses stationary uploads without renumbering pick slots', () => {
+  const { mesh, group, draw, camera } = fixture();
+  const geo = mesh.geometry;
+  const n = geo.getAttribute('position').count;
+  geo.setAttribute('aFlex', new THREE.BufferAttribute(new Float32Array(n), 1));
+  geo.setAttribute('aLeafPaint', new THREE.BufferAttribute(new Float32Array(3*n), 3));
+  for (const [i, z] of [-2,1,1,0].entries()) {
+    writeMatrix(group, 4*i+2, new THREE.Matrix4().makeTranslation(i-1.5,0,z));
+  }
+  const slots = mesh.instanceMatrix.array.slice();
+  expect(draw()).toEqual([-.5,.5,1.5,-1.5]);
+  const version = mesh.instanceMatrix.version;
+  camera.position.z = 11;
+  expect(draw()).toEqual([-.5,.5,1.5,-1.5]);
+  expect(mesh.instanceMatrix.version).toBe(version);
+  camera.position.z = -11;
+  camera.lookAt(0,0,0);
+  expect(draw()).toEqual([-1.5,1.5,-.5,.5]);
+  expect(mesh.instanceMatrix.version).toBeGreaterThan(version);
+  expect(mesh.instanceMatrix.array).toEqual(slots);
+  expect(mesh.count).toBe(16);
+  const ray = new THREE.Raycaster(new THREE.Vector3(-.5,2,1), new THREE.Vector3(0,-1,0));
+  expect(ray.intersectObject(mesh)[0]?.instanceId).toBe(6);
+  geo.dispose();
+});

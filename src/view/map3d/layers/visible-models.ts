@@ -11,10 +11,14 @@ export function hasVisiblePrefix(mesh: THREE.InstancedMesh): boolean {
 }
 
 // The renderer uploads the matrices *before* both passes. Put all casters in
-// one upload, in stable order within each half. Only the colour pass shortens
+// one upload, with dense opaque trees ordered near to far for depth rejection.
+// Keep ties and offscreen casters in slot order. Only the colour pass shortens
 // the batch. Model materials seed their variation from position, not slot ID.
 class ModelBatch {
-  private visible: Uint8Array;
+  private order: Uint32Array;
+  private previous: Uint32Array;
+  private depth?: Float32Array;
+  private trees = false;
   private packed: Float32Array;
   private version = -1;
   private view = -1;
@@ -28,7 +32,8 @@ class ModelBatch {
 
   constructor(private mesh: THREE.InstancedMesh) {
     prefixHooks.add(this.trim);
-    this.visible = new Uint8Array(mesh.instanceMatrix.count);
+    this.order = new Uint32Array(mesh.instanceMatrix.count);
+    this.previous = new Uint32Array(mesh.instanceMatrix.count);
     this.source = mesh.instanceMatrix.array;
     this.packed = new Float32Array(this.source.length);
     this.before = mesh.onBeforeRender;
@@ -42,7 +47,8 @@ class ModelBatch {
   prepare(frustum: THREE.Frustum, matrix: THREE.Matrix4, sphere: THREE.Sphere, view: number): void {
     const { mesh } = this;
     const { geometry, instanceMatrix, count } = mesh;
-    if (geometry.hasAttribute('aFlex') && geometry.hasAttribute('aLeafPaint')) {
+    const trees = geometry.hasAttribute('aFlex') && geometry.hasAttribute('aLeafPaint');
+    if (trees) {
       // Match the tree layer's swept crown for every slot, including
       // offscreen trees interleaved with visible neighbours.
       sphere.copy(treeBounds(geometry));
@@ -57,7 +63,8 @@ class ModelBatch {
     const edited = this.length !== count || this.version !== instanceMatrix.version || this.source !== instanceMatrix.array;
     // Wind and moving water can request a frame while the camera and
     // every slot stand still. Their animation fits inside these bounds.
-    if (edited || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
+    if (edited || trees !== this.trees || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
+      this.trees = trees;
       this.view = view;
       this.world.copy(mesh.matrixWorld);
       this.bounds.copy(sphere);
@@ -71,29 +78,40 @@ class ModelBatch {
   private select(frustum: THREE.Frustum, matrix: THREE.Matrix4, sphere: THREE.Sphere, changed: boolean): void {
     const { mesh } = this;
     const { instanceMatrix, count } = mesh;
-    let prefix = 0, sort = false;
+    const order = this.order;
+    if (this.trees) this.depth ??= new Float32Array(order.length);
+    const depth = this.trees ? this.depth : undefined;
+    let prefix = 0, back = count;
     for (let i = 0; i < count; i++) {
       mesh.getMatrixAt(i, matrix);
       sphere.copy(this.bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
-      const keep = Number(sphere.radius > 0 && frustum.intersectsSphere(sphere));
-      changed ||= keep !== this.visible[i];
-      if (keep && prefix !== i) sort = true;
-      this.visible[i] = keep;
-      prefix += keep;
+      if (sphere.radius > 0 && frustum.intersectsSphere(sphere)) {
+        order[prefix++] = i;
+        // Signed distance to the near plane is linear in view depth, even
+        // at the edge of a wide-angle lens. Wind fits the same sphere.
+        if (depth) depth[i] = frustum.planes[5]!.distanceToPoint(sphere.center);
+      } else order[--back] = i;
     }
+    if (depth && prefix > 1) order.subarray(0, prefix).sort((a,b) => depth[a]! - depth[b]!);
+    order.subarray(back, count).reverse();
 
     this.length = count;
     this.prefix = prefix;
     this.source = instanceMatrix.array;
+    // A camera move may reorder the crowns even if none entered or left
+    // the frame. Only upload when the permutation or an actual slot changed.
+    let sort = false;
+    for (let i = 0; i < count; i++) {
+      changed ||= this.previous[i] !== order[i];
+      sort ||= order[i] !== i;
+    }
     if (changed) {
-      // An already contiguous prefix can use the canonical GPU buffer.
+      this.order = this.previous;
+      this.previous = order;
       if (sort) {
-        let front = 0, back = prefix * 16;
         for (let i = 0; i < count; i++) {
-          const dst = this.visible[i] ? front : back;
-          for (let j = 0; j < 16; j++) this.packed[dst+j] = this.source[16*i+j]!;
-          if (this.visible[i]) front += 16;
-          else back += 16;
+          const src = order[i]! * 16;
+          for (let j = 0; j < 16; j++) this.packed[i*16+j] = this.source[src+j]!;
         }
       }
       if (sort || this.sorted) instanceMatrix.needsUpdate = true;
