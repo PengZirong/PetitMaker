@@ -5,6 +5,7 @@
  * the controls settle), and disposes everything on teardown.
  */
 import { addProximityFade, createProximityFade } from '../draw/proximity-fade';
+import { VisibleModels } from '../layers/visible-models';
 import { ContactLayer } from '../lighting/contact';
 import { AssetLayer } from '../assets/layer';
 import { VegetationLayer, type VegetationOptions } from '../vegetation/layer';
@@ -108,6 +109,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private terrain!: TerrainLayer3D;
   private roads!: RoadSurfaces3D;
   private instances: ObjectLayer3D;
+  private visibleModels = new VisibleModels();
   private motion: ObjectMotion;
   /** What the tool overlay shows of objects away from where the map holds them. */
   private readonly previews: ObjectPreviews;
@@ -267,6 +269,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     } else {
       this.contacts?.dispose();
       this.contacts = undefined;
+      this.visibleModels.reset(this.instances.groups);
       this.assets?.dispose();
       this.assets = undefined;
       this.vegetation?.dispose();
@@ -492,6 +495,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.frames.onNextPaint(cb);
   }
 
+  private present = (): void => this.presenter.present(this.scene, this.camera);
+
   /** Draw one frame. Every producer of a visible frame (loop, capture, intro skip) goes through
    *  here so on-screen and captured frames share one pipeline. */
   private renderFrame(): void {
@@ -534,7 +539,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
       this.camera.updateMatrixWorld();
       aimSky(this.scene.background, this.camera, this.streamTime.value);
     }
-    this.presenter.present(this.scene, this.camera);
+    if (this.original.length) this.visibleModels.draw(this.instances.groups, this.camera, this.present);
+    else this.present();
     loupeFramePainted(this.loupeSource);
     this.frames.painted();
   }
