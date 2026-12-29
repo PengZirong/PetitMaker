@@ -81,28 +81,38 @@ float linearDistance(vec2 uv) {
 
 const pass = /* glsl */ `
 vec2 uv = (floor(vMapUv / uTexel) + .5) * uTexel;
-float z = linearDistance(uv);
+// The grade and bloom do not depend on depth. Only sample a depth
+// footprint when contact or ambient occlusion will use it.
+bool useDepth = uFinish.x > 0. || uFinish.y > 0.;
+float z = useDepth ? linearDistance(uv) : 51.;
+float fadeAO = 0.;
+float contour = 0.;
+vec2 slope = vec2(0.);
+vec2 right = vec2(0.);
 float radiusPx = clamp(.147 * uFocal / (max(1.,z) * uTexel.y), 2., 13.);
-// Reconstruct the local slope from the shallower of two one-sided differences.
- // Never borrow a derivative across a foreground silhouette.
-vec2 dx = vec2(uTexel.x,0.);
-vec2 dy = vec2(0.,uTexel.y);
-vec2 left = z - vec2(linearDistance(uv-dx),linearDistance(uv-dy));
-vec2 right = vec2(linearDistance(uv+dx),linearDistance(uv+dy)) - z;
-vec2 slope = mix(left,right,lessThan(abs(right),abs(left)));
-float fadeAO = (1.-smoothstep(22.,48.,z)) * (1.-smoothstep(.06,.24,length(slope)));
-// Draw only on the near side of a depth discontinuity. The second
-// difference cancels the slope of planar ground and walls.
-vec2 stepBack = max(right,-left);
-vec2 crease = smoothstep(vec2(.065),vec2(.24),min(stepBack, right-left));
-float contour = max(crease.x,crease.y) * (1.-smoothstep(26.,51.,z));
-// The transparent sea writes the depth of its surface. A steep
-// foreshortened shoulder behind it can create a false crease across
-// a continuous foam cell. Preserve casts, bloom and dry-ground AO.
-float level = uSeaRay.w + z*dot(uSeaRay.xyz,vec3(2.*uv-1.,1.));
-float solid = smoothstep(.072,.228,abs(level));
-contour *= solid;
-fadeAO *= mix(.04,1.,solid);
+// At 51 cells both contour and occlusion have reached zero.
+if (z < 51.) {
+  // Reconstruct the local slope from the shallower of two one-sided differences.
+   // Never borrow a derivative across a foreground silhouette.
+  vec2 dx = vec2(uTexel.x,0.);
+  vec2 dy = vec2(0.,uTexel.y);
+  vec2 left = z - vec2(linearDistance(uv-dx),linearDistance(uv-dy));
+  right = vec2(linearDistance(uv+dx),linearDistance(uv+dy)) - z;
+  slope = mix(left,right,lessThan(abs(right),abs(left)));
+  fadeAO = (1.-smoothstep(22.,48.,z)) * (1.-smoothstep(.06,.24,length(slope)));
+  // Draw only on the near side of a depth discontinuity. The second
+  // difference cancels the slope of planar ground and walls.
+  vec2 stepBack = max(right,-left);
+  vec2 crease = smoothstep(vec2(.065),vec2(.24),min(stepBack, right-left));
+  contour = max(crease.x,crease.y) * (1.-smoothstep(26.,51.,z));
+  // The transparent sea writes the depth of its surface. A steep
+  // foreshortened shoulder behind it can create a false crease across
+  // a continuous foam cell. Preserve casts, bloom and dry-ground AO.
+  float level = uSeaRay.w + z*dot(uSeaRay.xyz,vec3(2.*uv-1.,1.));
+  float solid = smoothstep(.072,.228,abs(level));
+  contour *= solid;
+  fadeAO *= mix(.04,1.,solid);
+}
 float shadow = 0.;
 vec3 halo = vec3(0.);
 // Four cardinal depth taps above already describe the inner ring. Use
@@ -118,14 +128,20 @@ for (int i=0; i<taps; i++) {
   float a = float(i) * 2.39996;
   vec2 dir = vec2(cos(a),sin(a));
   float ring = .22 + .78 * float(i) / float(taps-1);
-  vec2 offsetPx = floor(radiusPx * dir * ring + .5);
-  vec2 offsetUV = offsetPx * uTexel;
-  float delta = z - linearDistance(uv + offsetUV);
-  // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
-  float plane = dot(slope,offsetPx);
-  float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
-  float falloff = 1. - smoothstep(.29,1.09,ring);
-  shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
+  if (fadeAO > 0.) {
+    vec2 offsetPx = floor(radiusPx * dir * ring + .5);
+    vec2 offsetUV = offsetPx * uTexel;
+    // The innermost east tap often lands on the centre or its
+    // immediate neighbour. Both depths were fetched with the slope.
+    float delta;
+    if (i == 0 && offsetPx.x <= 1.) delta = -right.x * offsetPx.x;
+    else delta = z - linearDistance(uv + offsetUV);
+    // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
+    float plane = dot(slope,offsetPx);
+    float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
+    float falloff = 1. - smoothstep(.29,1.09,ring);
+    shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
+  }
   // The last depth sample is still useful but its bloom weight
   // is exactly zero. Avoid the colour tap and any disabled bloom.
   if (i < taps-1 && uFinish.z > 0.) {
