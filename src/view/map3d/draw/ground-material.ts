@@ -25,7 +25,12 @@ export function groundControls(material: Material): { value: Vector2 } {
 // adjacent normals across material, height or chunk boundaries.
 const roundedNormal = /* glsl */ `
   vRoll = vec3(0.);
-  if (uv.x >= .5 && normal.y < .999) {
+  if (uv.x < .5 && uv.y > 0. && uv.y < 1. && normal.y >= 0. && normal.y < .25) {
+    // Only submerged turf gets fractional wetness from bankField.
+    // The indexed skirt shares normals across the bend, never across
+    // the crest, sand or floor.
+    vRoll = normal;
+  } else if (uv.x >= .5 && normal.y < .999) {
     const float radius = ${CAP_RADIUS};
     float rise = clamp(radius + position.y - uv.x, 0., radius);
     if (abs(normal.x*normal.z) > .001) {
@@ -147,8 +152,10 @@ if (grass) {
     // summit drapes over the submerged toe, so measuring from vBank.x
     // would turn the entire face green. Anchor the root mat to the slab.
     float sub = (${GROUND_SLAB_Y} - p.y) / ${WATER_RECESS};
-    float fringe = meadowNoise(vec2((p.x+p.z)*17. + grain*1.36, p.y*2.3));
-    float edge = sub - .55 + ((.26*(fringe-.5)+.13*(grain-.5))*detail
+    // A one-dimensional x+z phase freezes on one diagonal and doubles
+    // its frequency on the other. Sample across both axes of the bank.
+    float fringe = meadowNoise(soil*12. + vec2(grain*1.36,p.y*2.3));
+    float edge = sub - .55 + ((.20*(fringe-.5)+.16*(grain-.5))*detail
                                 + .14*(landPatch-.5)*uLand.y);
     float feather = clamp(.67*footprint / ${WATER_RECESS}, .047, .23);
     turf = max(top, (1.-smoothstep(-feather,feather,edge))*uLand.x);

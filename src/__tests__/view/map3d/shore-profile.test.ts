@@ -214,3 +214,28 @@ it('keeps the curved grass edge below the dry crown, including both sides of nar
   }
   expect(blades).toBeGreaterThan(0);
 });
+
+it('matches both edges of a rounded river wall where its bend and run meet across a bucket', () => {
+  const state = makeState(32,32);
+  for (let y=16; y<19; y++) for (let x=16; x<19; x++) setTerrain(state,x,y,TerrainType.Water,0);
+  const seam = (cx: number) => {
+    const { ground, water } = buildChunkTerrain(state,cx,0,true);
+    expect(water).toEqual(buildChunkTerrain(state,cx,0).water);
+    const { positions, index } = ground;
+    const edges = [];
+    for (let i=0; i<index.length; i+=3) {
+      const points = index.slice(i,i+3).map(k=>positions.slice(3*k,3*k+3) as [number,number,number]);
+      const ends = points.filter(([x,,z]) => x===0 && z>-.5 && z<-.35);
+      if (ends.length!==2 || !ends.some(([,y]) => y===SEA_Y-.033) || !ends.some(([,y]) => y>0)) continue;
+      // Either side arrives at the seam nearly tangent to the +X run.
+      const [x,y,z] = points.find(([px]) => px!==0)!;
+      const near = ends.find(([,py]) => Math.abs(py-y)<.05)!;
+      expect(Math.abs(z-near[2])/Math.abs(x)).toBeLessThan(.15);
+      edges.push(ends.sort((a,b)=>a[1]-b[1]));
+    }
+    return edges;
+  };
+  const bend = seam(0);
+  expect(bend).toHaveLength(1);
+  expect(bend).toEqual(seam(1));
+});

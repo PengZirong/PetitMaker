@@ -17,6 +17,27 @@ function sample(x: number, z: number): number {
   return n - Math.floor(n);
 }
 
+// A bend spans exactly one half-cell on each bank. Sample both its ends
+// and the adjacent straight runs at the crest, in the same world space.
+// The long waves keep the sediment from pleating at each quarter-cell.
+function riverSection(x: number, z: number) {
+  const wave = Math.sin(x*2.37+z*3.47+.57*Math.sin(x*4.18-z*3.17));
+  return { depth: .094+.024*wave, height: .038+.009*Math.sin(z*3.15-x*2.76) };
+}
+
+// Join only the lower wall into an indexed strip. Normals can then turn
+// along a bend without averaging in the near-horizontal grass or floor.
+function wallStrip(mesh: MeshData, color: Rgb) {
+  let last = -1;
+  return (high: Point, low: Point) => {
+    const i = mesh.positions.length / 3;
+    mesh.positions.push(...high, ...low);
+    mesh.colors.push(...color, ...color);
+    if (last >= 0) mesh.index.push(last,last+1,i+1,last,i+1,i);
+    last = i;
+  };
+}
+
 // Tuck the tips down over the bank. Upward spikes cast isolated dark
 // triangles on the flat slab and leave the bare rim exposed in side views.
 function fringe(mesh: MeshData, at: Along, length: number, seed: number,
@@ -79,35 +100,46 @@ function pebble(mesh: MeshData, at: Along, s: number,
 
 // At an inside bend only one quadrant is wet. A short turf overhang
 // bridges its two banks; the river mesh and the editable corner stay put.
-// Each directed loop visits a corner once, at the start of the outgoing edge.
-function bend(r: Region, at: Along, seed: number, color: Rgb): void {
-  const reach = .453 + .042 * seed;
+// Check both half-cells in the outgoing frame. Both banks must make
+// the same decision even if their meshes are regenerated independently.
+function canBend(r: Region, at: Along): boolean {
   const wet = (s: number, out: number) => {
     const [x, , z] = at(s, out, 0);
     return r.riverbed.submergedAt(x, z);
   };
-  if (wet(-.04,.04) || wet(.04,-.04) || wet(-.04,-.04)) return;
+  if (wet(-.04,-.04)) return false;
   // Leave hand-cut corners alone, including narrow diagonal channels.
-  for (const d of [.025, reach]) {
-    if (!wet(d,.017) || !wet(.017,d) || wet(-.017,d) || wet(d,-.017)) return;
+  for (const d of [.025,.25,.483,.517]) {
+    if (!wet(d,.017) || !wet(.017,d) || wet(-.017,d) || wet(d,-.017)) return false;
   }
+  return true;
+}
+
+// Each directed loop visits a corner once, at the start of the outgoing edge.
+function bend(r: Region, at: Along, seed: number, color: Rgb, bottom: number): void {
+  const reach = .5;
   const arcLength = Math.PI * .5 * reach;
   const around: Along = (distance, extra, h) => {
     const t = distance / arcLength;
+    if (t === 0) return at(extra, reach, h);
+    if (t === 1) return at(reach, extra, h);
     const angle = Math.PI * .5 * t;
     const s = reach * (1 - Math.cos(angle)), out = reach * (1 - Math.sin(angle));
-    const ripple = .009 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t);
+    const ripple = .006 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t)**2;
     return at(s+(extra+ripple)*Math.cos(angle),out+(extra+ripple)*Math.sin(angle),
       h - .011*Math.sin(Math.PI*t));
   };
   const edge = (t: number) => {
     const d = t*arcLength;
-    // Roll the crest out before dropping into the pool. Carry the
-    // curved soil a little behind the two neighbouring bank faces.
-    return [around(d,0,GROUND_SLAB_Y),around(d,.063,.028),around(d,.107,SEA_Y-.019)] as const;
+    const top = around(d,0,GROUND_SLAB_Y);
+    const { depth, height } = riverSection(top[0],top[2]);
+    const base: Point = [top[0],bottom,top[2]];
+    return [top,around(d,.78*depth,height),around(d,depth,SEA_Y-.033),base] as const;
   };
   const root = at(0,0,GROUND_SLAB_Y);
   let prev = edge(0);
+  const wall = wallStrip(r.ground,color);
+  wall(prev[1],prev[2]);
   for (let i = 1; i <= 8; i++) {
     const next = edge(i/8);
     const mesh = r.ground, k = mesh.positions.length / 3;
@@ -115,7 +147,8 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
     mesh.colors.push(...color, ...color, ...color);
     mesh.index.push(k,k+1,k+2);
     quad(mesh, [prev[0], prev[1], next[1], next[0]], color);
-    quad(mesh, [prev[1], prev[2], next[2], next[1]], color);
+    wall(next[1],next[2]);
+    quad(mesh, [prev[2], prev[3], next[3], next[2]], color);
     prev = next;
   }
   // Carry the same broken turf edge around the curve so it does not
@@ -181,18 +214,19 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
       const point = (s: number, side: number) => wet(x+dx*s-dz*side,z+dz*s+dx*side);
       return point(forward,d) && point(forward,-d) && point(-forward,d) && !point(-forward,-d);
     });
-    const roll = .5+.5*Math.sin(x*2.37+z*3.47+.88*Math.sin(x*5.18-z*4.17));
-    // The bend carries its own curved wall. Tuck the middle of the
-    // underlying straight strip behind it instead of cutting the arc
-    // with a second bright vertical plane. Shared endpoints stay put.
+    const section = sea ? { depth: .045+.092*sample(x,z), height: .021+.039*sample(z-4,x) } : riverSection(x,z);
+    // Keep narrow authored inlets behind the water contour.
     const tuck = !sign && (inlet || outlet) && length <= .52 ? .24 : 1;
-    const depth = exposed ? .14 : straight ? tuck*(.045 + .092*(sea ? sample(x,z) : .8*roll+.2*sample(x,z))) : 0;
+    const depth = exposed ? .118 : straight ? tuck*section.depth : 0;
     const toe: Point = [x - dz * depth, SEA_Y - .033, z + dx * depth];
     const shoulder = depth * (sea ? .56 : .78);
-    const ledge: Point = [x - dz * shoulder, .021 + .039 * sample(z - 4, x), z + dx * shoulder];
+    const ledge: Point = [x - dz * shoulder, section.height, z + dx * shoulder];
     const top: Point = [x,GROUND_SLAB_Y,z], base: Point = [x,bottom,z];
     if (exposed && sign < 0) {
       let low = toe, high = ledge;
+      const wall = wallStrip(mesh,color);
+      // The fan runs backwards along the directed perimeter.
+      wall(low,high);
       for (let k = 1; k <= 4; k++) {
         const angle = k*Math.PI/8;
         const radial = (radius: number, y: number) => at(-radius*Math.sin(angle),radius*Math.cos(angle),y);
@@ -201,7 +235,7 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
         mesh.positions.push(...top,...high,...rim,...base,...foot,...low);
         mesh.colors.push(...color,...color,...color,...color,...color,...color);
         mesh.index.push(n,n+1,n+2,n+3,n+4,n+5);
-        quad(mesh,[high,low,foot,rim],color);
+        wall(foot,rim);
         low = foot;
         high = rim;
       }
@@ -209,19 +243,28 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     return [base, toe, ledge, top];
   };
   const seed = sample((a[0] + b[0]) * .5, (a[1] + b[1]) * .5);
-  const segments = length > .72 || (!sea && length > .36) ? 2 : 1;
-  let prev = profile(a, -1);
-  for (let i = 1; i <= segments; i++) {
-    const next = i === segments ? profile(b, 1) : profile([(a[0]+b[0])*.5,(a[1]+b[1])*.5], 0);
-    for (let j = 0; j < 3; j++) {
-      quad(mesh, [prev[j]!, next[j]!, next[j+1]!, prev[j+1]!], color);
+  // Replace the two hidden straight skirts. Keeping either at a tangent
+  // would leave three incident faces and a vertical shadow at the join.
+  const half = length === .5 && (dx === 0 || dz === 0);
+  if (half && inlet && canBend(r,at)) {
+    bend(r,at,seed,color,bottom);
+  } else if (!(half && outlet && canBend(r,(s,out,h)=>at(length-out,s,h)))) {
+    const segments = length > .72 || (!sea && length > .36) ? 2 : 1;
+    let prev = profile(a, -1);
+    const wall = sea ? undefined : wallStrip(mesh,color);
+    wall?.(prev[2],prev[1]);
+    for (let i = 1; i <= segments; i++) {
+      const next = i === segments ? profile(b, 1) : profile([(a[0]+b[0])*.5,(a[1]+b[1])*.5], 0);
+      for (let j = 0; j < 3; j++) {
+        if (wall && j === 1) wall(next[2],next[1]);
+        else quad(mesh, [prev[j]!, next[j]!, next[j+1]!, prev[j+1]!], color);
+      }
+      prev = next;
     }
-    prev = next;
+    if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: outlet});
   }
-  if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: outlet});
   // Do not scatter on fine manually trimmed slivers or over their ends.
   if (length < .36) return;
-  if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);
   if (inlet) {
     // Nest an asymmetric group of stones against the toe of each inward turn.
     if (seed > .24) pebble(mesh, at, .19 + .094*seed, { size: .83 + .32*seed, seed, sea });
