@@ -29,6 +29,8 @@ for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scen
   const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side',...(n>=36?['probe']:[])]
   const pair=(view,ext)=>[n-1,n].map(i=>dir+i+'/'+key+'-'+view+'-hq.'+ext)
   const clips=pair(core?'player':'focus','mp4')
+  const wind=core?clips.map(file=>file.replace('.mp4','-wind.mp4')):null
+  for(const file of wind??[])assert(existsSync(path(file)),file)
   const shots=views.map((view,i)=>{
     const ref=sources[i]
     const player=(ref.length===1?'players/':'extra-refs/')+ref+'.png'
@@ -50,7 +52,7 @@ for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scen
     }
     return {title,code,player,photos,json,cost,classic}
   })
-  data[n+key]={name,shots,clips,scores:[scores[(n-1)+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
+  data[n+key]={name,shots,clips,wind,scores:[scores[(n-1)+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · 八景复拍</title>
@@ -68,6 +70,10 @@ a{color:#f2d699;text-underline-offset:.26em}button,select{font:inherit;padding:.
 #edge:before{position:absolute;top:46%;left:-17px;content:'↔';width:36px;text-align:center;line-height:36px;background:white;color:#203c36;border-radius:50%}
 #slider{width:100%;margin:10px 0;accent-color:#ffdc92}.meta{justify-content:space-between;margin:8px 0 14px;font-size:15px}
 footer{gap:18px;border-top:1px solid #42675d;margin-top:34px;padding-top:18px}small{display:block;margin:8px 0}
+.scroll{overflow-x:auto}table{width:100%;border-spacing:0;font-variant-numeric:tabular-nums}
+td,th{text-align:center;white-space:nowrap;padding:6px;border-bottom:1px solid #34574e}
+th:first-child{position:sticky;left:0;background:#112522}td button{background:none;border:1px solid transparent}
+td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 @media(max-width:780px){.grid,.movies{grid-template-columns:100%}#source{max-height:215px}button,select{font-size:14px}main{padding-top:12px}}
 </style>
 <main>
@@ -80,9 +86,12 @@ footer{gap:18px;border-top:1px solid #42675d;margin-top:34px;padding-top:18px}sm
 <div id="stage"><img id="after" alt="当前版"><img id="before" alt="上一版"><div id="edge"></div></div>
 <input type="range" min="0" max="100" id="slider" value="50" aria-label="拖动比较前后版本">
 <div class="meta"><a id="left"></a><a id="right"></a></div><small>同一存档、时钟、相机与投影。计数仅含主场景。点击上方版本查看原图，点击下方数字查看采集记录。</small></section></div>
-<h2>同轨迹转镜</h2><div class="controls"><button id="sync">从头同步播放</button><small id="hint"></small></div>
+<h2>同轨迹转镜</h2><div class="controls"><label id="wind"><input type="checkbox" id="fixed"> 固定镜头看风动</label><button id="sync">从头同步播放</button><small id="hint"></small></div>
 <div class="movies"><video controls playsinline muted></video><video controls playsinline muted></video></div>
-<footer><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
+<h2>逐景评分</h2><small>选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
+<div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
+<tbody>${[...rounds,32].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===32?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
+<footer><a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
 const db=${JSON.stringify(data)},by=id=>document.getElementById(id),root='visual-regression/'
@@ -90,6 +99,9 @@ const movies=[...document.querySelectorAll('video')],buttons=[...document.queryS
 let scene='E'
 function render(reset=true){
  const n=Number(by('round').value),item=db[n+scene]
+ by('wind').hidden=!item.wind
+ const fixed=item.wind && by('fixed').checked
+ for(const cell of document.querySelectorAll('[data-score]'))cell.setAttribute('aria-current',String(cell.dataset.score===n+scene))
  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)))
  if(reset){by('view').replaceChildren(...item.shots.map((v,i)=>new Option(v.title,i)))}
  const shot=item.shots[Number(by('view').value)]
@@ -107,11 +119,21 @@ function render(reset=true){
    meter.href=root+(ref?ref.json:shot.json[i])
    const counts=ref?ref.cost:shot.cost[i]
    meter.textContent=counts[0]+' 次绘制 / '+counts[1].toLocaleString()+' 个三角形'
-   if(movies[i].getAttribute('src')!==root+item.clips[i]){movies[i].pause();movies[i].src=root+item.clips[i]}
+   if(movies[i].getAttribute('src')!==root+(fixed?item.wind:item.clips)[i]){movies[i].pause();movies[i].src=root+(fixed?item.wind:item.clips)[i]}
  }
- by('hint').textContent='HQ  R'+(n-1)+' / R'+n+' · '+item.name+('ABCD'.includes(scene)?' · 参考构图 · 12 帧':' · 近景 · 8 帧')+' · 每秒采样 4 帧，播放速度不代表实时帧率'
+ by('hint').textContent='HQ  R'+(n-1)+' / R'+n+' · '+item.name+(fixed?' · 固定镜头 · 8 帧':'ABCD'.includes(scene)?' · 参考构图 · 12 帧':' · 近景 · 8 帧')+' · 每秒采样 4 帧，播放速度不代表实时帧率'
 }
 buttons.forEach(b=>b.onclick=()=>{scene=b.dataset.scene;render()})
+by('fixed').onchange=()=>render(false)
+for(const cell of document.querySelectorAll('[data-score]'))cell.onclick=()=>{
+ const code=cell.dataset.score
+ by('round').value=code.slice(0,-1)
+ scene=code.slice(-1)
+ by('stock').checked=false
+ render()
+ by('round').focus()
+ window.scrollTo(0,0)
+}
 by('stock').onchange=()=>render(false)
 by('view').onchange=()=>render(false)
 by('round').onchange=()=>{
