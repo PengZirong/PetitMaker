@@ -32,7 +32,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => fade ? 'vegetation-v12' : 'vegetation-solid-v2';
+  mat.customProgramCacheKey = () => fade ? 'vegetation-v13' : 'vegetation-solid-v3';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -107,9 +107,12 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       if (aLeafPaint.z > 0.0) {
         float warmth = fract(dot(plant,vec2(.7121,.3769)));
         vColor.rgb *= mix(vec3(.77,.93,1.27),vec3(1.13,1.06,.77),warmth);
-        // A different side of each crown carries fresh young shoots.
+        // New leaves break on one shoulder before the rest of the
+        // crown. Keep mature growth cool under the warm young shoots.
+        // Use the rest pose, so the tint never slides in a gust.
         float flank = dot(position.xz,vec2(variant-.5,warmth-.5));
-        vColor.rgb *= clamp(1.0 + .26*flank,.72,1.21);
+        float leafFlush = smoothstep(-.44,.53,flank + .16*(position.y-2.65));
+        vColor.rgb *= mix(vec3(.74,.87,1.09),vec3(1.28,1.13,.89),leafFlush);
       }
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
