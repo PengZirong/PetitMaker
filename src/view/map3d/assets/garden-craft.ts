@@ -1,3 +1,4 @@
+import { DAISY_STAND } from './daisy-stand';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import type { BufferGeometry } from 'three';
 
@@ -10,11 +11,11 @@ export const TEA_TABLE = 'furniture-afternoon-garden-table';
 export const STAKES = 'm:outdoor-rustic-wooden-fence|lone|-';
 
 export function gardenCraft(key: string): boolean {
-  return key==='m:'+DAISIES || key==='m:'+TEA_TABLE || key===STAKES;
+  return key==='m:'+DAISIES || key==='m:'+DAISY_STAND || key==='m:'+TEA_TABLE || key===STAKES;
 }
 
 /** Open curled floret. The preview uses two-sided paper-thin petals.
- * Keep the original root, crest, tip and rotations of all eight blooms. */
+ * Both the petal fold and the curled tip share one open surface. */
 const floret: Mesh = {
   vertices: [[0,0,0],[-.37,.25,.05],[-.5,.65,.08],[-.34,.91,.15],[0,1,0],[.34,.91,.15],
     [.5,.65,.08],[.37,.25,.05],[0,.5,.5],[0,.83,-.09]],
@@ -53,21 +54,56 @@ function boxBinding(p: ModelPart, trim: ModelPart[]): void {
     {...p,color:'#865238',mesh:{vertices,triangles:inner}});
 }
 
+// The raised collars on the wooden tub use the existing seven rings.
+// The ornament and the broad face of the middle stave stay in place.
+function staves(p: ModelPart, trim: ModelPart[]): void {
+  if (p.mesh?.vertices.length!==169) return;
+  const vertices = p.mesh.vertices;
+  const wood: Mesh['triangles'] = [], seam: Mesh['triangles'] = [], foot: Mesh['triangles'] = [];
+  for (const face of p.mesh.triangles) {
+    const ring = Math.floor((Math.min(...face)-1)/24);
+    (ring===0 ? foot : ring===2 || ring===5 ? seam : wood).push(face);
+  }
+  p.mesh = {vertices,triangles:wood};
+  trim.push({...p,color:'#885035',mesh:{vertices,triangles:foot}},
+    {...p,color:'#b1713d',mesh:{vertices,triangles:seam}});
+}
+
+// Raise the two front flowers clear of the rolled rim and the buried
+// central bloom clear of the soil. Preserve each stalk's horizontal reach.
+function raiseStem(p: ModelPart): number {
+  const lift = p.size[1]<.08 ? .085 : p.pos[2]<-.09 ? .041 : 0;
+  if (!lift) return 0;
+  const angle = (p.rotX??0)*Math.PI/180;
+  const run = p.size[1]*Math.sin(angle), rise = lift+p.size[1]*Math.cos(angle);
+  p.rotX = Math.atan2(run,rise)*180/Math.PI;
+  p.size = [p.size[0],Math.hypot(run,rise),p.size[2]];
+  return lift;
+}
+
 export function daisyBox(parts: ModelPart[]): void {
   const trim: ModelPart[] = [];
+  let lift = 0;
   for (const p of parts) {
+    if (p.color==='#beb6a9') staves(p,trim);
+    if (p.color==='#426b29' && p.shape==='cylinder') lift = raiseStem(p);
     if (p.color==='#c3bcaf') boxBinding(p,trim);
     if (p.shape==='petal' && enamel[p.color]) {
       p.shape = 'mesh';
       p.mesh = floret;
+      p.pos = [p.pos[0],p.pos[1]+lift,p.pos[2]];
       // A sliver of shade separates the ten petals around each head.
-      p.size = [p.size[0]*.86,p.size[1],p.size[2]];
+      const offset = Math.sin((p.rotZ??0)*.07+17*p.pos[0]);
+      p.size = [p.size[0]*(.81+.10*offset),p.size[1]*(lift ? .956+.043*offset : 1),p.size[2]*1.38];
     }
     if (p.shape==='sphere' && p.color==='#b98a52') {
       // Let the petals show around the pollen head even when looking
       // straight down. This small centre needs only one icosahedron.
       p.detail=0;
-      p.size=[p.size[0]*.72,p.size[1],p.size[2]*.72];
+      p.pos = [p.pos[0],p.pos[1]+lift,p.pos[2]];
+      p.size=[p.size[0]*.61,p.size[1],p.size[2]*.61];
+      if (lift) p.color='#de9235';
+      lift=0;
     }
     p.color = enamel[p.color] ?? p.color;
   }

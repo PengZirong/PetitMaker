@@ -1,3 +1,4 @@
+import { DAISY_STAND, daisyStand } from './daisy-stand';
 import * as THREE from 'three';
 import { DAISIES, STAKES, TEA_TABLE, benchEdges, daisyBox, gardenCraft, gardenTable, stakeCaps } from './garden-craft';
 import { campCraft, dressOuting, outingCraft } from './outings';
@@ -102,6 +103,7 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   const spec = getSpec(id!);
   if (!spec) return null;
   const source = id === 'decoration-stone-garden-mossy-rock' ? mossyRock()
+    : id === DAISY_STAND ? daisyStand(spec.parts)
     : id === PLANTER ? planter(spec.parts)
     : id === 'building-myhouse' ? cottageRoof(spec.parts) : spec.parts;
   const isCabin = id!.startsWith('building-') && id!.endsWith('-cabin');
