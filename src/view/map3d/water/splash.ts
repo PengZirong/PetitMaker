@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { waterSurfaceY } from '../geometry/coords';
 import { fallPulse, landingOffset } from '../geometry/terrain/fall-profile';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
 
@@ -9,8 +10,12 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
   const pulses: number[] = [];
   for (const { a, b, out, landing, top } of sheets) {
     const span = Math.hypot(a[0] - b[0], a[1] - b[1]);
-    const count = Math.ceil(span * 12);
-    const reach = Math.min(1.18, .68 + (top - landing) * .34);
+    const count = Math.ceil(span * 10);
+    // A plunge into the basal pool can carry aerated water farther than
+    // a perched spillway. Use the same head and jet at shared vertices,
+    // including the two sides of a bucket boundary.
+    const head = Math.min(1.5, Math.sqrt(top - landing));
+    const spread = landing <= waterSurfaceY(0) + .001 ? .82 : .42;
     // The falling sheet lands forward of the lip, even on a quiet jet.
     // Store the free landing as a fraction of this strip in its unused
     // phase slot. A band measured only from the lip can hide behind the sheet.
@@ -22,10 +27,12 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
       for (let j = 0; j < 4; j++) {
         const x = j === 1 || j === 2 ? 1 : 0, y = j > 1 ? 1 : 0;
         const u = x ? right : left, pulse = pulseAt(u);
-        const forward = kind ? .115 + pulse * .34 + .063*phase : y * reach;
+        const strike = landingOffset(top - landing,pulse);
+        const reach = Math.min(1.64, strike + .34 + head * spread * (.38 + .62*pulse));
+        const forward = kind ? strike + .023 + .083*phase : y * reach;
         positions.push(a[0] + (b[0]-a[0])*u + out[0]*forward, landing+.017,
           a[1] + (b[1]-a[1])*u + out[1]*forward);
-        properties.push(x,y,kind ? phase : landingOffset(top - landing,pulse) / reach,kind);
+        properties.push(x,y,kind ? phase : strike / reach,kind);
         pulses.push(pulse);
         normals.push(out[0],out[1]);
       }
@@ -127,14 +134,22 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           // Form pockets under the strongest jets. Both waves use world
           // coordinates so adjoining sheets keep a single moving boundary.
           float power = smoothstep(.14,.88,vPulse+.076*sin(3.6*vCross + 2.9*impact + sin(vCross*1.8+t)));
-          float crest = vDrop.z+.205+.055*power+.068*sin(along*6.2+t*1.8)+.05*cos(along*14.-t*3.1);
+          // Measure from the jet foot. Distort both the rolling front
+          // and the trailing rings, leaving quiet gaps between plumes.
+          float travel = (u-vDrop.z)/(1.-vDrop.z);
+          float fold = sin(along*6.2+t*1.8) + .63*cos(along*14.-t*3.1);
+          float crest = .18+.22*power+.065*fold;
+          float ring = travel-crest;
+          float curl = sin(ring*25.-t*4.7+1.8*fold);
           float churn = .5+.5*sin(u*21.+along*4.+sin(vCross*12.)-t*5.);
           float eddy = sin(along*8.1 + .86*sin(t*1.7+impact)) * cos(14.*u-t*3.3);
           float bubbles = smoothstep(.59,.85,eddy)*detail;
-          float band = smoothstep(.035,.11,abs(u-crest-.18));
-          opacity = (.72+.24*churn)*(1.-smoothstep(crest-.18,crest+.06,u)) + .59*(1.-band)*churn*detail;
-          opacity = max(opacity * (.74+.26*power), bubbles * (.22+.37*power));
-          opacity *= 1.-smoothstep(.82,1.,u);
+          float foam = (1.-smoothstep(-.094,.048,ring))*(.71+.26*churn);
+          float lace = smoothstep(.53,.98,curl)*smoothstep(-.06,.08,ring)
+            * (1.-smoothstep(.09,.47,ring))*(.18+.78*churn);
+          opacity = max(foam*(.6+.4*power), max(lace*detail,bubbles*.64)*(.39+.61*power));
+          opacity *= 1.-smoothstep(.72,1.,travel);
+          whitewater *= mix(vec3(1.),vec3(.53,.84,.79),smoothstep(-.06,.24,ring));
         }
         #ifdef USE_FOG
           whitewater *= mix(vec3(.16,.29,.52),vec3(1.),smoothstep(.05,.55,fogColor.g));

@@ -330,15 +330,16 @@ if (uWaterFlags.z > .5) {
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
   float thread = meadowNoise(vec2((along+shear)*16. + 1.4*curtain + offset*4.,stream*1.35));
   float surge = smoothstep(.17,.86,vPulse+.12*(ribbon-.5));
-  float foot = 1.-smoothstep(.022,.149+.18*surge,vWaterField.x-(.044+.067*surge)*thread);
+  float foot = 1.-smoothstep(.018,.084+.259*surge,vWaterField.x-(.024+.102*surge)*thread);
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
-  foot *= (.64+.36*surge)*(.81+.19*pocket);
+  foot *= (.37+.63*surge)*(.71+.29*pocket);
   // A narrow aerated line sits just below the dark, rounded top.
   float ridge = h-(.068+.063*ribbon+.023*(thread-.5));
   float crest = 1.-smoothstep(.007,.053,abs(ridge));
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
-  float white = smoothstep(.51,.84,thread) * fine * (.036+.136*jet);
+  float veins = smoothstep(.61,.91,thread+.19*curtain) * fine;
+  float white = veins * (.026+.187*jet) * smoothstep(.0,.53,h);
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
   vec3 sheet = mix(vec3(.021,.183,.073),vec3(.038,.281,.124),jet);
@@ -348,7 +349,7 @@ if (uWaterFlags.z > .5) {
   sheet *= .81+.22*folds+.16*surge;
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
-  float froth = min(1.,white+.99*foot+(.035+.183*curl)*crest+.065*jet*folds);
+  float froth = min(1.,white+.99*foot+(.019+.116*curl)*crest+.065*jet*folds);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);

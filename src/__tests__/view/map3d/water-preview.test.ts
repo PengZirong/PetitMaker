@@ -130,6 +130,30 @@ describe('water preview', () => {
     expect(tiers[1]).not.toEqual(tiers[2]);
   });
 
+  it('extends a turbulent pool beyond the upper chute without splitting adjacent foam strips', () => {
+    const strip = (x: number, landing: number) => splashGeometry([{
+      start: 0, end: 0, a: [x,0], b: [x+1,0], out: [0,1], top: landing+1, landing,
+    }]);
+    const downstream = (x: number, landing: number) => {
+      const geo = strip(x, landing);
+      const p = geo.getAttribute('position'), uv = geo.getAttribute('aDrop');
+      // Compare the energy left beyond the actual contact, independent of throw.
+      const reach = (i: number) => p.getZ(i)*(1-uv.getZ(i));
+      const result = { left: p.getZ(3), right: p.getZ(14), run: [3,6,10,14].map(reach) };
+      geo.dispose();
+      return result;
+    };
+    const chute = downstream(0, .75), pool = downstream(0, -.17);
+    expect(pool.right).toEqual(downstream(1, -.17).left);
+    expect(chute.right).toEqual(downstream(1, .75).left);
+    // A single cell can lie in a quiet portion of both falls. Measure
+    // the plume across the full three-cell channel.
+    const channel = (y: number) => [-1,0,1].flatMap(x => downstream(x, y).run);
+    const low = channel(-.17);
+    expect(Math.max(...low)).toBeGreaterThan(Math.max(...channel(.75)));
+    expect(Math.max(...low)-Math.min(...low)).toBeGreaterThan(.2);
+  });
+
   it('idles when water is culled, turns off spray independently and releases per-bucket buffers', () => {
     const state = valley(), scene = new THREE.Scene();
     const layer = new TerrainLayer3D({
