@@ -6,9 +6,29 @@ import type { ProximityFade } from './proximity-fade';
 const groups = new WeakMap<THREE.BufferGeometry, THREE.Sphere[]>();
 const matrix = new THREE.Matrix4(), center = new THREE.Vector3();
 
+const spanBounds = new WeakSet<THREE.BufferGeometry>();
+const placed = new THREE.Box3();
+
+/** Only opt in for unpartitioned meshes with a matching box-distance shader. */
+export function useBoxFade(geometry: THREE.BufferGeometry): void {
+  spanBounds.add(geometry);
+}
+
 export function outsideFade(mesh: THREE.InstancedMesh, geometry: THREE.BufferGeometry,
   fade: ProximityFade, eye?: THREE.Vector3): boolean {
   if (!eye || fade.uniforms.uFadeMode.value !== 0) return false;
+  mesh.updateWorldMatrix(true, false);
+  if (!mesh.matrixWorld.equals(identity)) return false;
+  const start = fade.uniforms.uFadeRange.value.y + .05;
+  if (spanBounds.has(geometry)) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      placed.copy(geometry.boundingBox!).applyMatrix4(matrix);
+      if (!(placed.distanceToPoint(eye) > start)) return false;
+    }
+    return true;
+  }
   let ranges = groups.get(geometry);
   if (!ranges) {
     const attr = geometry.getAttribute('aObjFade');
@@ -24,9 +44,6 @@ export function outsideFade(mesh: THREE.InstancedMesh, geometry: THREE.BufferGeo
     }
     groups.set(geometry,ranges);
   }
-  mesh.updateWorldMatrix(true, false);
-  if (!mesh.matrixWorld.equals(identity)) return false;
-  const start = fade.uniforms.uFadeRange.value.y + .05;
   for (let i = 0; i < mesh.count; i++) {
     // Match the vertex shader: transform the centre with the complete
     // live placement and scale only the radius by its longest column.

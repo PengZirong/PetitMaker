@@ -2,7 +2,7 @@ import { marketFinish } from './market-finish';
 import { PLANTER } from './sprouting-pot';
 import * as THREE from 'three';
 import { PAVILION } from './district';
-import { PORCH_HEIGHT, DOOR_STEP_HEIGHT } from './joinery';
+import { bridgeSurface, PORCH_HEIGHT, DOOR_STEP_HEIGHT } from './joinery';
 import { SEA_Y, GROUND_SLAB_Y } from '../geometry/coords';
 import { hashInts01 } from '../../../core/base/hash';
 import { applyDepthRank } from '../draw/depth-rank';
@@ -46,7 +46,8 @@ export function finishOf(key: string): Finish {
 
 // Indices are the shader’s uFinish values. Joined fence poses use the same finish.
 const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench', 'pavilion', 'stall', 'planter', 'display', 'basket'] as const;
-export type Surface = typeof surfaces[number];
+// Lightwood uses the timber finish but needs its own bounds when fading.
+export type Surface = typeof surfaces[number] | 'span';
 
 export function surfaceOf(key: string): Surface {
   if (key === 'm:furniture-daisy-flower-stand') return 'display';
@@ -61,7 +62,8 @@ export function surfaceOf(key: string): Surface {
   if (key === 'm:furniture-sunflower-lounger') return 'lounger';
   if (key === 'm:decoration-green-street-patio-umbrella') return 'canvas';
   if (key.split('|')[0] === 'm:decoration-hedge-fence') return 'hedge';
-  if (key === 'm:bridge-plank') return 'logs';
+  const bridge = bridgeSurface(key);
+  if (bridge) return bridge;
   if (key.split('|')[0] === 'm:outdoor-rustic-wooden-fence') return 'palisade';
   return finishOf(key);
 }
@@ -116,20 +118,21 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   // Only undistorted finishes may use their actual local box in the
   // colour pass. Keep wind, the pier wash and leaning rocks on swept bounds.
   mat.userData.rigidCatalog = finish !== 'pier' && finish !== 'moss' && finish !== 'canvas' && finish !== 'stall' && finish !== 'planter';
-  if (fade) addProximityFade(mat, fade);
+  const span = finish === 'logs' || finish === 'span';
+  if (fade) addProximityFade(mat, fade, span ? 'box' : 'sphere');
   else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
   const market = finish === 'stall' || finish === 'planter' || finish === 'display' || finish === 'basket';
   // Eliminate unused timber, metal and foliage code for the busiest
   // beach meshes. The constant and cache key must always change together.
-  const fixed = finish === 'house' || finish === 'villa' || finish === 'pier'
+  const fixed = (!!fade && span) || finish === 'house' || finish === 'villa' || finish === 'pier'
     || finish === 'canvas' || finish === 'lounger' || finish === 'bench';
   mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : fixed ? 'catalog-finish-' + finish : 'catalog-finish-v4');
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
     if (finish === 'pier') s.fragmentShader = '#define HQ_PIER\n' + s.fragmentShader;
-    s.uniforms.uFinish = { value: finish === 'villa' ? 0 : surfaces.indexOf(finish) };
+    s.uniforms.uFinish = { value: finish === 'villa' ? 0 : surfaces.indexOf(finish === 'span' ? 'timber' : finish) };
     s.uniforms.uAtlas = { value: texture };
     s.uniforms.uAssetWind = breeze;
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `

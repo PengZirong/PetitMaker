@@ -40,27 +40,60 @@ export function createProximityFade(): ProximityFade {
   };
 }
 
+const sphereDistance = /* glsl */ `
+  #ifdef USE_INSTANCING
+    vec3 fadeOrigin = ( modelViewMatrix * instanceMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;
+    float fadeScale = max( length( instanceMatrix[0].xyz ), max( length( instanceMatrix[1].xyz ), length( instanceMatrix[2].xyz ) ) );
+  #else
+    vec3 fadeOrigin = ( modelViewMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;
+    float fadeScale = max( length( modelMatrix[0].xyz ), max( length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) ) );
+  #endif
+  // PERSISTENT_GROUND: a negative radius never fades.
+  vFadeDist = ( aObjFade.w < 0.0 ) ? 1e6 : length( fadeOrigin ) - aObjFade.w * fadeScale;
+`;
+
+// A span stretches along its axis, not upwards. Project the local
+// half-extents independently into world space. Exact at the four grid
+// orientations, conservative even for a sheared instance.
+const boxDistance = /* glsl */ `
+  mat4 placement = modelMatrix;
+  #ifdef USE_INSTANCING
+    placement *= instanceMatrix;
+  #endif
+  vec3 middle = (placement * vec4(uFadeCenter,1.)).xyz;
+  vec3 extent = abs(placement[0].xyz)*uFadeHalf.x +
+                abs(placement[1].xyz)*uFadeHalf.y +
+                abs(placement[2].xyz)*uFadeHalf.z;
+  vFadeDist = aObjFade.w < 0. ? 1e6 : length(max(abs(cameraPosition-middle)-extent,vec3(0.)));
+`;
+
+// Use the geometry actually submitted, including changes between full,
+// detailed and distant meshes. Each span model has its own HQ material.
+function bindBox(mat: THREE.Material) {
+  const center = new THREE.Vector3(), half = new THREE.Vector3();
+  mat.onBeforeRender = (_renderer, _scene, _camera, geometry) => {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    geometry.boundingBox!.getCenter(center);
+    geometry.boundingBox!.getSize(half).multiplyScalar(.5);
+  };
+  return { uFadeCenter: {value: center}, uFadeHalf: {value: half} };
+}
+
 /** Parts in one fade group discard the same screen pixels, keeping their interiors hidden. The
  *  objects' materials are the faded ones, so the same shader gives ranked faces their depth.
  *  `fade` is the scene's own, which every faded material of that scene reads. */
-export function addProximityFade(mat: THREE.Material, fade: ProximityFade): void {
+export function addProximityFade(mat: THREE.Material, fade: ProximityFade, shape: 'sphere' | 'box' = 'sphere'): void {
+  const bounds = shape === 'box' ? bindBox(mat) : undefined;
   mat.onBeforeCompile = (shader) => {
     applyDepthRank(shader);
-    Object.assign(shader.uniforms, fade.uniforms);
+    Object.assign(shader.uniforms, fade.uniforms, bounds);
+    const declarations = bounds ? '\nuniform vec3 uFadeCenter;\nuniform vec3 uFadeHalf;' : '';
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vFadeDist;\nvarying vec3 vFadeView;\nattribute vec4 aObjFade;')
+      .replace('#include <common>', '#include <common>\nvarying float vFadeDist;\nvarying vec3 vFadeView;\nattribute vec4 aObjFade;' + declarations)
       .replace('#include <project_vertex>', [
         '#include <project_vertex>',
         '\tvFadeView = mvPosition.xyz;',
-        '\t#ifdef USE_INSTANCING',
-        '\t\tvec3 fadeOrigin = ( modelViewMatrix * instanceMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;',
-        '\t\tfloat fadeScale = max( length( instanceMatrix[0].xyz ), max( length( instanceMatrix[1].xyz ), length( instanceMatrix[2].xyz ) ) );',
-        '\t#else',
-        '\t\tvec3 fadeOrigin = ( modelViewMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;',
-        '\t\tfloat fadeScale = max( length( modelMatrix[0].xyz ), max( length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) ) );',
-        '\t#endif',
-        // PERSISTENT_GROUND: a negative radius never fades.
-        '\tvFadeDist = ( aObjFade.w < 0.0 ) ? 1e6 : length( fadeOrigin ) - aObjFade.w * fadeScale;',
+        bounds ? boxDistance : sphereDistance,
       ].join('\n'));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vFadeDist;\nvarying vec3 vFadeView;\nuniform float uFadeMode;\nuniform vec2 uFadeRange;\nuniform vec3 uFadeMark;\nuniform vec3 uFadeTube;')

@@ -266,6 +266,11 @@ export function benchSlats(parts: ModelPart[]): void {
   }
 }
 
+export function bridgeSurface(key: string): 'logs' | 'span' | undefined {
+  if (key === 'm:bridge-plank') return 'logs';
+  if (key === 'm:bridge-light-wood') return 'span';
+}
+
 /** The span stretches along X only. A six-cell crossing has roughly one-third-cell
  * logs. Split the deck into 16 pitches and reserve the last 5% on each bank for
  * the stakes. Their low lashings connect to the two longitudinal support cords. */
