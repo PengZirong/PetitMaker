@@ -10,6 +10,22 @@ export function hasVisiblePrefix(mesh: THREE.InstancedMesh): boolean {
   return prefixHooks.has(mesh.onBeforeRender);
 }
 
+// A tall building's conservative sphere about its foot can reach
+// several cells past the roof. Recheck the actual eight corners with
+// one support point per side plane in object space. Include skew and
+// negative scale. The depth rank moves vertices only along the eye ray.
+function inLens(box: THREE.Box3, transform: THREE.Matrix4, frustum: THREE.Frustum): boolean {
+  const { min, max } = box, e = transform.elements;
+  for (let i = 0; i < 4; i++) {
+    const {normal: {x,y,z}, constant} = frustum.planes[i]!;
+    const u = x*e[0] + y*e[1] + z*e[2], v = x*e[4] + y*e[5] + z*e[6], w = x*e[8] + y*e[9] + z*e[10];
+    const limit = constant + x*e[12] + y*e[13] + z*e[14]
+      + u*(u < 0 ? min.x : max.x) + v*(v < 0 ? min.y : max.y) + w*(w < 0 ? min.z : max.z);
+    if (limit < -.01) return false;
+  }
+  return true;
+}
+
 // The renderer uploads the matrices *before* both passes. Put all casters in
 // one upload, with dense opaque trees ordered near to far for depth rejection.
 // Keep ties and offscreen casters in slot order. Only the colour pass shortens
@@ -24,6 +40,7 @@ class ModelBatch {
   private view = -1;
   private world = new THREE.Matrix4();
   private bounds = new THREE.Sphere();
+  private rigidBox = new THREE.Box3();
   private length = 0;
   private prefix = 0;
   private sorted = false;
@@ -59,15 +76,21 @@ class ModelBatch {
       sphere.center.set(0, 0, 0);
       sphere.radius = bounds.radius + bounds.center.length() + .75;
     }
+    const rigid = !trees && !Array.isArray(mesh.material) && mesh.material.userData.rigidCatalog;
+    if (rigid && !geometry.boundingBox) geometry.computeBoundingBox();
+    const local = rigid ? geometry.boundingBox : null;
+    const changedBox = local ? !this.rigidBox.equals(local) : !this.rigidBox.isEmpty();
     mesh.updateWorldMatrix(true, false);
     const edited = this.length !== count || this.version !== instanceMatrix.version || this.source !== instanceMatrix.array;
     // Wind and moving water can request a frame while the camera and
     // every slot stand still. Their animation fits inside these bounds.
-    if (edited || trees !== this.trees || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
+    if (edited || changedBox || trees !== this.trees || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
       this.trees = trees;
       this.view = view;
       this.world.copy(mesh.matrixWorld);
       this.bounds.copy(sphere);
+      if (local) this.rigidBox.copy(local);
+      else this.rigidBox.makeEmpty();
       this.select(frustum, matrix, sphere, edited);
     }
     this.before = mesh.onBeforeRender;
@@ -81,11 +104,13 @@ class ModelBatch {
     const order = this.order;
     if (this.trees) this.depth ??= new Float32Array(order.length);
     const depth = this.trees ? this.depth : undefined;
+    const rigid = !this.rigidBox.isEmpty();
     let prefix = 0, back = count;
     for (let i = 0; i < count; i++) {
       mesh.getMatrixAt(i, matrix);
       sphere.copy(this.bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
-      if (sphere.radius > 0 && frustum.intersectsSphere(sphere)) {
+      if (sphere.radius > 0 && frustum.intersectsSphere(sphere) &&
+          (!rigid || inLens(this.rigidBox, matrix.premultiply(mesh.matrixWorld), frustum))) {
         order[prefix++] = i;
         // Signed distance to the near plane is linear in view depth, even
         // at the edge of a wide-angle lens. Wind fits the same sphere.

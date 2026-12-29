@@ -208,3 +208,27 @@ it('submits nearer crowns first and reuses stationary uploads without renumberin
   expect(ray.intersectObject(mesh)[0]?.instanceId).toBe(6);
   geo.dispose();
 });
+
+it('clips only rigid finishes at a side plane and keeps a turned projecting roof in view', () => {
+  const { mesh, group, draw, camera } = fixture();
+  const geo = new THREE.BoxGeometry(1,5,4).translate(0,2.5,0);
+  mesh.geometry = geo;
+  // The right edge is ~5.78 at z=0 and ~6.93 at z=-2. At x=7.6
+  // a narrow end is clear, but a turned long wall reaches the lens.
+  const x = 10 / camera.projectionMatrix.elements[0]! + 1.82;
+  writeMatrix(group,0,moved(x));
+  writeMatrix(group,1,new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(x,0,0));
+  expect(draw()).toHaveLength(6);
+  mesh.material.userData.rigidCatalog = true;
+  expect(draw()).toEqual([Math.fround(x),-1.5,-.5,.5,1.5]);
+  expect(mesh.count).toBe(16);
+  expect(draw()).toHaveLength(5);
+  mesh.position.x = -.5;
+  expect(draw()).toHaveLength(6);
+  mesh.position.x = 0;
+  expect(draw()).toHaveLength(5);
+  // Reusing a slot with a moving material must invalidate the tighter test.
+  mesh.material.userData.rigidCatalog = false;
+  expect(draw()).toHaveLength(6);
+  geo.dispose();
+});

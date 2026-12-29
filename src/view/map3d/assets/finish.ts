@@ -113,6 +113,9 @@ const wake = /* glsl */ `
 
 export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.Texture, finish: Surface, breeze = { value: new THREE.Vector2() }) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // Only undistorted finishes may use their actual local box in the
+  // colour pass. Keep wind, the pier wash and leaning rocks on swept bounds.
+  mat.userData.rigidCatalog = finish !== 'pier' && finish !== 'moss' && finish !== 'canvas';
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;

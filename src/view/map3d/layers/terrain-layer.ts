@@ -21,6 +21,7 @@ import { groundControls, type TerrainOptions } from '../draw/ground-material';
 import { previewMaterial } from '../draw/preview-material';
 import { WATER_OPACITY } from '../draw/palette';
 import { softenSeaEdge } from '../draw/sea-edge';
+import { trimTerrain } from '../draw/terrain-range';
 import { drawLevelSheet } from '../draw/level-sheet';
 import { toGeometry } from '../draw/mesh-upload';
 import { UNDER_RANK, WATER_RANK, applyFacingRank } from '../draw/depth-rank';
@@ -173,7 +174,7 @@ export class TerrainLayer3D {
         frame.receiveShadow = true;
         mat.depthWrite = this.wetMat.depthWrite;
         mat.alphaTest = 1 / 255;
-        this.restore.push(previewMaterial(mat, 'water', time), () => {
+        this.restore.push(trimTerrain(frame), previewMaterial(mat, 'water', time), () => {
           frame.geometry = original;
           aligned.dispose();
           frame.receiveShadow = receiveShadow;
@@ -264,7 +265,10 @@ export class TerrainLayer3D {
       // Let solid roofs, trunks and foliage populate depth first. HQ turf
       // is expensive to shade underneath them. The transparent queue still
       // follows all opaque chunks, including the depth-ranked water bed.
-      if (this.fallMat) mesh.renderOrder = 1;
+      if (this.fallMat) {
+        mesh.renderOrder = 1;
+        trimTerrain(mesh);
+      }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       scene.add(mesh);
@@ -289,6 +293,7 @@ export class TerrainLayer3D {
       if (this.fallMat) {
         mesh.onBeforeRender = this.markWater;
         drawLevelSheet(mesh, () => !!this.fallMat);
+        trimTerrain(mesh);
       }
       scene.add(mesh);
       entry.meshes.push(mesh);
