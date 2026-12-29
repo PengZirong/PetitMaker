@@ -3,6 +3,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
+import { districtLandmark } from './district';
 import { detailedModel, structuralGroup } from './craft';
 import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
 import type { createLoader, Replacement } from './gltf';
@@ -153,16 +154,17 @@ export class AssetLayer {
         group.mesh.customDepthMaterial = this.rockDepth;
       }
       if (replacement) geometry = replacement.geometry;
-      // A single coastal landmark spans 20 cells. Its railings still cover
-      // several pixels at the range where individual chairs disappear.
-      else if (range < (key === 'm:facility-station' ? 86 : 27)) {
+      // Keep the three- to four-cell village facades and the 20-cell
+      // pier readable after single-cell furniture drops its fine trim.
+      else if (range < (key === 'm:facility-station' ? 86 : districtLandmark(key) ? 49 : 27)) {
         if (!this.detailed.has(key)) this.detailed.set(key, flower ? flowerGeometry(key) : detailedModel(key));
         geometry = this.detailed.get(key) ?? group.geo;
       } else if (range > 64 && key.startsWith('m:')) {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
       }
-      if (geometry !== group.geo && (replacement || flower || key === 'm:building-myhouse'
+      if (geometry !== group.geo && (replacement || flower || districtLandmark(key) || key === 'm:decoration-laneway-streetlamp'
+        || key === 'm:building-myhouse'
         || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station'
         || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);

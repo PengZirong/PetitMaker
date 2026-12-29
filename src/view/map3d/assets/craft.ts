@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { PAVILION, cabin, cabinShade, pavilion } from './district';
+import { lampTrim } from './cast-lamp';
 import { mossyRock } from './moss';
 import { pier } from './pier';
 import { patioUmbrella, lounger } from './parasol';
-import { benchSlats, cottageRoof, cottageTrim, lampTrim, plankBridge } from './joinery';
+import { benchSlats, cottageRoof, cottageTrim, plankBridge } from './joinery';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { getCatalogItem } from '../../../state/catalog/catalog';
@@ -11,7 +13,7 @@ import { getSpec } from '../models/registry';
 import { ensureFadeRadius } from '../draw/proximity-fade';
 
 export function structuralGroup(key: string): boolean {
-  return /^(d:|m:(building-|bridge-|ramp-|facility-|furniture-|outdoor-|decoration-.*(?:lamp|fence|bench|rock|umbrella)))/.test(key);
+  return key === 'm:' + PAVILION || /^(d:|m:(building-|bridge-|ramp-|facility-|furniture-|outdoor-|decoration-.*(?:lamp|fence|bench|rock|umbrella)))/.test(key);
 }
 
 /** Single-plane chamfer for the villa's repeated stones and mouldings.
@@ -88,19 +90,25 @@ function house(parts: ModelPart[]): void {
 
 /** Detail variants are exclusive to the scene. No writes to the catalog sidecars. */
 export function detailedModel(key: string): THREE.BufferGeometry | null {
-  if (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-stone-garden-mossy-rock$|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|')) return null;
+  if (key !== 'm:' + PAVILION && (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-stone-garden-mossy-rock$|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|'))) return null;
   const [, id, tier] = key.split(':');
   const spec = getSpec(id!);
   if (!spec) return null;
   const source = id === 'decoration-stone-garden-mossy-rock' ? mossyRock()
     : id === 'building-myhouse' ? cottageRoof(spec.parts) : spec.parts;
+  const isCabin = id!.startsWith('building-') && id!.endsWith('-cabin');
   const parts = source.map(part => {
     // The station has long flush deck markings. Avoid generating rounded
     // geometry for each stripe and for the slabs replaced by the pier.
-    if (id === 'facility-station' || id === 'furniture-park-bench') return { ...part };
+    if (isCabin || id === PAVILION || id === 'facility-station' || id === 'furniture-park-bench') return { ...part };
     if (part.shape === 'cylinder' && id !== 'decoration-laneway-streetlamp') return { ...part, seg: Math.max(12, part.seg ?? 8) };
     return { ...bevel(part, id === 'building-myhouse') };
   });
+  if (isCabin) {
+    cabin(parts);
+    for (let i=0; i<parts.length; i++) parts[i] = bevel(parts[i]!, true);
+  }
+  if (id === PAVILION) pavilion(parts);
   if (id === 'furniture-sunflower-lounger') lounger(parts);
   if (id === 'facility-station') pier(parts);
   if (id === 'building-myhouse') {
@@ -112,6 +120,7 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (id === 'decoration-green-street-patio-umbrella') patioUmbrella(parts);
   if (id === 'furniture-park-bench') benchSlats(parts);
   const geo = buildModel({ ...spec, parts }, getCatalogItem(id!), 'full', Number(tier ?? 1), spec);
+  if (isCabin) cabinShade(geo);
   ensureFadeRadius(geo);
   return geo;
 }

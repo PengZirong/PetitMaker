@@ -244,18 +244,6 @@ export function cottageTrim(parts: ModelPart[]): void {
   }
 }
 
-export function lampTrim(parts: ModelPart[]): void {
-  for (const p of parts) {
-    if (p.color === '#3f4c3e') p.color = '#413b33';
-    if (p.color === '#4a5848') p.color = '#736044';
-    if (p.color === '#eee3b8') p.color = '#ffda81';
-  }
-  // Keep the thin bands at the foot and shade inside the existing hexagonal envelope.
-  for (const [height, diameter] of [[.14, .425], [.545, .299], [1.807, .388], [2.166, .665]] as const) {
-    parts.push({ shape: 'cylinder', pos: [0, height, 0], size: [diameter, .022, diameter], color: '#bb8a43', seg: height > 1.8 ? 6 : 8 });
-  }
-}
-
 export function benchSlats(parts: ModelPart[]): void {
   const palette = ['#b7713e', '#c9854c', '#bc7947', '#ca8650', '#b06b39'];
   // Only the domed heads are visible above the five slats. A shared

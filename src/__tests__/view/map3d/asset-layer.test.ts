@@ -30,7 +30,11 @@ it('keeps group transforms and original calibration through changes in distance 
       expect(mesh.geometry.getAttribute('position').count - geo.getAttribute('position').count).toBe(10 * 6 * 3);
     }
     if (mesh.name === 'm:building-myhouse') expect(mesh.geometry.getAttribute('position').count / 3).toBeLessThan(10500);
-    expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(geo.getAttribute('position').count);
+    if (mesh.name === 'm:decoration-laneway-streetlamp') {
+      // The profiled post and open shade strips omit all internal cylinder caps.
+      expect(geo.getAttribute('position').count/3).toBe(420);
+      expect(mesh.geometry.getAttribute('position').count/3).toBe(390);
+    } else expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(geo.getAttribute('position').count);
     mesh.geometry.computeBoundingBox();
     expect(mesh.geometry.boundingBox!.min.y).toBeCloseTo(geo.boundingBox!.min.y, 3);
     expect(mesh.geometry.boundingBox!.max.y).toBeCloseTo(geo.boundingBox!.max.y, 2);
