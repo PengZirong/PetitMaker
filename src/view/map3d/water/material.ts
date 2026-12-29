@@ -193,7 +193,9 @@ if (uWaterFlags.x > .5) {
   deep = mix(deep,vec3(.018,.209,.059),speed*.48);
   vec3 pool = mix(vec3(.148,.496,.197),deep,depth);
   vec2 warp = grad * vec2(.32,.16);
-  float resolve = 1.-smoothstep(.042,.14,footprint);
+  // Retire the nine-site marine caustic as the larger foam takes
+  // over. Keep the full gravel and caustic footprint on inland beds.
+  float resolve = 1.-smoothstep(.042,mix(.14,.085,sea),footprint);
   // Preserve the moving cell edges through the subsequent depth tint.
   // Reuse these sites for the advancing bubble network instead of
   // running a second nearest-site search in the shore band.
@@ -362,6 +364,8 @@ if (uWaterFlags.x > .5) {
       surf = max(surf,(.51+.34*lace)*sheet) + froth;
       surf *= .38+.62*smoothstep(.17,.66,swell+.26*grad.y);
       surf *= smoothstep(.19,.51+rimWidth,coast+.21*grad.x);
+      float group = smoothstep(.031,.086,footprint);
+      float raft = group > 0. ? group*foamRaft(p,t,footprint) : 0.;
       if (nearBeach < 1.84) {
         float lapping = 1.-smoothstep(.031,.25+aa,abs(nearBeach-.39-.28*grad.x-.12*grad.y));
         float filmEdge = swashLine(p,t);
@@ -373,7 +377,7 @@ if (uWaterFlags.x > .5) {
         if (nearBeach < 1.48) {
           // Interleave arcs, keeping dark openings at the first crest.
           float rim = 1.-smoothstep(.54,1.48,nearBeach);
-          float recoil = coastFroth(p,t,footprint);
+          float recoil = max(raft,coastFroth(p,t,footprint)*(1.-.34*group));
           float collar = cobbleWash(p,t,footprint);
           float threads = max(recoil*(.79+.23*lace),bubbleNet*(.31+.39*lace));
           surf *= 1.-.73*rim*(1.-threads);
@@ -395,7 +399,7 @@ if (uWaterFlags.x > .5) {
       float signedGap = swellFront+.46*sin(.93*t+direction*.43);
       float gap = abs(signedGap);
       float crestLight = smoothstep(.17,.79,.41+.36*bow+.39*(swell-.5)+.33*crossWave);
-      float group = smoothstep(.022,.089,footprint);
+
       float waveTip = 1.-smoothstep(.052+.033*group,.255+.117*group+aa,gap);
       float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
       float bubbles = mix(.14+.41*lace,.94,bubbleNet);
@@ -408,13 +412,9 @@ if (uWaterFlags.x > .5) {
       // the unions of bubbles behind the roller. Carry the same warped
       // sea foam as the beach, at a coarser physical scale. The material
       // only needs these forks within two cells of the travelling lips.
-      float apron = max(1.-smoothstep(.1,1.58,abs(shoreLip-.38)),
-                        1.-smoothstep(.24,1.62,abs(signedGap-.44)));
-      float forks = 0.;
-      if (apron > 0. && group > 0.) {
-        float cell = coastFroth(.339*p+vec2(.04*bow,.065*swell),t*.63,.339*footprint);
-        forks = cell*apron*group*(.68+.29*lace);
-      }
+      float apron = max(1.-smoothstep(.27,1.67,abs(shoreLip-.24)),
+                        1.-smoothstep(.21,1.52,abs(signedGap-.35)));
+      float forks = raft*apron*(.72+.25*lace);
       float front = max(max(shoreFoam,breakerFoam),forks);
       front += group*(1.-front)*(.26*ribbon+.37*waveTip);
       // Do this last. At the sand intersection only the shared foam
@@ -422,6 +422,9 @@ if (uWaterFlags.x > .5) {
       surf = mix(surf,front,smoothstep(.56,1.08,nearBeach));
       pool *= 1.-sea*vec3(.26,.21,.14)*(1.-smoothstep(.11,.71,abs(signedGap+.39)));
       seaSpray = sea*coastDetail*(1.-smoothstep(4.8,6.35,coast));
+      // A window of clear green between wave fronts. Reserve this
+      // correction for the diffuse shallows viewed through low mist.
+      pool *= 1. + vec3(-.41,.15,-.095)*seaSpray*group*smoothstep(.37,1.31,coast);
       foam = mix(foam,clamp(surf,0.,1.)*coastDetail,sea);
     } else foam *= 1.-sea;
   }

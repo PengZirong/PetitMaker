@@ -153,6 +153,11 @@ export class CoastField {
           float net = 1.-smoothstep(.116,.452+aa,abs(air));
           return net*(1.-smoothstep(.046,.15,footprint));
         }
+        // Project the same broad bubble walls onto the sand under the
+        // translucent sheet. Keep their phase independent of bed depth.
+        float foamRaft(vec2 s, float t, float footprint) {
+          return coastFroth(.445*s,.63*t,.445*footprint);
+        }
         uniform vec2 uCoastSize;
         // Match beachSlope's hashInts01(x,y,19) on marked cells only.
         uint cobbleStep(uint h, uint v) {
@@ -399,7 +404,12 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float atSea = coastDistance(plane);
     float reach = smoothstep(-.46,.015,beach)*(1.-smoothstep(.92,1.54,beach));
     float wet = reach*smoothstep(-.09,.27,atSea)*(1.-smoothstep(.72,1.14,atSea));
-    float net = coastFroth(plane,uStreamTime*uTideFlags.y,min(coastPixel,.033));
+    float now = uStreamTime*uTideFlags.y;
+    float net = coastFroth(plane,now,min(coastPixel,.033));
+    float broad = smoothstep(.031,.086,coastPixel);
+    if (broad > 0. && wet > 0.) {
+      net = max(net*(1.-.34*broad),broad*foamRaft(plane,now,coastPixel));
+    }
     vec3 shoal = mix(vec3(.107,.212,.152),vec3(.076,.374,.291),smoothstep(.12,.82,atSea));
     diffuseColor.rgb = mix(diffuseColor.rgb,mix(shoal,vec3(.87,1.,.91),.87*net),wet);
     // Keep a bright rolled face from breaking up the shared reflection.

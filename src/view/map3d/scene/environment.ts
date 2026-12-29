@@ -79,14 +79,14 @@ function softenLambert(): void {
           #ifdef HQ_SHELF
             // Water below the low mist still needs contrast between the
             // bright crests. Preserve the near and far endpoints exactly.
-            fogFactor -= .68*seaSpray*fogFactor*(1.-fogFactor);
+            fogFactor -= .94*seaSpray*fogFactor*(1.-fogFactor);
           #endif
           #ifdef HQ_PIER
             // Fade the vertical veil up from the wet end of the piles,
             // including the lower half of the ramp in the dry-air band.
             // Preserve the horizon and the immediate foreground.
             float pierAir = smoothstep(-.42,.63,hazeSite.y);
-            fogFactor -= (.39+.52*pierAir)*fogFactor*(1.-fogFactor);
+            fogFactor -= (.65+.32*pierAir)*fogFactor*(1.-fogFactor);
           #endif
         }
       #endif
