@@ -65,18 +65,21 @@ function tuft(mesh: MeshData, at: Along, s: number, seed: number): void {
 // instance list. The lip of the cap is buried below the local waterline.
 function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number): void {
   const base = mesh.positions.length / 3;
-  const tint = .31 + seed * .26;
-  const point = (p: Point, light: number) => {
-    mesh.positions.push(...p);
-    const c = tint * light;
-    mesh.colors.push(c, c * .987, c * 1.022);
-  };
-  point(at(s + .013, .161, SEA_Y + .039 + .126 * size), 1.15);
-  for (let i = 0; i < 6; i++) {
-    const a = Math.PI * i / 3 + seed;
-    const radius = (.77 + .23 * sample(i, seed)) * size;
-    point(at(s + .154 * radius * Math.cos(a), .143 + .114 * radius * Math.sin(a), SEA_Y - .025), .86);
-    mesh.index.push(base, base + 1 + (i + 1) % 6, base + 1 + i);
+  // A flattened, offset shoulder instead of the point of a cone. Use
+  // five shared wall vertices and a small tilted crown, sunk into the bed.
+  const tint = .34 + seed * .23;
+  const cap = (.083 + .081*seed) * size;
+  for (let i = 0; i < 5; i++) {
+    const a = Math.PI * .4 * i + seed;
+    const radius = (.79 + .21 * sample(i, seed)) * size;
+    const x = .17 * radius * Math.cos(a), z = .123 * radius * Math.sin(a);
+    mesh.positions.push(...at(s + x, .148 + z, SEA_Y - .032),
+      ...at(s + x * .68 + .014, .143 + z * .59, SEA_Y + cap * (.68 + .25*Math.sin(a+seed))));
+    const c = tint*(.87+.16*Math.cos(a-.21)), rim = tint*(1.02+.12*Math.sin(a));
+    mesh.colors.push(c, c*.965, c*.82, rim, rim*.989, rim*(.81+.16*seed));
+    const k = base+2*i, next = base+2*((i+1)%5);
+    mesh.index.push(k,next+1,next, k,k+1,next+1);
+    if (i >= 2) mesh.index.push(base+1,k+1,k-1);
   }
 }
 

@@ -11,19 +11,21 @@ export const terraceFace = /* glsl */ `
   // when individual tips would be smaller than a pixel.
   float tuft = meadowNoise(vec2(6.7*along+grain, 2.6*p.y));
   float fringe = meadowNoise(vec2(18.1*along+1.17*tuft, 3.3*p.y));
-  float sod = .296 + (.104*(landPatch-.5)+.134*(tuft-.5))*wallDetail
-                  + .143*(fringe-.5)*hairs;
+  float sod = .306 + (.084*(landPatch-.5)+.087*(tuft-.5))*wallDetail
+                  + .098*(fringe-.5)*hairs;
   float edge = depth - sod;
   turf = max(top, (1.-smoothstep(-feather,feather,edge))*uLand.x);
   float fold = smoothstep(-.177,-.035,edge);
-  lawn *= 1. + (.34 - .59*fold + .28*(tuft-.5)*wallDetail)*(1.-top)*uLand.x;
+  // The wall receives less direct light than the top. Carry the lit
+  // fringe partway down the face before exposing the shaded root mat.
+  lawn *= 1. + (.72 - .91*fold + .25*(tuft-.5)*wallDetail)*(1.-top)*uLand.x;
   // Trace the lower edge independently. Only the bottom face of a
   // continuous cliff carries the landing height, not its internal tiers.
   float landing = vBank.y < 0. ? -vBank.y : ${GROUND_SLAB_Y};
   float base = p.y - landing;
-  float tipsY = .106 + .145*(grain-.5)*wallDetail + .141*(fringe-.5)*hairs;
+  float tipsY = .132 + .105*(grain-.5)*wallDetail + .096*(fringe-.5)*hairs;
   foot = (1.-smoothstep(tipsY-feather,tipsY+feather,base))*uLand.x;
-  lawn = mix(lawn,vec3(.157,.478,.039)*(1. + (grain-.5)*.46*wallDetail),foot*(1.-top));
+  lawn = mix(lawn,vec3(.221,.697,.044)*(1. + (grain-.5)*.46*wallDetail),foot*(1.-top));
 
   // Broad pale sediment with a soft umber underside, broken by
   // small clay pockets. Vary the band on each tier of a tall face.
@@ -33,11 +35,11 @@ export const terraceFace = /* glsl */ `
   float chalk = 1.-smoothstep(.02,.066+feather,abs(seam));
   float clay = 1.-smoothstep(.048,.106+feather,abs(seam-.095));
   float crest = smoothstep(-.032,.131,edge);
-  earth = mix(vec3(1.16,.685,.201),vec3(1.48,1.008,.37),crest);
+  earth = mix(vec3(1.37,.853,.279),vec3(1.76,1.267,.49),crest);
   earth *= 1. + (.33*(mineral-.5) + .142*(grain-.5))*wallDetail;
   earth += vec3(.69,.602,.364)*chalk*(.97+.42*(mineral-.5)*wallDetail) - vec3(.123,.147,.088)*clay;
   earth *= 1. - .26*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
-  earth *= mix(.67,1.,smoothstep(.0,.24,base));
+  earth *= mix(.79,1.,smoothstep(.0,.19,base));
   // Sparse ochre and pale chips. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.
   vec2 face = vec2(along*4.74,p.y*6.52);

@@ -186,12 +186,12 @@ if (uWaterFlags.x > .5) {
   // The lip darkens gradually beneath the last few centimetres of
   // running water. A warmer sliver of submerged bank precedes the curl.
   float lip = vLip*uWaterFlags.z;
-  float arcLine = lip + (.069*grad.x+.048*grad.y)*lip;
+  float arcLine = lip + (.148*grad.x+.093*grad.y)*lip;
   float approaching = smoothstep(.62,.89,arcLine) * (1.-smoothstep(.89,1.,arcLine));
   float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
   float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
   float curlShadow = smoothstep(.58,1.,arcLine);
-  pool = mix(pool,vec3(.024,.098,.037),.75*curlShadow);
+  pool = mix(pool,vec3(.019,.145,.052),.61*curlShadow);
   pool = mix(pool,vec3(.275,.166,.063),rimLight*(.32+.37*swell));
   pool += vec3(.032,.058,.025)*approaching*streak*fine;
   // A narrow warm reflection against the exposed earth. The changing
@@ -334,7 +334,7 @@ if (uWaterFlags.z > .5) {
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
   foot *= (.37+.63*surge)*(.71+.29*pocket);
   // A narrow aerated line sits just below the dark, rounded top.
-  float ridge = h-(.068+.063*ribbon+.023*(thread-.5));
+  float ridge = h-(.043+.092*ribbon+.032*(thread-.5));
   float crest = 1.-smoothstep(.007,.053,abs(ridge));
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
@@ -343,13 +343,16 @@ if (uWaterFlags.z > .5) {
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
   vec3 sheet = mix(vec3(.021,.183,.073),vec3(.038,.281,.124),jet);
-  sheet *= 1.-.52*(1.-smoothstep(.0,.17,h));
+  // The lip reflects the pool above it. Let fast ribbons curl over
+  // the edge before their neighbours instead of drawing a black rule.
+  float bend = smoothstep(.015,.14+.093*surge,h);
+  sheet = mix(vec3(.028,.155,.071)*(.93+.24*ribbon),sheet,bend);
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
   sheet *= .81+.22*folds+.16*surge;
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
-  float froth = min(1.,white+.99*foot+(.019+.116*curl)*crest+.065*jet*folds);
+  float froth = min(1.,white+.99*foot+(.011+.094*curl*curl)*crest+.065*jet*folds);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);

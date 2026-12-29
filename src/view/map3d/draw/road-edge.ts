@@ -109,9 +109,9 @@ const earth = /* glsl */ `
   float shape = roadSeed(cell+3.28);
   pebble.x += pebble.y * (shape-.5);
   vec2 axes = pebble*mix(vec2(.84,1.59), vec2(1.22,.93),shape);
-  float d = max(length(axes), abs(axes.x+.69*axes.y)*.97) - (.034+.09*shape*shape);
+  float d = max(length(axes), abs(axes.x+.69*axes.y)*.97) - (.051+.111*shape*shape);
   float aa = min(.16, max(.01,pixel*1.5));
-  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.69,.93,rng)*nearby;
+  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.55,.91,rng)*gritWeight;
   // Fine sand settles in the track and tiny curled leaves pick up
   // light at its soft edge. Use an oblique basis independent of tiling.
   vec2 gritUV = drift*vec2(15.7,24.2)+vec2(.43,.58)*grit;
@@ -120,8 +120,8 @@ const earth = /* glsl */ `
   fleck.x += fleck.y*(grainTint-.5);
   float mote = (1.-smoothstep(.08,.327,length(fleck)))*smoothstep(.62,.88,grainTint);
   float sifting = (mote-.035)*(1.-smoothstep(.026,.09,groundPixel));
-  vec3 clay = mix(vec3(.584,.312,.132),vec3(.775,.458,.194),cloud);
-  clay += vec3(.092,.074,.039)*sifting;
+  vec3 clay = mix(vec3(.543,.272,.094),vec3(.737,.409,.154),cloud);
+  clay += vec3(.144,.119,.071)*sifting;
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
   clay *= .994 + .016 * diffuseColor.g;
@@ -138,7 +138,7 @@ const earth = /* glsl */ `
     + .285*smoothstep(-.21,.38,silt)) * gritWeight;
   float fringe = margin*smoothstep(.36,.82,grit+.26*silt);
   clay = mix(clay,vec3(.357,.362,.073) + vec3(.302,.188,.049)*mote,fringe*.61);
-  diffuseColor.rgb = mix(clay, mix(vec3(.386,.2,.094),vec3(.56,.359,.211),shape) * (1.-pebble.y*2.7),chip*.73);
+  diffuseColor.rgb = mix(clay, mix(vec3(.204,.087,.032),vec3(.683,.428,.247),shape) * (1.-pebble.y*3.4),chip*.85);
 `;
 
 // Keep the original square paving and its hue. Temper the repeated

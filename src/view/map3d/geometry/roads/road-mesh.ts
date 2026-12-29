@@ -33,7 +33,7 @@ import type { MeshData } from '../types';
  *  over the real terrain beneath rather than over a guessed ground tint (two fades meeting at a
  *  seam must show the ground, and only alpha can show the ground as it is actually shaded).
  *  Coincident pairs (an edge that does not fade) emit zero-area quads, which draw nothing. */
-function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, col: Rgb, landings?: RoadLandings): void {
+function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, { col, landings }: { col: Rgb; landings?: RoadLandings }): void {
   if (landings) {
     const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const rim: Pt[] = [], inset: Pt[] = [];
@@ -256,7 +256,7 @@ export function buildRoadTrimMeshes(
       if (trail) {
         const rounded = trailOutline(place(ring.points(0)), p => landings!.coverage(p, y) > 0, paved);
         if (rounded) {
-          pushFeatherRing(m, rounded.outer, rounded.core, y, col, landings);
+          pushFeatherRing(m, rounded.outer, rounded.core, y, { col, landings });
           cores.push(rounded.core);
           continue;
         }
@@ -264,7 +264,7 @@ export function buildRoadTrimMeshes(
       const outlineAt = roadFeatherOutline(ring.points);
       const outer = place(outlineAt(0));
       const core = place(outlineAt(spec?.feather ?? ROAD_FEATHER));
-      pushFeatherRing(m, outer, core, y, col, meet ? landings : undefined);
+      pushFeatherRing(m, outer, core, y, { col, landings: meet ? landings : undefined });
       cores.push(core);
     }
     if (!banded || trail) { pushRegionCore(m, cores, y, col); return; }

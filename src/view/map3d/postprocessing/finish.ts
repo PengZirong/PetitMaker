@@ -82,7 +82,7 @@ float linearDistance(vec2 uv) {
 const pass = /* glsl */ `
 vec2 uv = (floor(vMapUv / uTexel) + .5) * uTexel;
 float z = linearDistance(uv);
-vec2 radius = uTexel * clamp(.147 * uFocal / (max(1.,z) * uTexel.y), 2., 13.);
+float radiusPx = clamp(.147 * uFocal / (max(1.,z) * uTexel.y), 2., 13.);
 // Reconstruct the local slope from the shallower of two one-sided differences.
  // Never borrow a derivative across a foreground silhouette.
 vec2 dx = vec2(uTexel.x,0.);
@@ -118,7 +118,7 @@ for (int i=0; i<taps; i++) {
   float a = float(i) * 2.39996;
   vec2 dir = vec2(cos(a),sin(a));
   float ring = .22 + .78 * float(i) / float(taps-1);
-  vec2 offsetPx = floor(radius / uTexel * dir * ring + .5);
+  vec2 offsetPx = floor(radiusPx * dir * ring + .5);
   vec2 offsetUV = offsetPx * uTexel;
   float delta = z - linearDistance(uv + offsetUV);
   // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
@@ -126,8 +126,12 @@ for (int i=0; i<taps; i++) {
   float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
   float falloff = 1. - smoothstep(.29,1.09,ring);
   shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
-  vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
-  halo += max(tap - .69, vec3(0.)) * (1.-ring);
+  // The last depth sample is still useful but its bloom weight
+  // is exactly zero. Avoid the colour tap and any disabled bloom.
+  if (i < taps-1 && uFinish.z > 0.) {
+    vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
+    halo += max(tap - .69, vec3(0.)) * (1.-ring);
+  }
 }
 // Project a constant world-space occluder through the active lens. Keep
 // the sky contribution slightly cooler in creases and under foliage.
