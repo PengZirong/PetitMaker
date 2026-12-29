@@ -114,7 +114,11 @@ function render(reset=true){
 buttons.forEach(b=>b.onclick=()=>{scene=b.dataset.scene;render()})
 by('stock').onchange=()=>render(false)
 by('view').onchange=()=>render(false)
-by('round').onchange=()=>render(false)
+by('round').onchange=()=>{
+ const prev=by('view').selectedIndex
+ render()
+ if(prev>0&&prev<by('view').options.length){by('view').selectedIndex=prev;render(false)}
+}
 by('sync').onclick=()=>{for(const m of movies){m.currentTime=0;m.play()}}
 function split(){const f=Number(by('slider').value);by('before').style.clipPath='inset(0 '+(100-f)+'% 0 0)';by('edge').style.left=f+'%'}
 by('slider').oninput=split
