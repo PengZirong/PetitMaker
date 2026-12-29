@@ -5,7 +5,8 @@ import {once} from 'node:events'
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import assert from 'node:assert/strict'
-const [version,first,second,maps='ABCDEH']=process.argv.slice(2)
+const [version,first,second,...selection]=process.argv.slice(2)
+const maps=selection.join('')||'ABCDEH'
 assert(Number(version)>40 && first && second && /^[A-J]+$/.test(maps))
 const root=resolve('artifacts/visual-regression/interleaved'+version)
 mkdirSync(root,{recursive:true})

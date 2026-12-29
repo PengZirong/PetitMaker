@@ -102,6 +102,27 @@ function timingTable(){
   '<div class="scroll"><table><thead><tr><th>场景</th><th>R32</th>'+[first,...[...rounds].reverse()].map(n=>'<th>R'+n+'</th>').join('')+
   '<th>相对 R40</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
 }
+function interleavedTable(){
+ const dir='interleaved'+last+'/'
+ if(!existsSync(path(dir+'A.json')))return ''
+ const rows=[...'ABCDEH'].map(key=>{
+   const file=dir+key+'.json'
+   const {rounds,series,medians,order}=JSON.parse(readFileSync(path(file)))
+   assert.deepEqual(rounds,[32,40,last])
+   assert.equal(order.length,27)
+   for(const [i,samples] of series.entries()){
+     assert.equal(samples.length,9)
+     assert.equal(medians[i],[...samples].sort((a,b)=>a-b)[4])
+     for(let n=0;n<3;n++)assert.equal(order.filter((r,j)=>j%3===n && r===rounds[i]).length,3)
+   }
+   return '<tr><th><a href="visual-regression/'+file+'">'+scenes[key][0]+'</a></th>'+
+     medians.map(t=>'<td>'+t.toFixed(1)+'</td>').join('')+
+     '<td>'+series[2].filter((t,j)=>t<series[0][j]).length+' / 9</td>'+
+     '<td>'+series[2].filter((t,j)=>t<series[1][j]).length+' / 9</td></tr>'
+ })
+ return '<h2>六景交替复测</h2><small>三个版本各用独立的编辑器窗口，按轮次轮换绘制顺序。每版每景九次，表中为中位帧时（毫秒）。末两列统计同轮用时更短的次数。点击场景查看全部样本。</small>'+
+  '<div class="scroll"><table><thead><tr><th>场景</th><th>R32</th><th>R40</th><th>R'+last+'</th><th>优于 R32</th><th>优于 R40</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
+}
 const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · ${title}</title>
 <style>
@@ -139,7 +160,7 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <h2>逐景评分</h2><small>选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
 <tbody>${[...rounds,first].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===first?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
-${timingTable()}
+${timingTable()}${interleavedTable()}
 <footer>${first===40?'<a href="docs/rendering/ten-scenes.md">十景实测</a><a href="docs/rendering/outing-review.md">探索两景评分</a><a href="docs/rendering/catalog-r41.md">陶盆与门闩</a>':''}${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
