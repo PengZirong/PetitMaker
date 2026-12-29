@@ -2,7 +2,7 @@ import { PreviewLab } from './PreviewLab';
 import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
-import { detailLenses, sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
+import { detailLenses, districtLenses, sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
 import { calibrate3D, fitDetail3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
@@ -19,6 +19,10 @@ const selected = { ...button, background: '#ffda80' };
 const views = [
   ['river', '河谷', 'River'], ['courtyard', '庭院', 'Courtyard'],
   ['forest', '密林', 'Forest'], ['coast', '海岸', 'Coast'],
+] as const;
+const districts = [
+  ['E', '阶地住宅', 'Terrace'], ['G', '果园步道', 'Orchard'],
+  ['H', '池畔聚落', 'Pond'], ['F', '大型街区', 'District'],
 ] as const;
 const closeups = [
   ['house', '住宅', 'House'], ['shore', '沿岸', 'Beach'],
@@ -98,6 +102,23 @@ export function PreviewControls({ free }: { free: boolean }) {
         </label>
         <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
         <div role="status" style={{ fontSize: 12, marginBlock: 5 }}>{status}</div>
+        <details>
+          <summary style={{ cursor: 'pointer' }}>{zh ? '街区镜头' : 'Neighbourhoods'}</summary>
+          <p style={{ margin: '6px 0', fontWeight: 500 }}>{zh
+            ? '先将目标移到画面中央，切换镜头时保留中心点。'
+            : 'Centre your subject first. Both lenses keep your focus point.'}</p>
+          {districts.map(([key, cn, en]) => <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+            <span style={{ flex: 1 }}>{zh ? cn : en}</span>
+            {(['focus', 'side'] as const).map(view => {
+              const label = view === 'focus' ? (zh ? '近景' : 'Near') : (zh ? '侧视' : 'Side');
+              return <button key={view} type="button" style={{ ...button, background: '#f5eacb' }}
+                aria-label={`${zh ? cn : en} ${label}`} onClick={() => {
+                  const { azimuth, ...pose } = districtLenses[key][view];
+                  apply(fitDetail3D(heading ? { ...pose, azimuth } : pose));
+                }}>{label}</button>;
+            })}
+          </div>)}
+        </details>
         <details>
           <summary style={{ cursor: 'pointer' }}>{zh ? '近景镜头' : 'Close-ups'}</summary>
           <p style={{ margin: '6px 0', fontWeight: 500, lineHeight: 1.45 }}>{zh

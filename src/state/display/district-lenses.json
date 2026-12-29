@@ -1,0 +1,18 @@
+{
+  "E": {
+    "focus": {"azimuth": -12, "pitch": 27, "fov": 35, "distance": 19},
+    "side": {"azimuth": 39, "pitch": 26, "fov": 36, "distance": 16}
+  },
+  "G": {
+    "focus": {"azimuth": -6, "pitch": 29, "fov": 33, "distance": 17},
+    "side": {"azimuth": 46, "pitch": 37, "fov": 38, "distance": 15}
+  },
+  "H": {
+    "focus": {"azimuth": -13, "pitch": 31, "fov": 32, "distance": 15},
+    "side": {"azimuth": 46, "pitch": 34, "fov": 39, "distance": 24}
+  },
+  "F": {
+    "focus": {"azimuth": 61, "pitch": 32, "fov": 38, "distance": 20},
+    "side": {"azimuth": -28, "pitch": 30, "fov": 36, "distance": 24}
+  }
+}

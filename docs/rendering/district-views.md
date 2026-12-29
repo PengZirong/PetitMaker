@@ -1,6 +1,6 @@
 # 扩展场景复拍
 
-用同一编辑器和原始存档。每景保持原始中景，再加较近的观察位 focus 和一个侧视位 side。位置和角度在 [district-views.json](../../scripts/rendering/district-views.json)，坐标以整张地图的轨道中心为基准。近景转镜绕标定后的目标摇转 ±9°，2 秒 8 帧。第 0 和第 4 帧回到同一位置，可在相机不变时查看动态。时钟逐帧指定，4 fps 只用于采样。
+用同一编辑器和原始存档。每景保持原始中景，再加较近的观察位 focus 和一个侧视位 side。位置在 [district-views.json](../../scripts/rendering/district-views.json)，角度和距离与编辑器的[街区镜头](../../src/state/display/district-lenses.json)共用。坐标以整张地图的轨道中心为基准。近景转镜绕标定后的目标摇转 ±9°，2 秒 8 帧。第 0 和第 4 帧回到同一位置，可在相机不变时查看动态。时钟逐帧指定，4 fps 只用于采样。
 
 ## 补充实机图
 

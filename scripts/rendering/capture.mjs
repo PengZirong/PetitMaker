@@ -7,6 +7,10 @@ import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const district = JSON.parse(readFileSync(new URL('./district-views.json',import.meta.url),'utf8'))
+const districtLenses=JSON.parse(readFileSync(new URL('../../src/state/display/district-lenses.json',import.meta.url),'utf8'))
+for(const [key,views] of Object.entries(district)){
+ for(const [view,pivot] of Object.entries(views))Object.assign(pivot,districtLenses[key][view])
+}
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
   approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},

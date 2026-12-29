@@ -1,3 +1,4 @@
+export { default as districtLenses } from './district-lenses.json';
 import lenses from './scene-lenses.json';
 
 /** Pinhole calibration for a level square of known side in cells. The lens points at
