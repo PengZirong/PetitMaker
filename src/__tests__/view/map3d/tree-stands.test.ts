@@ -71,3 +71,21 @@ it('keeps the flowering and umbrella trees within budget with a continuous root 
   }
   material.dispose();
 });
+
+it('tapers the bark chips without folding a ring into the foot of the fruit tree', () => {
+  for (const id of ['tree-mango', 'tree-apple', 'tree-plum']) {
+    const geo = crown(id, box, 2)!;
+    const pos = geo.getAttribute('position');
+    // Ten trunk rings precede the branches, with two pairs framing the exposed wood.
+    const sides = 16;
+    const widths = [];
+    for (let i = 0; i < sides; i++) {
+      const y = (j: number) => pos.getY(j * sides + i);
+      expect(y(0)).toBeCloseTo(0);
+      for (let j = 1; j < 10; j++) expect(y(j)).toBeGreaterThan(y(j-1));
+      widths.push(y(6) - y(5));
+    }
+    expect(Math.max(...widths)).toBeGreaterThan(2 * Math.min(...widths));
+    geo.dispose();
+  }
+});

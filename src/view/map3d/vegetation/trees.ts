@@ -277,13 +277,10 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     fruitStock(g, fork, wood, { detail, seed, mango });
     if (detail >= 2 && mango) mangoRoots(g, seed);
   } else {
-    // A rounded flare under the flowering tree replaces the separate
-    // pointed forks. Retain the same footprint and shadow at soil level.
     const lobed = peach && detail >= 2;
-    const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), rootRadius]];
-    if (lobed) base.push([waist.clone().multiplyScalar(.37), rootRadius * 1.08]);
-    g.trunk([...base, [waist, .216 * girth], [fork, .185 * girth],
-      [new THREE.Vector3(-.12, 2.65, 0), .058]], wood, lobed);
+    if (lobed) fruitStock(g, fork, wood, { detail, seed, mango, flowering: true });
+    else g.trunk([[new THREE.Vector3(), rootRadius], [waist, .216 * girth], [fork, .185 * girth],
+      [new THREE.Vector3(-.12, 2.65, 0), .058]], wood);
     if (detail >= 2) {
       for (let i = 0; i < 5; i++) {
         const angle = i*1.257 + .3, t = seedHash01(seed, i + 240);
