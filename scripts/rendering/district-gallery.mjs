@@ -75,6 +75,33 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
   })
   data[id+key]={name,prev,n,shots,clips,wind,scores:[scores[prev+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
 }
+// The timing pass runs separately from the scored stills on a fixed
+// 720p canvas. Link to the actual sample arrays for every table entry.
+function timingTable(){
+ if(first!==40)return ''
+ const rows=Object.entries(scenes).map(([key,[name]])=>{
+   const rounds=[32,...Array.from({length:last-first+1},(_,i)=>first+i)]
+   const times=[]
+   const columns=rounds.map(n=>{
+     if('IJ'.includes(key)&&n===32)return '<td>—</td>'
+     const file='eight'+n+'/'+key+'-medium-hq.json'
+     const record=JSON.parse(readFileSync(path(file)))
+     assert.equal(record.times.length,5)
+     assert.equal(record.width,1280)
+     assert.equal(record.height,720)
+     assert.equal(record.lite,false)
+     assert(record.times.every(v=>Number.isFinite(v)&&v>0))
+     const t=[...record.times].sort((a,b)=>a-b)[2]
+     times[n]=t
+     return '<td><a href="visual-regression/'+file+'">'+t.toFixed(1)+'</a></td>'
+   })
+   const delta=100*(times[last]/times[first]-1)
+   return '<tr><th>'+name+'</th>'+columns.join('')+'<td>'+(delta>0?'+':'')+delta.toFixed(1)+'%</td></tr>'
+ })
+ return '<h2>完整档中景帧时</h2><small>单位为毫秒，越低越快。1280 × 720，SwiftShader 软件渲染，预热一次后测五帧，取中位数。点击数值可查看每帧记录。小幅波动受主机负载影响。</small>'+
+  '<div class="scroll"><table><thead><tr><th>场景</th><th>R32</th>'+[first,...[...rounds].reverse()].map(n=>'<th>R'+n+'</th>').join('')+
+  '<th>相对 R40</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
+}
 const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · ${title}</title>
 <style>
@@ -112,6 +139,7 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <h2>逐景评分</h2><small>选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
 <tbody>${[...rounds,first].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===first?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
+${timingTable()}
 <footer>${first===40?'<a href="docs/rendering/ten-scenes.md">十景实测</a><a href="docs/rendering/outing-review.md">探索两景评分</a><a href="docs/rendering/catalog-r41.md">陶盆与门闩</a>':''}${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
@@ -128,7 +156,7 @@ function render(reset=true){
  const shot=item.shots[Number(by('view').value)]
  by('toggle').hidden=!shot.classic
  const classic=shot.classic&&by('stock').checked
- by('count').textContent='独立复评 '+item.scores.map(v=>v||'待评').join(' → ')+'  ·  '+item.objects.toLocaleString()+' 个存档对象 · HQ 完整档 · '+shot.size
+ by('count').textContent='独立复评 '+item.scores.map(v=>v||'待评').join(' → ')+'  ·  '+item.objects.toLocaleString()+' 个场景对象 · HQ 完整档 · '+shot.size
  by('board').href=root+item.board
  by('board').textContent='查看 R'+(n-1)+' 与 R'+n+' 多机位对照图'
  by('ref').textContent=(shot.code==='R2'?'官网':'玩家实机')+' · '+shot.code+' 参考原图'

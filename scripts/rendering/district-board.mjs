@@ -39,7 +39,8 @@ const load = async (path,ref) => {
 }
 const refs = key => join(root,key.length>1?'extra-refs':'players',key)
 const labels = {medium:'原中景',focus:'近景',side:'侧视',probe:'局部复测',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
-const headings = ['玩家实机  /  异图参考',...(hasPair?['R'+(round-1)+'  /  HQ']:[]),'R'+round+'  /  HQ']
+const classic = process.env.SHOW_CLASSIC==='1'
+const headings = ['玩家实机  /  异图参考',...(classic?['Classic  /  原版']:[]),...(hasPair?['R'+(round-1)+'  /  HQ']:[]),'R'+round+'  /  HQ']
 const header = () => headings.map((h,i)=>text(h,left(i),13,28,i===headings.length-1?'#f5d18b':undefined))
 for (const group of ['EGHF','ABCD','IJ']){
   const maps = [...group].filter(k=>selection.includes(k))
@@ -48,9 +49,10 @@ for (const group of ['EGHF','ABCD','IJ']){
   const series = core?'field':group==='IJ'?'outing':'district'
   const views = core?['player','medium']:['medium','focus','side',...(round>=36 && group!=='IJ'?['probe']:[])]
   const all = header()
+  const board = classic?headings.filter(h=>!h.startsWith('Classic')).map((h,i)=>text(h,left(i),13,28,i===2?'#f5d18b':undefined)):header()
   for(const [i,k] of maps.entries()){
     const angles = views.concat(({B:['house'],D:['shore','surf','pier']})[k]??[])
-    const items = header()
+    const items = [...board]
     if(k==='B')items[0]=text('玩家实机  /  R2 为官网参考',pad,13,28)
     for(const [j,v] of angles.entries()){
       const key = k+'-'+v+'-hq'
@@ -76,10 +78,17 @@ for (const group of ['EGHF','ABCD','IJ']){
       }
       const images = await Promise.all(paths.map((p,c)=>load(p,c===0)))
       add(items,j,images)
-      if(!j)add(all,i,images)
+      if(!j){
+        if(classic){
+          const stock=join(root,core?'field16':group==='IJ'?'outing41':'extra32',k+'-'+v+'-classic')
+          verify(cur,read(stock),['map','view','objects','time','matrix','projection','width','height'],key)
+          images.splice(1,0,await load(stock,false))
+        }
+        add(all,i,images)
+      }
       console.log(key,cur.sha.slice(0,8),cur.width,cur.height,cur.calls,cur.triangles)
     }
-    await sheet(headings.length,angles.length).composite(items).png().toFile(join(target,k+'-board.png'))
+    await sheet(board.length,angles.length).composite(items).png().toFile(join(target,k+'-board.png'))
   }
   if(maps.length===group.length)await sheet(headings.length,group.length).composite(all).png().toFile(join(target,series+'-board.png'))
 }
