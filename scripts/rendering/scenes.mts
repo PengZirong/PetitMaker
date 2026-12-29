@@ -26,7 +26,7 @@ const bounds = islandBounds(DEFAULT_MAP, 0);
 const trees = ['tree-fir', 'tree-apple', 'tree-peach', 'tree-ginkgo', 'tree-plum'];
 const flowers = ['flower-daisy-yellow', 'flower-violet', 'flower-rose', 'decoration-wildgrass'];
 
-for (const key of process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
+for (const key of process.env.OUTINGS ? 'IJ' : process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
   const state = createGridState(DEFAULT_MAP);
   const registry = createDefaultRegistry();
   const exec = createExecutor(state, registry);
@@ -195,6 +195,61 @@ for (const key of process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
       if (Math.abs(x-2)>8 || y>3) place(flowers[j%4]!,x,y);
     }
   }
+  if (key === 'I') {
+    // Creek-side clearing between a broken ridge and two clusters of firs.
+    cameras.medium = { az: 23, el: 32, dist: .106, tx, tz: tz - 1 };
+    for (let y=-21; y<=16; y++) for (let x=-22; x<=21; x++) {
+      const bank = y < -5 ? 5 : Math.round(6.4 + 1.65*Math.sin(y*.36));
+      const bed = x >= bank && x < bank+3;
+      const height = Number(y < -9 + (x < 2 ? Math.sin(x*.5)*1.8 : 0)) + Number(y < -15);
+      if (bed || height) state.cells[cy+y]![cx+x]!.terrain = {
+        type: bed ? TerrainType.Water : TerrainType.Mountain, elevation: height,
+      };
+    }
+    state.cellsVersion++;
+    place('decoration-meadow-nap-tent', -5, -5);
+    place('decoration-floradise-tent', 1, -4);
+    place('decoration-wildwood-bonfire', -1, 0);
+    place('furniture-daisy-stool', -3, 1);
+    place(bench, 2, 1);
+    place('decoration-stone-garden-mossy-rock', 4, -1);
+    for (let j=0; j<155; j++) {
+      const x = (j*17%35)-17, y = (j*13%29)-18;
+      if (x >= -7 && x < 8 && y >= -6) continue;
+      place(j%5 < 3 ? 'tree-fir' : trees[j%5]!, x, y);
+      place(flowers[j%4]!, x+1, y+1);
+    }
+    for (let y=3; y<16; y++) {
+      const x = Math.round(2*Math.cos(y*.4));
+      place('path-rustic-dirt', x, y);
+      place('path-rustic-dirt', x-1, y);
+      place(flowers[y%4]!, x+2, y);
+    }
+  }
+  if (key === 'J') {
+    // Market square. A paved aisle and open corners keep the shopfronts readable.
+    cameras.medium = { az: -18, el: 30, dist: .115, tx, tz: tz - 1 };
+    for (const x of [-12,-5,2,9]) place('building-'+(x===-5?'peach':x===2?'pine':x===9?'wave':'forest')+'-cabin',x,-12);
+    for (let x=-13; x<=12; x+=5) {
+      place(x%2 ? 'furniture-bazaar-stall' : 'furniture-food-stall', x, -4);
+      place('furniture-daisy-flower-stand', x+2,-4);
+      place('decoration-sprouting-star-large-planter', x+3,-3);
+      place('greenery-colorful-daisy-box', x,-3);
+      place(lamp, x-1,-3);
+      place(x%2 ? 'tree-peach':'tree-plum',x+3,-7);
+      if (Math.abs(x)>3) {
+        place('decoration-green-street-patio-umbrella',x,3);
+        place(bench,x,5);
+        place('decoration-food-fair-cart',x+2,3);
+      }
+    }
+    for (let y=-2; y<=1; y++) for(let x=-16; x<=16; x++) place('path-garden-stone',x,y);
+    for (let y=2; y<14; y++) for(let x=-1; x<=1; x++) place('path-garden-stone',x,y);
+    for (let x=-15;x<=16;x++) {
+      if (Math.abs(x)>2) place(flowers[(x+16)%4]!,x,6);
+      if (x%3===0) place(trees[(x+15)%5]!,x,-15+Math.round(Math.cos(x)));
+    }
+  }
   const violations = stroke.commit();
   assert.deepEqual(violations, []);
   const save = buildSaveFile(state, { view3d: cameras.medium });
@@ -215,6 +270,8 @@ for (const key of process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
     E: ['ramp-park-steps', 'bridge-light-wood', 'building-peach-cabin', 'path-cobblestone'],
     F: ['building-myhouse', 'tree-fir'],
     G: ['tree-apple', 'tree-mango', 'path-rustic-dirt'],
+    I: ['decoration-meadow-nap-tent', 'decoration-wildwood-bonfire', 'tree-fir', 'path-rustic-dirt'],
+    J: ['decoration-sprouting-star-large-planter', 'furniture-bazaar-stall', 'furniture-food-stall', 'furniture-daisy-flower-stand', 'path-garden-stone'],
     H: ['building-pine-cabin', 'building-peach-cabin', 'path-garden-stone'],
   };
   for (const id of required[key]!) assert(ids.has(id), key + ': missing ' + id);

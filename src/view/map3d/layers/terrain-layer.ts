@@ -259,6 +259,10 @@ export class TerrainLayer3D {
       if (!data.positions.length) return;
       const geo = toGeometry(data, import.meta.env.DEV ? `terrain chunk ${cx},${cy}` : '');
       const mesh = new THREE.Mesh(geo, this.opaqueMat);
+      // Let solid roofs, trunks and foliage populate depth first. HQ turf
+      // is expensive to shade underneath them. The transparent queue still
+      // follows all opaque chunks, including the depth-ranked water bed.
+      if (this.fallMat) mesh.renderOrder = 1;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       scene.add(mesh);

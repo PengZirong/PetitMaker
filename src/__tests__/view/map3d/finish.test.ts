@@ -55,3 +55,23 @@ it('recovers the same water level from depth in offset and banked cameras', () =
   target.dispose();
   copy.dispose();
 });
+
+it('keeps the five and eight tap resolve variants on clamped target pixels', () => {
+  const target = new THREE.WebGLRenderTarget(64, 32);
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  for (const ultra of [false, true, false]) {
+    finish.configure({ ...defaultProfile, ultra });
+    const shader = { uniforms: {}, fragmentShader: '#include <common>\n#include <opaque_fragment>' };
+    copy.onBeforeCompile(shader as unknown as Parameters<typeof copy.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+    expect(copy.defines?.DENSE_RESOLVE).toBe(ultra);
+    const parts = shader.fragmentShader.split('#ifdef DENSE_RESOLVE').at(-1)!.split('#else');
+    expect(parts[0]!.match(/const vec2 dir/g)).toHaveLength(8);
+    expect(parts[1]!.match(/const vec2 dir/g)).toHaveLength(5);
+    expect(shader.fragmentShader).toContain('texelFetch(uD,clamp(cell,ivec2(0),endCell),0)');
+    expect(shader.fragmentShader).not.toContain('sin(');
+  }
+  finish.configure();
+  target.dispose();
+  copy.dispose();
+});

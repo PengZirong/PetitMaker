@@ -4,8 +4,11 @@
  * A shared chunk guard preserves Three's stock branch on Classic materials. */
 const quadratic = /* glsl */ `
   vec2 scaled = shadowCoord.xy * shadowMapSize;
-  vec2 unit = 1. / shadowMapSize;
-  vec2 center = (floor(scaled) + .5) * unit;
+  // The packed shadow map has nearest sampling and clamp-to-edge.
+  // Clamp each of the three unique columns/rows once, even at UV 1.
+  ivec2 cell = ivec2(floor(scaled));
+  ivec3 col = clamp(cell.x + ivec3(-1,0,1),0,int(shadowMapSize.x)-1);
+  ivec3 row = clamp(cell.y + ivec3(-1,0,1),0,int(shadowMapSize.y)-1);
   vec2 offset = fract(scaled);
   vec2 first = .5 * (1.-offset) * (1.-offset);
   vec2 last = .5 * offset * offset;
@@ -21,16 +24,16 @@ const quadratic = /* glsl */ `
   vec2 dz = -plane.xy * sign(plane.z) / max(abs(plane.z),1.e-8);
   dz = clamp(dz,vec2(-.0024),vec2(.0024));
   float refDepth = shadowCoord.z + dot(dz,.5 - offset);
-  shadow = 0.;
-  for (int row = 0; row < 3; row++) {
-    vec2 uv = center + vec2(0.,float(row-1)*unit.y);
-    float depthAtRow = refDepth + float(row-1)*dz.y;
-    shadow += vertical[row] * dot(horizontal, vec3(
-      texture2DCompare(shadowMap, uv - vec2(unit.x,0.), depthAtRow-dz.x),
-      texture2DCompare(shadowMap, uv, depthAtRow),
-      texture2DCompare(shadowMap, uv + vec2(unit.x,0.), depthAtRow+dz.x)
-    ));
-  }
+  vec3 reference = refDepth + vec3(-dz.x,0.,dz.x);
+  // Static offsets keep the nine reads independent. No implicit LOD or
+  // normalisation of integer texel centres in a divergent shadow branch.
+  shadow = dot(vertical,vec3(
+    ${['x', 'y', 'z'].map((axis, i) => `dot(horizontal, step(reference ${['- dz.y', '', '+ dz.y'][i]},vec3(
+      unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.x,row.${axis}),0)),
+      unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.y,row.${axis}),0)),
+      unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.z,row.${axis}),0))
+    )))`).join(',\n    ')}
+  ));
 `;
 
 export function filterSun(chunk: string): string {

@@ -62,6 +62,14 @@ it('keeps the stock soft shadow function behind the HQ sun branch on repeat inst
   const filtered = filterSun(ShaderChunk.shadowmap_pars_fragment);
   expect(filtered).toContain('#ifdef HQ_SUN // PETIT_SUN_FILTER');
   expect(filtered).toContain('vec3 horizontal');
+  const sun = filtered.split('// PETIT_SUN_FILTER')[1]!.split('#else')[0]!;
+  expect(sun.match(/texelFetch\(shadowMap/g)).toHaveLength(9);
+  expect(sun.match(/unpackRGBAToDepth/g)).toHaveLength(9);
+  for (const row of 'xyz') for (const col of 'xyz') {
+    expect(sun).toContain(`ivec2(col.${col},row.${row})`);
+  }
+  expect(sun).toContain('int(shadowMapSize.x)-1');
+  expect(sun).toContain('int(shadowMapSize.y)-1');
   expect(filtered).toContain('uv + vec2( 2.0 * dx, 2.0 * dy )');
   expect(filterSun(filtered)).toBe(filtered);
   expect(filterSun('other shader')).toBe('other shader');

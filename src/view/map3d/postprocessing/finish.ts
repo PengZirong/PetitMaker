@@ -73,18 +73,55 @@ uniform highp sampler2D uD;
 uniform vec2 uTexel, uPlane;
 uniform float uFocal;
 uniform vec4 uFinish, uSeaRay;
-float linearDistance(vec2 uv) {
-  highp float z = texture2D(uD,uv).x;
+float linearDistance(ivec2 cell, ivec2 endCell) {
+  highp float z = texelFetch(uD,clamp(cell,ivec2(0),endCell),0).x;
   return uPlane.x * uPlane.y / mix(uPlane.y,uPlane.x,z);
 }
 `;
 
+// Material variants have fixed radii and directions. Emit constant
+// offsets instead of recomputing a trigonometric spiral per fragment.
+function resolveDisc(count: number): string {
+  return Array.from({ length: count }, (_, i) => {
+    const a = i * 2.39996, ring = .22 + .78 * i / (count-1);
+    return /* glsl */ `
+{
+  const vec2 dir = vec2(${Math.cos(a).toFixed(9)},${Math.sin(a).toFixed(9)});
+  const float ring = ${ring.toFixed(9)};
+  if (fadeAO > 0.) {
+    vec2 offsetPx = floor(radiusPx * dir * ring + .5);
+    // The innermost east tap often lands on the centre or its
+    // immediate neighbour. Both depths were fetched with the slope.
+    float delta;
+    if (${i} == 0 && offsetPx.x <= 1.) delta = -right.x * offsetPx.x;
+    else delta = z - linearDistance(pixel + ivec2(offsetPx),endCell);
+    // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
+    float plane = dot(slope,offsetPx);
+    float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
+    float falloff = 1. - smoothstep(.29,1.09,ring);
+    shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
+  }
+  // The last depth sample is still useful but its bloom weight
+  // is exactly zero. Avoid the colour tap and any disabled bloom.
+  if (${i} < taps-1 && uFinish.z > 0.) {
+    vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
+    halo += max(tap - .69, vec3(0.)) * (1.-ring);
+  }
+}
+`;
+  }).join('');
+}
+
 const pass = /* glsl */ `
-vec2 uv = (floor(vMapUv / uTexel) + .5) * uTexel;
+// Use the actual target dimensions even when the drawing buffer is
+// limited by the device. Offsets and clipping are in target pixels.
+ivec2 endCell = textureSize(uD,0) - 1;
+ivec2 pixel = ivec2(vMapUv * vec2(endCell+1));
+vec2 uv = (vec2(pixel) + .5) * uTexel;
 // The grade and bloom do not depend on depth. Only sample a depth
 // footprint when contact or ambient occlusion will use it.
 bool useDepth = uFinish.x > 0. || uFinish.y > 0.;
-float z = useDepth ? linearDistance(uv) : 51.;
+float z = useDepth ? linearDistance(pixel,endCell) : 51.;
 float fadeAO = 0.;
 float contour = 0.;
 float contact = 0.;
@@ -95,10 +132,9 @@ float radiusPx = clamp(.147 * uFocal / (max(1.,z) * uTexel.y), 2., 13.);
 if (z < 51.) {
   // Reconstruct the local slope from the shallower of two one-sided differences.
   // Never borrow a derivative across a foreground silhouette.
-  vec2 dx = vec2(uTexel.x,0.);
-  vec2 dy = vec2(0.,uTexel.y);
-  vec2 left = z - vec2(linearDistance(uv-dx),linearDistance(uv-dy));
-  right = vec2(linearDistance(uv+dx),linearDistance(uv+dy)) - z;
+  ivec2 dx = ivec2(1,0), dy = ivec2(0,1);
+  vec2 left = z - vec2(linearDistance(pixel-dx,endCell),linearDistance(pixel-dy,endCell));
+  right = vec2(linearDistance(pixel+dx,endCell),linearDistance(pixel+dy,endCell)) - z;
   slope = mix(left,right,lessThan(abs(right),abs(left)));
   fadeAO = (1.-smoothstep(22.,48.,z)) * (1.-smoothstep(.06,.24,length(slope)));
   // Draw only on the near side of a depth discontinuity. The second
@@ -132,31 +168,11 @@ const int taps = 5;
 #endif
 // A stable disc shares the same orientation at all neighbouring pixels.
 // Limit occlusion to short separations to avoid repeated silhouettes.
-for (int i=0; i<taps; i++) {
-  float a = float(i) * 2.39996;
-  vec2 dir = vec2(cos(a),sin(a));
-  float ring = .22 + .78 * float(i) / float(taps-1);
-  if (fadeAO > 0.) {
-    vec2 offsetPx = floor(radiusPx * dir * ring + .5);
-    vec2 offsetUV = offsetPx * uTexel;
-    // The innermost east tap often lands on the centre or its
-    // immediate neighbour. Both depths were fetched with the slope.
-    float delta;
-    if (i == 0 && offsetPx.x <= 1.) delta = -right.x * offsetPx.x;
-    else delta = z - linearDistance(uv + offsetUV);
-    // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
-    float plane = dot(slope,offsetPx);
-    float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
-    float falloff = 1. - smoothstep(.29,1.09,ring);
-    shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
-  }
-  // The last depth sample is still useful but its bloom weight
-  // is exactly zero. Avoid the colour tap and any disabled bloom.
-  if (i < taps-1 && uFinish.z > 0.) {
-    vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
-    halo += max(tap - .69, vec3(0.)) * (1.-ring);
-  }
-}
+#ifdef DENSE_RESOLVE
+${resolveDisc(8)}
+#else
+${resolveDisc(5)}
+#endif
 // Project a constant world-space occluder through the active lens. Keep
 // the sky contribution slightly cooler in creases and under foliage.
 vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,1.13*shadow / float(taps) + .21*contact));

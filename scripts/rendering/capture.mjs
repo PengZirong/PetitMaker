@@ -17,6 +17,14 @@ district.E.probe={tx:-29,tz:-25,azimuth:0,pitch:26,fov:34,distance:12}
 district.G.probe={tx:-28,tz:-21,azimuth:29,pitch:19,fov:37,distance:10.5}
 district.H.probe={tx:-23.5,tz:-23.5,azimuth:-13,pitch:40,fov:33,distance:13}
 district.F.probe={tx:-26,tz:-26.5,azimuth:90,pitch:38,fov:33,distance:13}
+district.I={
+ focus:{tx:-27,tz:-23,azimuth:-16,pitch:23,fov:37,distance:15.5},
+ side:{tx:-22,tz:-26,azimuth:38,pitch:32,fov:36,distance:22}
+}
+district.J={
+ focus:{tx:-26,tz:-24,azimuth:10,pitch:22,fov:35,distance:14.5},
+ side:{tx:-25,tz:-24,azimuth:-43,pitch:28,fov:36,distance:19}
+}
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
   approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},
@@ -49,7 +57,7 @@ await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
  const response=await route.fetch()
  await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene; window.store = useEditorStore;\n'})
 })
-page.setDefaultTimeout(warm ? 900000 : 240000)
+page.setDefaultTimeout(warm || maps.includes('F') ? 900000 : 240000)
 const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
 await page.addInitScript(tour=>{
  localStorage.setItem('petit-planet-tour-seen',String(tour))
