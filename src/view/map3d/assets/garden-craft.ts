@@ -23,7 +23,7 @@ const floret: Mesh = {
 
 const enamel: Record<string,string> = {
   '#beb6a9':'#e2bd88', '#b8ac96':'#936443', '#c3bcaf':'#fff2ca',
-  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#d58b2c',
+  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#f5af3d',
   '#c7d25a':'#f4bc45', '#e2e690':'#ffe891', '#7c75d6':'#8956c3',
   '#a6a0ea':'#ceacf4', '#67bace':'#4bb8d6', '#a0d7df':'#b5ebee',
 };
@@ -33,6 +33,12 @@ export function daisyBox(parts: ModelPart[]): void {
     if (p.shape==='petal' && enamel[p.color]) {
       p.shape = 'mesh';
       p.mesh = floret;
+    }
+    if (p.shape==='sphere' && p.color==='#b98a52') {
+      // Let the petals show around the pollen head even when looking
+      // straight down. This small centre needs only one icosahedron.
+      p.detail=0;
+      p.size=[p.size[0]*.72,p.size[1],p.size[2]*.72];
     }
     p.color = enamel[p.color] ?? p.color;
   }
@@ -81,13 +87,21 @@ export function gardenTable(parts: ModelPart[]): void {
 }
 
 export function stakeCaps(parts: ModelPart[]): void {
+  // The trunk already closes the underside. Run the bark from the same
+  // eight corners up to a recessed, honey-coloured cut in one fan.
+  const bark = rim(8,.37,.5,0);
+  const cut: Mesh = {vertices:[[0,.62,0]],triangles:[]};
+  for (let i=0;i<8;i++) {
+    cut.vertices.push(bark.vertices[2*i]!);
+    cut.triangles.push([0,1+i,1+(i+1)%8]);
+  }
   for (const p of parts.slice()) {
-    if (p.shape!=='cylinder' || p.color!=='#956d50') continue;
-    const [x,y,z] = p.pos, [w,h,d] = p.size;
-    // Keep the cut end flush with the catalogue top. The dark outer bark
-    // surrounds a raised ring of sapwood and a smaller recessed pith.
-    p.size = [w,h*.54,d];
-    parts.push({shape:'mesh',mesh:rim(8,.284,.504,0),size:[w,h*.46,d],pos:[x,y+h*.54,z],color:'#714936'});
+    if (p.shape!=='cylinder') continue;
+    if (p.color==='#4f3e36') p.color=p.rotX ? '#805236' : '#71452b';
+    if (p.color!=='#956d50') continue;
+    p.shape='mesh';
+    p.mesh=cut;
+    parts.push({...p,mesh:bark,color:'#67412d'});
   }
 }
 

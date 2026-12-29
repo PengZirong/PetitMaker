@@ -1,6 +1,6 @@
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { PLANTER } from './sprouting-pot';
-import { eaveBead, slateCourses } from './district-roofs';
+import { chimney, eaveBead, slateCourses } from './district-roofs';
 import type { BufferGeometry } from 'three';
 
 type Point = ModelPart['pos'];
@@ -73,6 +73,7 @@ export function cabin(parts: ModelPart[]): void {
     && p.size[0]>1.38 && p.size[0]<1.72 && p.size[1]>2.2 && p.size[1]<2.4);
   if (!frame) return;
   for (const part of parts.slice()) {
+    chimney(part,parts);
     const bead = eaveBead(part);
     if (bead) parts.push(bead);
     // A fine warm lip on the outward edge of existing window rails.
@@ -86,7 +87,14 @@ export function cabin(parts: ModelPart[]): void {
         parts.push(box([sx+ox,sy+part.size[1]*.58,sz+oz],[part.size[0]-.03,.022,.019],'#dcaa6e',yaw));
       }
     }
-    if (part.shape==='mesh' && panes.has(part.color) && part.size[2]<.14 && part.pos[1]>.35) part.color='#447e96';
+    if (part.shape==='mesh' && panes.has(part.color) && part.size[2]<.14 && part.pos[1]>.35) part.color='#69aacd';
+    // The pine rosette and the sunset door have their own hardware.
+    // Keep the carved wood dark enough to read against the glazing.
+    if (part.pos[2]<-.7 && part.pos[1]>.48) {
+      if (part.color==='#311512') part.color=part.shape==='cylinder'?'#e8ad56':'#793f29';
+      if (part.color==='#365c39') part.color='#418861';
+      if (part.color==='#b55014' && part.shape==='box') part.color='#804029';
+    }
     // Sills are aligned with the local back (+Z) or side (-X). A
     // stone return follows the actual window depth, including its bay.
     if (part.shape!=='box' || part.size[1]<.13 || part.size[2]<.19
@@ -145,29 +153,56 @@ export function cabin(parts: ModelPart[]): void {
   }
 }
 
-/** Separate the charcoal ridge, glazing, red lacquer and brass hardware.
- * The columns' six original centres also locate the shoes and capitals. */
-export function pavilion(parts: ModelPart[]): void {
-  // Frame the shaded floor between the six bases. Two fine hexagonal
-  // borders use the orientation of the original step, inside the posts.
-  for (let i=0; i<6; i++) {
-    const angle = (i+.5)*Math.PI/3;
-    for (const [radius,color] of [[.826,'#8f7562'],[.866,'#debc88']] as const) {
-      parts.push(box([radius*Math.sin(angle),.14,radius*Math.cos(angle)],
-        [radius*1.151,.014,.03],color,30+60*i));
-    }
+// Joined profile bands need no cylinder lids between adjoining courses.
+// Radii and elevations are in the local coordinates of the pavilion.
+type ProfilePoint = [radius: number, height: number];
+function band([x,z]: [number,number], sides: number, [r0,y0]: ProfilePoint,
+  [r1,y1]: ProfilePoint, color: string): ModelPart {
+  const vertices: Point[] = [], triangles: Point[] = [];
+  for (let i=0; i<sides; i++) {
+    const a = i*2*Math.PI/sides, c = Math.cos(a), s = Math.sin(a);
+    vertices.push([r0*c,y0,r0*s],[r1*c,y1,r1*s]);
+    const j = i*2, k = (j+2)%(sides*2);
+    triangles.push([j,j+1,k],[k,j+1,k+1]);
   }
+  return {shape:'mesh',mesh:{vertices,triangles},pos:[x,0,z],size:[1,1,1],color};
+}
+
+/** Keep the shoulders of the six ridge ornaments in their sockets,
+ * taper the tips and sweep them upwards in the tilted local frame. */
+function finial(p: ModelPart): void {
+  const vertices: Point[] = [[0,1,-.23]], triangles: Point[] = [];
+  for (let i=0; i<5; i++) {
+    const a = i*2*Math.PI/5, x = Math.sin(a), z = Math.cos(a);
+    vertices.push([.43*x,0,.43*z],[.466*x,.47,.46*z]);
+    const j = i*2+1, k = (j+1)%10+1;
+    triangles.push([j,k,k+1],[j,k+1,j+1],[j+1,k+1,0]);
+  }
+  p.shape = 'mesh';
+  p.mesh = {vertices,triangles};
+}
+
+export function pavilion(parts: ModelPart[]): void {
+  // Inlaid hexagons in the original floor and a red and gold return
+  // against the lower edge of the sloping charcoal fascia.
+  parts.push(band([0,0],6,[.973,.148],[.936,.148],'#8f7562'),
+    band([0,0],6,[1.016,.148],[.978,.148],'#debc88'),
+    band([0,0],6,[1.664,2.278],[1.718,2.354],'#a3422d'),
+    band([0,0],6,[1.718,2.354],[1.695,2.387],'#e5ad64'));
   for (const p of parts.slice()) {
     if (p.color==='#484b53') { p.color='#576477'; slateCourses(p,parts); }
     if (p.color==='#4b4d55') p.color='#394353';
-    if (p.color==='#dbb58e') p.color='#edba69';
+    if (p.color==='#dbb58e') {
+      if (p.shape==='cylinder' && p.seg===5) finial(p);
+      p.color='#edba69';
+    }
     if (p.color!=='#934c46') continue;
     p.color='#be5542';
     const [x,,z] = p.pos;
-    for (const [y,w,h,color] of [[.397,.354,.065,'#6f392e'],[.462,.32,.035,'#ebb761'],
-      [1.87,.337,.041,'#e4a450'],[1.91,.373,.141,'#813831']] as const) {
-      parts.push({ shape:'cylinder', pos:[x,y,z], size:[w,h,w], seg:8, color });
-    }
+    parts.push(band([x,z],8,[.166,.396],[.182,.459],'#6f392e'),
+      band([x,z],8,[.182,.459],[.146,.513],'#ebb761'),
+      band([x,z],8,[.147,1.851],[.191,1.916],'#e4a450'),
+      band([x,z],8,[.191,1.916],[.15,2.052],'#813831'));
     // A warm moulding just under each span and a short contrasting rafter tail.
     const angle = Math.atan2(-z,x)*180/Math.PI;
     parts.push(box([x*1.36,2.181,z*1.36],[.137,.184,.226],'#e3a25c',angle),

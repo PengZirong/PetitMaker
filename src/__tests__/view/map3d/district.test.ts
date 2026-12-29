@@ -4,6 +4,7 @@ import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { detailedModel, structuralGroup } from '../../../view/map3d/assets/craft';
 import { PLANTER } from '../../../view/map3d/assets/sprouting-pot';
 import { cabin, PAVILION } from '../../../view/map3d/assets/district';
+import { leafShingles } from '../../../view/map3d/assets/district-roofs';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { getSpec, loadModels } from '../../../view/map3d/models/registry';
@@ -37,6 +38,36 @@ it('retains every cabin contact plane and places low stone landings within each 
   }
 });
 
+it('closes the turned edges of the roof leaves and smooths the exposed blade', async () => {
+  const id = 'building-peach-cabin';
+  await loadModels([id]);
+  const parts = getSpec(id)!.parts.map(p=>({...p}));
+  leafShingles(parts,4);
+  const leaf = parts[parts.length-1]!.mesh!;
+  const edges = new Map<string,number>();
+  for (const tri of leaf.triangles) {
+    for (let i=0; i<3; i++) {
+      const a = tri[i]!, b = tri[(i+1)%3]!;
+      const k = [Math.min(a,b),Math.max(a,b)].join(',');
+      edges.set(k,(edges.get(k)??0)+1);
+    }
+  }
+  expect(new Set(edges.values())).toEqual(new Set([2]));
+  expect(leaf.triangles.length).toBeLessThanOrEqual(30);
+  const geo = detailedModel('m:'+id)!;
+  const n = geo.getAttribute('normal');
+  expect(n.count/3).toBeLessThan(5400);
+  // The first pair of front faces shares a diagonal. Check both ends
+  // after expanding the indexed mesh in the actual calibrated model.
+  const start = n.count-3*leaf.triangles.length;
+  const vector = (i: number) => new THREE.Vector3().fromBufferAttribute(n,start+i);
+  expect(vector(0).length()).toBeCloseTo(1,5);
+  expect(vector(0)).toEqual(vector(3));
+  expect(vector(2)).toEqual(vector(4));
+  expect(vector(0).distanceTo(vector(2))).toBeGreaterThan(.06);
+  geo.dispose();
+});
+
 it('seats the gable ridge across the timber and leaves the low door motifs unobstructed', async () => {
   const ids = ['building-boat-cabin','building-sunset-cabin','building-pine-cabin','building-peach-cabin'];
   await loadModels(ids);
@@ -45,6 +76,11 @@ it('seats the gable ridge across the timber and leaves the low door motifs unobs
     const parts = source.map(p=>({...p}));
     cabin(parts);
     const trim = parts.slice(source.length);
+    const rolled = trim.find(p=>p.color==='#b47643');
+    if (id==='building-sunset-cabin' || id==='building-boat-cabin') {
+      expect(rolled?.mesh?.triangles).toHaveLength(32);
+      expect(rolled!.mesh!.vertices[13]![2]).toBeGreaterThan(.5);
+    } else expect(rolled).toBeUndefined();
     const gable = trim.find(p=>p.color==='#dbac68');
     if (id!=='building-peach-cabin') {
       expect(gable?.mesh?.triangles).toHaveLength(32);
@@ -106,7 +142,7 @@ it('bounds the curved slate and ceramic tessellation and keeps source data uncha
     expect(geo.boundingBox!.min.y).toBeCloseTo(original.boundingBox!.min.y,4);
     expect(geo.boundingBox!.max.y).toBeCloseTo(original.boundingBox!.max.y,4);
     expect(geo.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
-    expect(geo.getAttribute('position').count/3).toBeLessThan(id===PLANTER ? 2400 : 6800);
+    expect(geo.getAttribute('position').count/3).toBeLessThan(id===PLANTER ? 2400 : 4700);
     expect(JSON.stringify(getSpec(id))).toBe(source);
     geo.dispose();
   }
@@ -135,7 +171,7 @@ it('keeps the three small garden details in the original pick shell and within o
     expect(detail.boundingBox!.min.y,key).toBeCloseTo(geo.boundingBox!.min.y,4);
     expect(detail.boundingBox!.max.y,key).toBeCloseTo(geo.boundingBox!.max.y,4);
     const delta = (detail.getAttribute('position').count - geo.getAttribute('position').count)/3;
-    expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -320 : id.startsWith('outdoor-') ? 48 : 0);
+    expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -800 : id.startsWith('outdoor-') ? -24 : 0);
     expect(detail.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(snapshot);
     layer.update(groups,32);

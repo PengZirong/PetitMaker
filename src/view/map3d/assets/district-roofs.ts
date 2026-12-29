@@ -9,7 +9,7 @@ type Mesh = NonNullable<ModelPart['mesh']>;
 export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
   const original = panel.mesh;
   if (!original || original.vertices.length!==70) return;
-  const colors = ['#506079','#617089','#576a81','#657389','#394456'];
+  const colors = ['#50637a','#64788c','#536780','#647287','#38435c','#91a3ad'];
   const meshes: Mesh[] = colors.map(()=>({vertices:[],triangles:[]}));
   function sample(row: number, u: number, rise: number): Point {
     const left = Math.min(3,Math.floor(u));
@@ -17,19 +17,24 @@ export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
     const t = u-left;
     return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t+rise/panel.size[1], a[2]+(b[2]-a[2])*t];
   }
-  const lip = meshes[4]!;
-  // Two shallow rolls between each pair of old control points. Ribs
-  // converge towards the finial, so the highest course stays smooth.
+  // Eight rolls taper to four at the hip. Flatten the meeting edge
+  // between the two widths to avoid a slit under the wider slates.
+  function roll(row: number, crest: boolean): number {
+    if (!crest || row===3 || row===5) return 0;
+    return row===0 ? .063 : .048-.005*row;
+  }
   for (let row=0; row<5; row++) {
-    for (let tile=0; tile<8; tile++) {
+    const count = row<3 ? 8 : 4;
+    const lip = meshes[row===0 ? 5 : 4]!;
+    for (let tile=0; tile<count; tile++) {
       const m = meshes[(3*tile+row+Math.floor(tile/3))%4]!;
       const base = m.vertices.length, start = lip.vertices.length;
       for (let j=0; j<3; j++) {
-        const crest = j===1 ? .046-.005*row : .002;
-        const u = tile*.5+j*.25;
-        const bottom = sample(row,u,crest+.042);
-        m.vertices.push(bottom,sample(row+1,u,row===4 ? 0 : crest-.004));
-        lip.vertices.push(sample(row,u,row===0 ? -.035 : crest-.004),bottom);
+        const u = (tile+j*.5)*4/count;
+        const crest = j===1;
+        const bottom = sample(row,u,roll(row,crest)+(row===0 ? .054 : .042));
+        m.vertices.push(bottom,sample(row+1,u,roll(row+1,crest)));
+        lip.vertices.push(sample(row,u,row===0 ? 0 : roll(row,crest)),bottom);
         if (j===0) continue;
         const a = base+2*j, b = start+2*j;
         m.triangles.push([a-2,a,a+1],[a-2,a+1,a-1]);
@@ -41,46 +46,123 @@ export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
   meshes.forEach((mesh,i)=>parts.push({...panel,mesh,color:colors[i]!}));
 }
 
-/** A narrow raised bead follows the gable's authored pair of arches.
- * The front faces on these particular panels are the +Z ring before
- * rotation. Do not extrapolate this profile onto other roof shapes. */
+/** Follow the sloping chimney axis. The two clay pots share a
+ * ten-sided profile in local coordinates, with the bore at ring 31.
+ * Lift the shoulder to make a flared drip edge. Leave the top height,
+ * flower attachments and opening in place. */
+export function chimney(p: ModelPart, parts: ModelPart[]): void {
+  const mesh = p.mesh;
+  if (!mesh || p.pos[1]<2 || p.rotX!==12 || mesh.vertices.length!==52 ||
+      (p.color!=='#a77d40' && p.color!=='#cdb7a7')) return;
+  const clay = p.color==='#a77d40';
+  // A wider lip on this tilted axis raises its uphill edge. Drop both
+  // rings together by the projected extra radius to keep it level.
+  const flare = .132;
+  const drop = .5*flare*p.size[2]*Math.tan(p.rotX*Math.PI/180)/p.size[1];
+  const vertices = mesh.vertices.map(([x,y,z],i): Point=>{
+    if (i>=11 && i<=20) return [x,.89,z];
+    if (i>=21 && i<=30) return [(1+flare)*x,y-drop,(1+flare)*z];
+    if (i>=31 && i<=40) return [x,y-drop,z];
+    return [x,y,z];
+  });
+  // Reuse the existing ring faces. No extra caps across the flue.
+  const wall: Point[] = [], rim: Point[] = [], lining: Point[] = [];
+  for (const tri of mesh.triangles) {
+    const first = Math.min(...tri);
+    if (first>=31) lining.push(tri);
+    else if (first>=11) rim.push(tri);
+    else wall.push(tri);
+  }
+  p.mesh = {vertices,triangles:wall};
+  parts.push({...p,color:clay?'#e1b572':'#e5d6c5',mesh:{vertices,triangles:rim}},
+    {...p,color:'#583d37',mesh:{vertices,triangles:lining}});
+}
+
+/** A narrow raised bead follows each front arch, including the broad
+ * rolled eave of the sunset, plush and boat cabins. On the latter,
+ * use only the nine points between the two flared corners. */
 export function eaveBead(p: ModelPart): ModelPart | undefined {
-  if (p.mesh?.vertices.length!==36 || p.size[0]<2 || p.pos[2]>=-.6 || p.rotY!==180) return;
+  if (!p.mesh || p.size[0]<2 || p.rotY!==180) return;
+  const {vertices:net} = p.mesh;
+  const rolled = net.length===330 && p.size[2]>3;
+  if (!rolled && (net.length!==36 || p.pos[2]>=-.6)) return;
   const vertices: Point[] = [], triangles: Point[] = [];
+  const first = rolled ? 153 : 0, stride = rolled ? 165 : 9;
   for (let j=0; j<9; j++) {
-    const a = p.mesh.vertices[j]!, b = p.mesh.vertices[j+9]!;
+    const a = net[first+j]!, b = net[first+j+stride]!;
     // A V section with both feet bedded in the original fascia.
     for (const t of [.21,.38,.55]) vertices.push([
       a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, t===.38 ? .5+.023/p.size[2] : .496,
     ]);
     if (j>0) for (const i of [3*j,3*j+1]) triangles.push([i-3,i-2,i],[i-2,i+1,i]);
   }
-  return {...p,mesh:{vertices,triangles},color:p.color==='#45679c'?'#a6bbce':'#dbac68'};
+  const color = rolled ? '#b47643' : p.color==='#45679c' ? '#a6bbce' : '#dbac68';
+  return {...p,mesh:{vertices,triangles},color};
 }
 
-// Unlike petal primitives these leaves have a shallow midrib. Every
-// piece keeps the rotation and centreline from the authored roof.
-function roofLeaf(skew: number): Mesh {
-  const vertices: Point[] = [], triangles: Point[] = [];
-  for (const sign of [1,-1]) {
-    const base = vertices.length;
-    for (const [y,w,height] of [[0,.31,.31],[.43,.523,.59],[.72,.472,.62],[.91,.327,.49],[1,.052,.20]] as const) {
-      const a = vertices.length;
-      const x = skew*(y*y + .59*Math.sin(5.7*y));
-      vertices.push([x-w,y,0],[x,y,sign*height],[x+w,y,0]);
-      if (y===0) continue;
-      for (const i of [a,a+1]) {
-        if (sign>0) triangles.push([i-3,i-2,i+1],[i-3,i+1,i]);
-        else triangles.push([i-3,i+1,i-2],[i-3,i,i+1]);
-      }
+// The roof leaves face local +Z. Three cross sections have a narrow
+// raised midrib between the two lobes. A single fan seals the underside
+// against the same outline, including the root and the tapered tip.
+const blade: Point[] = [];
+for (let i=0; i<10; i++) {
+  if (i%5!==4) blade.push([i,i+1,i+6],[i,i+6,i+5]);
+}
+for (let i=10; i<14; i++) blade.push([i,i+1,15]);
+const outline = [0,1,2,3,4,9,14,15,10,5];
+const back = outline.map((a,i): Point=>[a,16,outline[(i+1)%outline.length]!]);
+const faces = [...blade,...back];
+const bladeLight = [.47,.89,1.11,.95];
+const veinLight = [.01,.095,.52,.16,-.099];
+
+function roofLeaf(turn: number): Mesh {
+  const vertices: Point[] = [];
+  for (const [y,w,bend] of [[0,.235,.16],[.46,.518,.64],[.79,.396,.43]] as const) {
+    const x = turn*(y*y-.4*y)*.14;
+    const twist = turn*y*.216;
+    const vein = .059*w;
+    vertices.push([x-w,y-.044*turn,bend-.57+twist],
+      [x-vein,y,bend-.067],[x,y,bend],[x+vein,y,bend-.067],
+      [x+w,y+.044*turn,bend-.57-twist]);
+  }
+  vertices.push([.118*turn,1,.054+.31*turn],[0,.48,-.391]);
+  return {vertices,triangles:faces};
+}
+
+// The model builder expands triangles for independent, flat lighting.
+// Soften just the exposed faces of each blade, never across a leaf edge
+// into its underside or into a neighbouring shingle.
+function shadeLeaves(geo: BufferGeometry, offset: number): void {
+  const n = geo.getAttribute('normal'), c = geo.getAttribute('color');
+  const sum = new Float32Array(16*3);
+  while (offset<c.count) {
+    sum.fill(0);
+    let v = offset;
+    for (const tri of blade) for (const i of tri) {
+      const j = i*3;
+      sum[j] = sum[j]!+n.getX(v);
+      sum[j+1] = sum[j+1]!+n.getY(v);
+      sum[j+2] = sum[j+2]!+n.getZ(v);
+      v++;
     }
-    if (base) {
-      for (const i of [0,12]) {
-        triangles.push([i,i+1,i+base+1],[i+1,i+2,i+base+1]);
+    for (let i=0; i<sum.length; i+=3) {
+      const x = sum[i]!, y = sum[i+1]!, z = sum[i+2]!;
+      const length = Math.hypot(x,y,z) || 1;
+      sum[i] = x/length; sum[i+1] = y/length; sum[i+2] = z/length;
+    }
+    for (const tri of faces) for (const index of tri) {
+      let light = .57, warmth = 0;
+      if (offset<v) {
+        n.setXYZ(offset,sum[index*3]!,sum[index*3+1]!,sum[index*3+2]!);
+        const col = index%5;
+        // Shafts of light along the ribs, cool sockets at the roots.
+        const row = Math.floor(index/5);
+        light = bladeLight[row]! + veinLight[col]!;
+        warmth = .073*row;
       }
+      c.setXYZ(offset,c.getX(offset)*(light+warmth),c.getY(offset)*light,c.getZ(offset)*(.13+.845*light));
+      offset++;
     }
   }
-  return {vertices,triangles};
 }
 
 /** Move only leaf shingles to the tail, so their local coordinates can
@@ -97,16 +179,16 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
       parts.splice(i,1);
       continue;
     }
-    if (p.shape!=='petal' || p.size[0]<.51 || p.size[2]<.11 || p.pos[1]<1.27) continue;
+    if (p.shape!=='petal' || (p.rotX??0)>=0 || p.size[0]<.51 || p.size[2]<.11 || p.pos[1]<1.27) continue;
     const turn = Math.sin(p.pos[0]*13.2+p.pos[2]*8.6);
-    const mesh = roofLeaf(.078*turn);
-    leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(1.016+.028*turn),p.size[2]*1.17]});
+    const mesh = roofLeaf(turn);
+    leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(1.013+.048*turn),p.size[2]*1.17]});
     parts.splice(i,1);
   }
   parts.push(...tiles,...leaves);
   return geometry => {
     const c = geometry.getAttribute('color');
-    let i = c.count-leaves.reduce((sum,p)=>sum+p.mesh!.triangles.length*3,0);
+    const i = c.count-leaves.reduce((sum,p)=>sum+p.mesh!.triangles.length*3,0);
     let v = i - tiles.reduce((sum,p)=>sum+p.mesh!.triangles.length*3,0);
     for (const tile of tiles) {
       const {vertices,triangles} = tile.mesh!;
@@ -118,6 +200,7 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
         v++;
       }
     }
+    if (!leaves.length) return;
     // Changing the thickness of an inclined petal can change the highest
     // Y on the roof. Ease the final half layer back to catalogue height.
     const position = geometry.getAttribute('position');
@@ -135,18 +218,6 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
       }
       geometry.computeBoundingBox();
     }
-    for (const leaf of leaves) {
-      const {vertices,triangles} = leaf.mesh!;
-      for (const tri of triangles) for (const index of tri) {
-        const [x,y,z] = vertices[index]!;
-        const ridge = Math.abs(z);
-        // Shadow at the insertion, a pale rib and a return under
-        // the curled tip. Opposite halves catch different sky light.
-        const curl = y===1 ? -.17 : y>.8 ? .074 : 0;
-        const light = .405+.57*y+.56*ridge+curl+.11*x;
-        c.setXYZ(i,c.getX(i)*(light+.103*y),c.getY(i)*light,c.getZ(i)*(.11+.88*light));
-        i++;
-      }
-    }
+    shadeLeaves(geometry,i);
   };
 }

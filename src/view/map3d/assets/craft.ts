@@ -130,9 +130,9 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (id === 'furniture-park-bench') benchSlats(parts);
   const shingles = isCabin && spec.heightInLayers ? leafShingles(parts, spec.heightInLayers*LAYER_HEIGHT) : undefined;
   const geo = buildModel({ ...spec, parts }, getCatalogItem(id!), 'full', Number(tier ?? 1), spec);
+  shingles?.(geo);
   if (isCabin) cabinShade(geo);
   if (id==='furniture-park-bench') benchEdges(geo);
-  shingles?.(geo);
   if (id === PLANTER) glazePlanter(geo);
   ensureFadeRadius(geo);
   return geo;
