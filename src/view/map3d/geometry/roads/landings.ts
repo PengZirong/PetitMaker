@@ -1,13 +1,14 @@
 import type { GridState, PlacedObject } from '../../../../core/model/types';
 import { doorOf, objectElevation, objectRect } from '../../../../state/objects/object-geometry';
+import { rampOrientation } from '../../../../core/domain/terrain/ramp-span';
 import type { Pt } from '../../../shared/terrain/quadrant-poly';
 import { ROAD_DECAL_LIFT, surfaceY } from '../coords';
 
 export function hasLanding(obj: PlacedObject): boolean {
-  return obj.catalogId === 'building-myhouse' || obj.catalogId === 'bridge-plank';
+  return obj.catalogId === 'ramp-park-steps' || obj.catalogId === 'building-myhouse' || obj.catalogId === 'bridge-plank';
 }
 
-interface Landing { axis: 0 | 1; plane: number; lo: number; hi: number }
+interface Landing { axis: 0 | 1; plane: number; lo: number; hi: number; extension?: number }
 
 /** Roads keep their original outline. Interrupt the inward fade only at the physical
  * tread of a same-level entrance, easing back to grass either side of the jambs. */
@@ -22,7 +23,18 @@ export class RoadLandings {
       this.levels.set(y, list);
       const r = objectRect(obj);
       const x = r.x + origin.x, z = r.y + origin.z;
-      if (obj.catalogId === 'bridge-plank') {
+      if (obj.catalogId === 'ramp-park-steps') {
+        // Roads end on integer grid lines. Park steps may begin half a
+        // cell farther along at the high end of a two-level crossing.
+        const { spanAxis, highAtStart } = rampOrientation(obj.rotation);
+        const vertical = spanAxis === 'y';
+        const start = vertical ? r.y : r.x;
+        const high = start + (highAtStart ? 0 : vertical ? r.h : r.w);
+        const edge = highAtStart ? Math.floor(high) : Math.ceil(high);
+        const lo = vertical ? x : z;
+        list.push({ axis: vertical ? 1 : 0, plane: edge + (vertical ? origin.z : origin.x),
+          lo, hi: lo + (vertical ? r.w : r.h), extension: high - edge });
+      } else if (obj.catalogId === 'bridge-plank') {
         for (const end of [0, 1]) {
           list.push(r.w > r.h
             ? { axis: 0, plane: x + end * r.w, lo: z, hi: z + r.h }
@@ -35,6 +47,19 @@ export class RoadLandings {
         list.push({ axis: facing.x ? 0 : 1, plane, lo: centre - 1.47, hi: centre + 1.47 });
       }
     }
+  }
+
+  /** Return the missing top tread only for a flat, facing stretch of
+   * pavement. The feather is already split at the two stair jambs. */
+  tread(a: Pt, b: Pt, inset: Pt, y: number): Pt[] | undefined {
+    for (const { axis, plane, lo, hi, extension } of this.levels.get(y) ?? []) {
+      if (!extension || a[axis] !== plane || b[axis] !== plane || (inset[axis]-plane)*extension >= 0) continue;
+      const u = a[1-axis]!, v = b[1-axis]!;
+      if (Math.min(u,v) < lo || Math.max(u,v) > hi || Math.abs(u-v) < 1e-6) continue;
+      const lifted = (p: Pt): Pt => axis === 0 ? [plane+extension,p[1]] : [p[0],plane+extension];
+      return [b,a,lifted(a),lifted(b)];
+    }
+    return undefined;
   }
 
   coverage(p: Pt, y: number): number {

@@ -1,12 +1,13 @@
 import type { Material } from 'three';
 import type { RoadMaterialPattern } from '../../../config/catalog/road-material';
 
-type Finish = 'garden' | 'earth';
+type Finish = 'garden' | 'earth' | 'cobble';
 
 /** Match only the catalog's own stock image at its native scale. User patterns and prints
  * on top of those roads still retain their material, sampling, transparency and orientation. */
 export function roadFinish(id: string, pattern?: RoadMaterialPattern): Finish | undefined {
   if (typeof pattern !== 'object' || pattern.kind !== 'image' || pattern.image !== id) return;
+  if (id === 'path-cobblestone' && pattern.repeat === 3) return 'cobble';
   if (id === 'path-garden-stone' && pattern.repeat === 2.5) return 'garden';
   if (id === 'path-rustic-dirt' && pattern.repeat === 2) return 'earth';
 }
@@ -140,6 +141,15 @@ const earth = /* glsl */ `
   diffuseColor.rgb = mix(clay, mix(vec3(.386,.2,.094),vec3(.56,.359,.211),shape) * (1.-pebble.y*2.7),chip*.73);
 `;
 
+// Keep the original square paving and its hue. Temper the repeated
+// three-cell image with small mineral flecks and slower weathering.
+const cobble = /* glsl */ `
+  float pores = (roadNoise(p*22.)-.5)*nearby;
+  float wear = .88+.19*cloud+.11*(grit-.5)+.18*pores;
+  diffuseColor.rgb *= vec3(1.01,1.,.96)*wear;
+  diffuseColor.rgb += vec3(.041,.035,.023)*smoothstep(.28,.47,pores);
+`;
+
 const catalogEdge = /* glsl */ `
   // Keep the original coverage at the perimeter and centre. Let small tufts overlap
   // the intervening mortar, using the underlying terrain itself for the foliage colour.
@@ -177,7 +187,7 @@ export function softenRoadEdge(material: Material, preview = false, finish?: Fin
       float margin = 4.*a*(1.-a);
       ${finish ? 'float grit = roadNoise(p*8.); float cloud = roadNoise(p*1.24);' : ''}
       ${finish ? (finish === 'garden' ? 'float vergeNoise = .57;' : 'float vergeNoise = 1.;') : ''}
-      ${finish ? (finish === 'garden' ? garden : earth) + catalogEdge : edge}
+      ${finish ? (finish === 'garden' ? garden : finish === 'cobble' ? cobble : earth) + catalogEdge : edge}
     }
     `;
     shader.fragmentShader = shader.fragmentShader.replace(

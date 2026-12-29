@@ -62,6 +62,8 @@ function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, col: 
     }
     if (t1) m.index.push(base, base + 1, base + 2);
     if (t2) m.index.push(base, base + 2, base + 3);
+    const tread = landings?.tread(o1,o2,i1,y);
+    if (tread) pushRegionCore(m,[tread],y,col);
   }
 }
 

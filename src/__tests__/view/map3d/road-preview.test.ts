@@ -167,3 +167,23 @@ it('filters masonry courses before row staggering and independently of fine grai
   expect(code).toContain('mix(average,laid,courses)');
   mat.dispose();
 });
+
+it('bridges only the uphill half-cell at a facing park stair, including rotations', () => {
+  const state = makeState();
+  const y = surfaceY(1) + ROAD_DECAL_LIFT;
+  for (const rotation of [0,90,180,270] as const) {
+    const vert = rotation % 180 === 0;
+    const p = (a: number,b: number): Pt => vert ? [b,a] : [a,b];
+    const [x,z] = p(4.5,6);
+    state.objects.set('stair',{ id:'stair', catalogId:'ramp-park-steps', position:{x,y:z}, elevation:1, rotation });
+    const edge = rotation < 180 ? 4 : 8;
+    const gap = rotation < 180 ? .5 : -.5;
+    const land = new RoadLandings(state,{x:0,z:0});
+    const a = p(edge,6), b = p(edge,8), inner = p(edge-gap,6);
+    expect(land.tread(a,b,inner,y)).toEqual([b,a,p(edge+gap,6),p(edge+gap,8)]);
+    expect(land.tread(a,b,inner, surfaceY(0)+ROAD_DECAL_LIFT)).toBeUndefined();
+    expect(land.tread(a,b,p(edge+gap,6),y)).toBeUndefined();
+    expect(land.tread(a,p(edge+.5,8),inner,y)).toBeUndefined();
+    expect(land.tread(a,p(edge,9),inner,y)).toBeUndefined();
+  }
+});
