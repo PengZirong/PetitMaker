@@ -54,3 +54,16 @@ node "$SCRIPTS/compare-eight.mjs" "$VERSION" "$ARTIFACTS/visual-regression" 32
 ```
 
 `district-gallery.mjs` 需要两份独立评审文档和 Classic 原图。A 至 D 用 field16 的 player，E 至 H 用 extra32 的 medium。脚本校验对象数、时间、尺寸、相机矩阵和投影，再提供切换按钮。视频始终是前后两个 HQ 版本。
+
+### 原生全高清复拍
+
+扩展四景的独立评分延续 R32 的 1280 × 720 画幅，以便按原像素坐标复查。对照页还支持原生 1920 × 1080 静帧。复拍使用同一套编辑器，在 960 × 540 窗口载入存档，然后用编辑器的 `presenter.resize(1920,1080,1)` 分配渲染目标和绘图缓冲区，再按指定机位绘制并直接读取 PNG。这里的预热时间不能用作启动性能。复拍脚本按存档记录里的提交切换工作树，请为它单独创建一份可丢弃的 detached worktree 并启动对应的 Vite 服务。
+
+```sh
+export HD_WORKTREE=/path/to/detached-worktree
+export EDITOR_URL=http://127.0.0.1:5193
+bash artifacts/hd-archive.sh 32 39 40
+REVIEW_HD=1 node scripts/rendering/district-gallery.mjs 40
+```
+
+画廊仅在有完整的前后两张全高清图和该景 Classic 中景时切换到高清图。脚本逐张核对地图、对象数、观察位、世界矩阵、投影、时钟、预览模式和画质参数，分辨率显示在机位旁边。每轮的直接评分证据仍是 `district轮次` 目录的原始图和转镜。选择「全程」可在 R32 已有的机位看累计变化，后加的局部复测位只提供相邻轮次比较。Classic 切换只影响主机位的静帧，转镜始终比较两个 HQ 版本。
