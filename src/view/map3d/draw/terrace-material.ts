@@ -6,7 +6,7 @@ export const terraceFace = /* glsl */ `
   float along = p.x + p.z;
   float wallDetail = (1.-smoothstep(.066,.21,footprint)) * uLand.y;
   float hairs = (1.-smoothstep(.025,.094,footprint)) * uLand.y;
-  float feather = clamp(.47*footprint,.009,.079);
+  float feather = clamp(.63*footprint,.015,.089);
   // An overhanging mat with a dark underside. The larger tufts persist
   // when individual tips would be smaller than a pixel.
   float tuft = meadowNoise(vec2(6.7*along+grain, 2.6*p.y));
@@ -30,9 +30,11 @@ export const terraceFace = /* glsl */ `
   // Broad pale sediment with a soft umber underside, broken by
   // small clay pockets. Vary the band on each tier of a tall face.
   float mineral = meadowNoise(vec2(1.1*along+landPatch,2.45*p.y));
-  float offset = (.118*(landPatch-.5)+.074*(mineral-.5)+.025*(grain-.5))*wallDetail;
+  float offset = (.164*(landPatch-.5)+.085*(mineral-.5)+.018*(grain-.5))*wallDetail;
   float seam = fract(depth+offset) - .548;
-  float chalk = 1.-smoothstep(.02,.066+feather,abs(seam));
+  // Fine chalk grains disappear together where warm clay cuts through.
+  float vein = smoothstep(.23,.65, .67*mineral + .33*grain);
+  float chalk = (1.-smoothstep(.012,.046 + .043*vein + feather,abs(seam))) * (.31+.69*vein);
   float clay = 1.-smoothstep(.048,.106+feather,abs(seam-.095));
   float crest = smoothstep(-.032,.131,edge);
   earth = mix(vec3(1.37,.853,.279),vec3(1.76,1.267,.49),crest);
