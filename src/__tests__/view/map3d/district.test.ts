@@ -252,3 +252,55 @@ it('joins the pavilion shafts to their collars and reduces the pot without thinn
   expect(geo.getAttribute('position').count/3).toBe(1700);
   geo.dispose();
 });
+
+it('varies the landing and leaf folds while mounting the raised diamonds on both window rails', async () => {
+  const ids = ['building-bamboo-cabin','building-peach-cabin','building-starbay-cabin'];
+  await loadModels(ids);
+  const bonds = new Set<string>(), folds = new Set<string>();
+  for (const id of ids) {
+    const parts = getSpec(id)!.parts.map(p=>({...p}));
+    cabin(parts);
+    const stones = parts.filter(p=>p.size[1]===.015 && p.mesh?.triangles.length===22);
+    const bond = [.104,.08,.056].map(y=>stones.filter(p=>Math.abs(p.pos[1]+.015-y)<.001).length);
+    expect(bond.every(n=>n>=2 && n<=3)).toBe(true);
+    expect(stones.length).toBeLessThanOrEqual(8);
+    bonds.add(bond.join('/'));
+    const diamonds = parts.filter(p=>p.size[0]===1 && p.mesh?.vertices.length===12 && p.mesh.triangles.length===16);
+    expect(diamonds.map(p=>p.rotY || 0).sort((a,b)=>a-b)).toEqual([-90,0]);
+    for (const d of diamonds) {
+      const rail = parts.find(p=>p.rotY===d.rotY && p.shape==='box' && p.size[0]===.92)!;
+      const axis = d.rotY===-90 ? 0 : 2;
+      expect(Math.abs(d.pos[axis]-rail.pos[axis])).toBeCloseTo(rail.size[2]/2,5);
+      expect(d.pos[1]-rail.pos[1]).toBeCloseTo(rail.size[1]/2,5);
+    }
+    const bands = parts.filter(p=>p.mesh?.vertices.length===16 && p.mesh.triangles.length===28);
+    expect(bands.length).toBeGreaterThanOrEqual(8);
+    leafShingles(parts,4);
+    const tips = parts.filter(p=>p.mesh?.vertices.length===17 && p.mesh.triangles.length===30);
+    expect(tips.length).toBeGreaterThan(30);
+    folds.add(JSON.stringify(tips.map(p=>p.mesh!.vertices[15])));
+  }
+  expect(bonds.size).toBe(3);
+  expect(folds.size).toBe(3);
+});
+
+it('keeps a closed six-sided pavilion finial at the original cap height with fewer faces', async () => {
+  await loadModels([PAVILION]);
+  const parts = getSpec(PAVILION)!.parts.map(p=>({...p}));
+  const top = parts.find(p=>p.pos[1]===3.25)!;
+  const count = top.mesh!.triangles.length;
+  pavilion(parts);
+  const cap = parts.filter(p=>p.pos[1]===3.25);
+  const faces = cap.flatMap(p=>p.mesh!.triangles);
+  expect(faces.length).toBeLessThan(count);
+  expect(cap[0]!.mesh!.vertices).toBe(cap[1]!.mesh!.vertices);
+  const points = cap[0]!.mesh!.vertices;
+  expect(Math.max(...points.map(v=>v[1]))).toBe(1);
+  expect(Math.max(...points.map(v=>Math.hypot(v[0],v[2])))).toBeCloseTo(.5);
+  const edges = new Set<string>();
+  for (const t of faces) for (let i=0;i<3;i++) {
+    const a = t[i]!, b = t[(i+1)%3]!;
+    if (!edges.delete(b+','+a)) edges.add(a+','+b);
+  }
+  expect(edges.size).toBe(0);
+});

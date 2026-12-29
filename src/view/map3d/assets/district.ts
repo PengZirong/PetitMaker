@@ -1,6 +1,6 @@
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { PLANTER } from './sprouting-pot';
-import { chimney, eaveBead, slateCourses } from './district-roofs';
+import { cabinFrame, chimney, eaveBead, ridgeVase, slateCourses } from './district-roofs';
 import type { BufferGeometry } from 'three';
 
 type Point = ModelPart['pos'];
@@ -119,12 +119,50 @@ function flagstone(x: number, z: number, [w,h,d]: Point, seed: number): ModelPar
     color:['#d4bd9b','#ae9885','#dfc8a5','#bca87d','#c6a887'][seed%5]!};
 }
 
+// A long sill only needs chamfers along the horizontal edges. Reuse
+// the 16 saved triangles per band for a raised diamond on the glass.
+function sillBand(pos: Point, size: Point, color: string, rotY: number): ModelPart {
+  const vertices: Point[] = [], triangles: Point[] = [];
+  const t = Math.min(.035,.21*size[1]);
+  const h = t/size[1], d = t/size[2];
+  for (const x of [-.5,.5]) {
+    vertices.push([x,h,-.5],[x,1-h,-.5],[x,1,d-.5],[x,1,.5-d],
+      [x,1-h,.5],[x,h,.5],[x,0,.5-d],[x,0,d-.5]);
+  }
+  for (let i=0;i<8;i++) {
+    const j = (i+1)%8;
+    triangles.push([i,j,j+8],[i,j+8,i+8]);
+    if (i>0 && i<7) triangles.push([0,i+1,i],[8,i+8,i+9]);
+  }
+  return {shape:'mesh',pos,size,color,rotY,mesh:{vertices,triangles}};
+}
+
+// A mitred diamond covers the crossing of the original window bars.
+// It uses the rail's outward face, so a rotated bay follows the wall.
+// Keep the front door, shaped pine window and half-glazed shutters free.
+function tracery(rail: ModelPart, depth: number, style: number): ModelPart {
+  const [x,y,z] = rail.pos;
+  const yaw = rail.rotY ?? 0;
+  const w = rail.size[0]*(.177+.022*style), h = .163+.027*(3-style);
+  const vertices: Point[] = [], triangles: Point[] = [];
+  for (const [r,d] of [[1,-.016],[.87,.034],[.76,-.016]] as const) {
+    vertices.push([-r*w,0,d],[0,r*h,d],[r*w,0,d],[0,-r*h,d]);
+  }
+  for (let i=0;i<4;i++) {
+    const j = (i+1)%4;
+    for (const k of [0,4]) triangles.push([i+k,i+k+4,j+k],[j+k,i+k+4,j+k+4]);
+  }
+  const pos: Point = [x-(yaw===-90 ? depth : 0),y+rail.size[1]*.5,z+(yaw===0 ? depth : 0)];
+  const color = ['#ffdc9c','#f2bc7e','#f3dc93','#f0b064'][style]!;
+  return {shape:'mesh',pos,size:[1,1,1],color,rotY:yaw,mesh:{vertices,triangles}};
+}
+
 /** Each cabin owns its entrance position. Stay within the unrotated lot and
  * stop at the front edge, leaving paving and neighbour cells untouched. */
 export function cabin(parts: ModelPart[]): void {
-  const frame = parts.find(p => p.shape==='mesh' && p.pos[2]<-.6 && p.pos[1]===0
-    && p.size[0]>1.38 && p.size[0]<1.72 && p.size[1]>2.2 && p.size[1]<2.4);
+  const frame = cabinFrame(parts);
   if (!frame) return;
+  const style = parseInt(frame.color.slice(1),16)%4;
   for (const part of parts.slice()) {
     chimney(part,parts);
     const bead = eaveBead(part);
@@ -137,6 +175,7 @@ export function cabin(parts: ModelPart[]): void {
       const d = part.size[2]*.5;
       if (yaw===-90 || yaw===0 || yaw===180) {
         const ox = yaw===-90 ? -d : 0, oz = yaw===180 ? -d : yaw===0 ? d : 0;
+        if (yaw!==180 && sy>1.2 && sy<1.5) parts.push(tracery(part,d,style));
         parts.push(box([sx+ox,sy+part.size[1]*.58,sz+oz],[part.size[0]-.03,.022,.019],'#dcaa6e',yaw));
       }
     }
@@ -157,10 +196,10 @@ export function cabin(parts: ModelPart[]): void {
     const bay = part.size[2]<.22;
     const depth = bay ? .754 : part.size[2];
     const ox = sx-(side && bay ? .072 : 0);
-    parts.push(box([ox,0,sz],[part.size[0]-.14,sy-.056,depth],'#a97955',yaw),
-      box([ox,0,sz],[part.size[0]-.057,.185,depth+.058],'#957965',yaw),
-      box([ox,sy-.135,sz],[part.size[0]-.086,.147,depth+.034],'#68432e',yaw),
-      box([sx,sy+part.size[1]-.065,sz],[part.size[0]+.045,.071,part.size[2]+.058],'#d29a61',yaw));
+    parts.push(sillBand([ox,0,sz],[part.size[0]-.14,sy-.056,depth],'#a97955',yaw),
+      sillBand([ox,0,sz],[part.size[0]-.057,.185,depth+.058],'#957965',yaw),
+      sillBand([ox,sy-.135,sz],[part.size[0]-.086,.147,depth+.034],'#68432e',yaw),
+      sillBand([sx,sy+part.size[1]-.065,sz],[part.size[0]+.045,.071,part.size[2]+.058],'#d29a61',yaw));
   }
   const [x,,cz] = frame.pos;
   const z = cz - frame.size[2]/2, radius = frame.size[0]/2;
@@ -192,14 +231,17 @@ export function cabin(parts: ModelPart[]): void {
   // sill, door and paving while keeping the frame's contact plane.
   parts.push(box([x,0,near+.143],[1.57,.104,.465],'#72533b'),
     box([x,.102,near+.122],[1.45,.046,.333],'#ab7846'));
-  for (const [row,count] of [3,2,3].entries()) {
+  // Alternating long and short slabs draw the eye under the arch.
+  // Vary the bond and clay mix without changing the three tread extents.
+  const courses = [[3,2,3],[2,3,2],[3,3,2],[2,3,3]][style]!;
+  for (const [row,count] of courses.entries()) {
     const w = [1.91,1.72,1.56][row]! / count;
     const depth = Math.min(.404,(2.36+near)/3);
     const height = .104-.024*row;
     parts.push(box([x,0,near-(row+.5)*depth],[w*count-.034,height-.012,depth+.014],'#735840'));
     for (let i=0;i<count;i++) {
       parts.push(flagstone(x+(i-(count-1)/2)*w,near-(row+.5)*depth,
-        [w-.018,height,depth-.017],i+row*2));
+        [w-.018,height,depth-.017],i+row*2+style*3));
     }
   }
 }
@@ -256,6 +298,7 @@ export function pavilion(parts: ModelPart[]): void {
     if (p.color==='#4b4d55') p.color='#394353';
     if (p.color==='#dbb58e') {
       if (p.shape==='cylinder' && p.seg===5) finial(p);
+      else ridgeVase(p,parts);
       p.color='#edba69';
     }
     if (p.color!=='#934c46') continue;

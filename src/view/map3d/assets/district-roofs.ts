@@ -9,6 +9,9 @@ type Mesh = NonNullable<ModelPart['mesh']>;
 export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
   const original = panel.mesh;
   if (!original || original.vertices.length!==70) return;
+  // The six slopes have separate stacks of slates. Stagger replacement
+  // tiles across the adjoining hips rather than repeating the same stripe.
+  const wing = Math.floor(Math.atan2(panel.pos[2],panel.pos[0])*3/Math.PI)+3;
   const colors = ['#50637a','#64788c','#536780','#647287','#38435c','#91a3ad'];
   const meshes: Mesh[] = colors.map(()=>({vertices:[],triangles:[]}));
   function sample(row: number, u: number, rise: number): Point {
@@ -27,7 +30,8 @@ export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
     const count = row<3 ? 8 : 4;
     const lip = meshes[row===0 ? 5 : 4]!;
     for (let tile=0; tile<count; tile++) {
-      const m = meshes[(3*tile+row+Math.floor(tile/3))%4]!;
+      const pair = Math.floor((tile+(wing%2))/2);
+      const m = meshes[(tile+row*3+wing+pair*(1+wing%3))%4]!;
       const base = m.vertices.length, start = lip.vertices.length;
       for (let j=0; j<3; j++) {
         const u = (tile+j*.5)*4/count;
@@ -44,6 +48,34 @@ export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
   }
   panel.mesh = {vertices:original.vertices,triangles:original.triangles.filter(face=>face.some(i=>i>=30))};
   meshes.forEach((mesh,i)=>parts.push({...panel,mesh,color:colors[i]!}));
+}
+
+// Six sides align with the six hips. Turn a short section of the CC0
+// Brass Vase 03 profile (millimetres, catalogue notes in catalog-r46.md)
+// into a closed ridge ornament. The upper 18% is a new pointed cap.
+export function ridgeVase(p: ModelPart, parts: ModelPart[]): void {
+  if (p.mesh?.vertices.length!==66 || p.pos[1]<3 || p.color!=='#dbb58e') return;
+  const profile = [[2,34.76],[10,31.56],[25,12.56],[45,18.31],
+    [65,33.66],[125,41.32],[150,36.66],[175,16.27],[200,29.97]] as const;
+  const vertices: Point[] = [[0,0,0]], body: Point[] = [], bands: Point[] = [];
+  for (const [ring,[level,radius]] of profile.entries()) {
+    const y = .82*(level-2)/198;
+    const r = .5*radius/41.32;
+    for (let i=0;i<6;i++) {
+      const theta = Math.PI*i/3;
+      vertices.push([r*Math.cos(theta),y,r*Math.sin(theta)]);
+      const a = 6*ring+i+1, b = 6*ring+(i+1)%6+1;
+      if (!ring) body.push([0,a,b]);
+      else {
+        const strip = ring===2 || ring===7 ? bands : body;
+        strip.push([a-6,a,b-6],[b-6,a,b]);
+      }
+      if (ring===profile.length-1) body.push([a,profile.length*6+1,b]);
+    }
+  }
+  vertices.push([0,1,0]);
+  p.mesh = {vertices,triangles:body};
+  parts.push({...p,mesh:{vertices,triangles:bands},color:'#995731'});
 }
 
 /** Follow the sloping chimney axis. The two clay pots share a
@@ -174,6 +206,20 @@ function shadeLeaves(geo: BufferGeometry, offset: number): void {
   }
 }
 
+export function cabinFrame(parts: ModelPart[]): ModelPart | undefined {
+  return parts.find(p => p.shape==='mesh' && p.pos[2]<-.6 && p.pos[1]===0
+    && p.size[0]>1.38 && p.size[0]<1.72 && p.size[1]>2.2 && p.size[1]<2.4);
+}
+
+// The catalogue uses the same leaf positions for peach, starbay and
+// bamboo. Distinguish the folded tips and the roll of their overlapping
+// shoulders, retaining the vault roots and central fanlight clearances.
+function leafFold(p: ModelPart, phase: number, clearance: number): number {
+  const turn = Math.sin(p.pos[0]*13.2+p.pos[2]*8.6);
+  const wave = Math.sin(p.pos[2]*5.8+p.pos[1]*3.1+p.pos[0]*2.1+phase);
+  return turn + (.68*wave-.48*turn)*(1-clearance);
+}
+
 // The three vaulted cabins share a 9 x 11 control net on both
 // sides of the lining. Recess the paired surfaces together, preserving
 // the bottom and the wall clearance at the middle of the vault.
@@ -191,6 +237,8 @@ function insetVault(part: ModelPart): void {
  * local coordinates after the model builder expands the triangles. */
 export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGeometry) => void {
   const leaves: ModelPart[] = [], tiles: ModelPart[] = [];
+  const finish = cabinFrame(parts)?.color;
+  const phase = (parseInt(finish?.slice(1) ?? '0',16)%127)*2*Math.PI/127;
   const vault = parts.find(p=>p.mesh?.vertices.length===198 && p.size[0]===4.07 && p.size[2]===4.03);
   if (vault) {
     insetVault(vault);
@@ -208,19 +256,21 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
       continue;
     }
     if (p.shape!=='petal' || (p.rotX??0)>=0 || p.size[0]<.51 || p.size[2]<.11 || p.pos[1]<1.27) continue;
-    const turn = Math.sin(p.pos[0]*13.2+p.pos[2]*8.6);
     const setback = vault ? Math.abs(p.pos[2]-vault.pos[2]) : 0;
     const eave = setback>1.49;
     // Stop the centre leaf above the round fanlight.
     const clearance = eave ? Math.max(0,1-Math.abs(p.pos[0])/1.42) : 0;
     // The crown laps over the two sloping neighbours. Stand it clear
     // of both shoulders without pulling its root out of the vault.
+    const turn = leafFold(p,phase,clearance);
     const mesh = roofLeaf(turn,eave,.86*clearance*clearance);
     // Short upper leaves bridge the seam across the springing of
     // the arch. Keep their roots fixed while the tips overlap it.
     const overhang = setback>.95 && !eave && p.pos[1]>3.15 && p.size[1]<.8 ? .164 : 0;
     const length = 1.013+overhang-clearance*(p.pos[2]<0 ? .151 : .08);
-    leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
+    const tint = new Color(p.color).multiplyScalar(.99+.146*turn);
+    const color = '#'+tint.getHexString();
+    leaves.push({...p,color,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
     parts.splice(i,1);
   }
   parts.push(...tiles,...leaves);

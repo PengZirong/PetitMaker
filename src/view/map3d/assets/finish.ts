@@ -143,6 +143,15 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       vLocalPart = position * vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFacing = abs(normal);
       vPatina = fract(dot(instanceMatrix[3].xz,${market ? 'vec2(.267,.432)' : 'vec2(.692,.318)'}));
+      ${finish === 'house' ? `
+      // A stable warm/cool stain on each plot. Keep the glazing neutral
+      // and let the light on the blades carry the tone into the eaves.
+      #ifdef USE_COLOR
+        float stain = vPatina-.5;
+        float coat = smoothstep(.65,1.95,position.y)*step(color.b,color.g*1.16);
+        vColor.rgb *= vec3(1.)+vec3(.39,.13,-.31)*stain*coat;
+      #endif
+      ` : ''}
       if (uFinish == 4. && abs(position.z) > .45 && abs(normal.z) > .98 && color.r > .98) {
         // End-grain coordinates in unstretched bridge space. The station at
         // each bank rises above the catenary by the same amount as the logs.
