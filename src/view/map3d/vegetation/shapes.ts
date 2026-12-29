@@ -268,19 +268,26 @@ export class PlantShape {
     const side = new THREE.Vector3(facing.z,0,-facing.x).normalize();
     const up = new THREE.Vector3().crossVectors(facing, side);
     const base = anchor.clone().lerp(bough, .24);
-    const root = this.vertex(base, facing.clone().negate(), new THREE.Color('#87403f'), bend*.91, BLOSSOM);
-    const tip = this.vertex(anchor.clone().addScaledVector(facing, 1.48*radius), facing,
-      new THREE.Color('#ffe5d6'), bend*1.1, BLOSSOM);
-    const rose = new THREE.Color('#eb5681'), pink = new THREE.Color('#ffa9b0');
+    const root = this.vertex(base, facing.clone().negate(), new THREE.Color('#504426'), bend*.91, BLOSSOM);
+    // Sink the heart below the petal lips. A single pale apex used to
+    // wash out the whole bud when viewed down the flowering branch.
+    const tip = this.vertex(anchor.clone().addScaledVector(facing, .96*radius), facing,
+      new THREE.Color('#be3851'), bend*1.1, BLOSSOM);
+    const fold = new THREE.Color('#a52d4b'), lip = new THREE.Color('#ffd2bf');
     for (let row = 0; row <= Number(close); row++) {
       const first = root + 2 + row*5;
       for (let i = 0; i < 5; i++) {
-        const a = angle + i * .4 * Math.PI + row*.41;
+        // Turn two shoulders inwards towards the dark calyx. These
+        // creases separate the short petal from the broad, wrapping one
+        // without adding a second fan or splitting the watertight mesh.
+        const seam = i === 1 || i === 3;
+        const a = angle + i * .4 * Math.PI + row*.23;
         const n = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
-        const reach = (row ? 1.12 : .55) + .14 * Math.sin(3*a);
-        const p = anchor.clone().addScaledVector(facing, reach*radius).addScaledVector(n, (row ? .65 : .87)*radius);
-        const color = rose.clone().lerp(pink, .24 + .43 * row + .23 * Math.sin(2*a));
-        this.vertex(p, n.addScaledVector(facing, row ? .72 : .12).normalize(), color, bend*(1 + .067*row), BLOSSOM);
+        const reach = (seam ? .29 : 1.06) + .24*row + .11 * Math.sin(3*a);
+        const width = (seam ? .36 : .84) * (row ? .66 : 1);
+        const p = anchor.clone().addScaledVector(facing, reach*radius).addScaledVector(n, width*radius);
+        const color = fold.clone().lerp(lip, seam ? .07*row : .75 + .14*row + .10*Math.sin(2*a));
+        this.vertex(p, n.addScaledVector(facing, seam ? -.22 : .55).normalize(), color, bend*(1 + .067*row), BLOSSOM);
         const l = first + i, r = first + (i+1)%5;
         if (row) this.quad(l-5,r-5,l,r);
         else this.indices.push(root,r,l);
