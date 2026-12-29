@@ -25,7 +25,6 @@ board() {
 
 # Warm up and time the unscaled window separately from archiving.
 SAMPLES=5 capture "$base/eight$n" "$maps" medium
-node scripts/rendering/compare-eight.mjs "$n" "$base" "$((n-1))"
 export SAMPLES=1 CHECK_LOD=1
 WARM_SMALL=1 EXTRA_HD="$base/hd$n" VIDEO_SECONDS=2 SWEEP=9 MOVIE_VIEW=focus \
   capture "$base/district$n" EGHF medium,side,focus,probe
@@ -44,3 +43,4 @@ fi
 WARM_SMALL=1 VIDEO_SECONDS=2 SWEEP=0 MOVIE_VIEW=side capture "$base/district$n/canal" F side
 WIDTH=960 HEIGHT=540 REGRESSION=1 capture "$base/verify$n" A medium
 node scripts/rendering/verify-ten.mjs "$n" "$base"
+node scripts/rendering/compare-eight.mjs "$n" "$base" "$((n-1))"
