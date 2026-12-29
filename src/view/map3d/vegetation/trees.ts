@@ -30,6 +30,16 @@ export function treeDetail(distance: number): TreeDetail {
 const SKIRTS = [[0.68, 0.12, 1.02, -0.59], [0.39, 0.58, 1, -0.09],
   [0.035, 0.87, 0.78, 0.35]] as const;
 
+// In the densely overlapping middle whorl, inward blades grow into
+// the neighbouring cores. Leave that space to the solid boughs, keeping
+// the outer skirt, base, exposed leader and every shadow caster intact.
+// Test the broad part of the blade, not its buried point of attachment.
+function innerShoot(root: THREE.Vector3, axis: THREE.Vector3): boolean {
+  const y = root.y + .65 * axis.y;
+  const x = root.x + .65 * axis.x, z = root.z + .65 * axis.z;
+  return y > 1.72 && y < 2.91 && x*x + z*z < .74*.74;
+}
+
 function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [number, number],
   [low, high]: [THREE.Color, THREE.Color],
   { phase, fine, seed, detail }: { phase: number; fine: boolean; seed: number; detail: 1 | 2 | 3 }): void {
@@ -55,7 +65,8 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
       const outer = .5 + .5 * Math.cos(a - phase);
       // Only the outer fringe projects beyond the solid shadow cores.
       // Keep the whole skirt on the leader and inside the colour pass.
-      g.castsShadow = j === 0 && (outer >= .25 || center.y > 3.1);
+      const silhouette = j === 0 && (outer >= .25 || center.y > 3.1);
+      g.castsShadow = silhouette;
       const wave = Math.sin(a * 3 + phase) * .14 + .14 * (outer - .5);
       if (fine && j === 1 && outer < .24 && k % 2 === 0) continue;
       const root = radial(a, width * start, height * (lift + wave * 0.38)).add(center);
@@ -69,6 +80,7 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
         : .32 * (seedHash01(seed, m + 50) - .5);
       const round = !short && (j === 0 || hashInts01(seed, m, 401) < (fine ? .68 : .47));
       const axis = radial(a + sweep, reach, slope * (round && j === 0 ? 1.12 : round ? .88 : 1));
+      if (!silhouette && innerShoot(root, axis)) continue;
       // A few narrow blades leave staggered openings between the skirts.
       const gap = fine && j > 0 && seedHash01(seed, m + 408) < .19;
       const half = width * end * step * (.49 + .13 * seedHash01(seed, m + 67)) * (gap ? .69 : 1);
@@ -191,6 +203,7 @@ function ginkgoLeaves(g: PlantShape, center: THREE.Vector3, [spread, height]: [n
       const slope = height * Math.min(-.096, -drop + .32 * wave + .13 * (seedHash01(seed, n + 7) - .5));
       const tilt = (.47 - .28 * tier) * (hashInts01(seed, n, 73) - .5);
       const axis = radial(a + .54 * tilt + .21 * Math.sin(phase - a), reach, slope);
+      if (row > 0 && innerShoot(anchor, axis)) continue;
       const width = spread * Math.min(.31, outer * step * (.49 + .21 * seedHash01(seed, n + 72)));
       // A sheltered half of a spray stays ochre. The tips at the low
       // forks are pale yellow and the centre of the top spray is amber.
@@ -214,6 +227,7 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
     const rise = .16 + .28 * Math.sin(2 * a + phase);
     const base = radial(a, spread * .79, height * rise).add(center);
     const axis = radial(a + .49 * (size - .5), spread * (.38 - .12 * size), -height * (.47 + .29 * size));
+    if (innerShoot(base, axis)) continue;
     const tip = shade.clone().lerp(sun, .29 + .53 * size);
     g.drape(base, axis, spread * 4.2 / blades, [shade, tip],
       { roll: .4 * (size - .5), bend: .023 * center.y, round: size < .58 });

@@ -370,6 +370,29 @@ export class PlantShape {
     this.indices.push(k, k + 3, k + 1, k + 1, k + 3, k + 2);
   }
 
+  /** The free lens sees the leader before the roots. Send the upper
+   * foliage first to let opaque crowns reject hidden fragments early.
+   * Sort small contiguous packets, retaining shared leaf vertices and
+   * triangle winding. Keep the sun prefix separate from the fine leaves. */
+  orderCrown(): void {
+    const packetSize = 12 * 3;
+    for (const indices of [this.silhouette, this.ornaments]) {
+      const packets = [];
+      for (let start = 0; start < indices.length; start += packetSize) {
+        const end = Math.min(start + packetSize, indices.length);
+        let height = 0;
+        for (let i = start; i < end; i++) height += this.positions[3 * indices[i]! + 1]!;
+        packets.push({start, end, height: height / (end - start)});
+      }
+      packets.sort((a, b) => b.height - a.height);
+      const source = indices.slice();
+      let out = 0;
+      for (const {start, end} of packets) {
+        for (let i = start; i < end; i++) indices[out++] = source[i]!;
+      }
+    }
+  }
+
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setIndex(this.silhouette.concat(this.ornaments));
@@ -414,6 +437,7 @@ export function shadeUnderBoughs(g: THREE.BufferGeometry, boughs: readonly THREE
 
 /** Match the authored height and canopy spread, keeping placement, fades and walking bounds. */
 export function fitTree(shape: PlantShape, box: THREE.Box3, boughs: readonly THREE.Sphere[]): THREE.BufferGeometry {
+  shape.orderCrown();
   const g = shape.geometry();
   if (boughs.length) shadeUnderBoughs(g, boughs);
   g.computeBoundingBox();
