@@ -142,7 +142,7 @@ it('reserves the bark and fruit surface coordinates for the orchard', () => {
   }
 });
 
-it('separates adjacent fruit and flower crown profiles in dense rows and six-cell mango avenues', () => {
+it('separates adjacent fruit and flower crown profiles in dense rows and six-cell mango and peach avenues', () => {
   const geo = new THREE.BoxGeometry();
   const material = new THREE.MeshLambertMaterial();
   for (const [dx, dz] of [[2, 0], [3, 0], [0, 2], [0, 3], [6, 0], [0, 6]] as const) {
@@ -156,7 +156,7 @@ it('separates adjacent fruit and flower crown profiles in dense rows and six-cel
     instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(m, inst)));
     const original = mesh.instanceMatrix.array.slice();
     for (const name of ['m:tree-avocado', 'm:tree-mango', 'm:tree-plum', 'm:tree-peach']) {
-      if (dx + dz === 6 && name !== 'm:tree-mango') continue;
+      if (dx + dz === 6 && name !== 'm:tree-mango' && name !== 'm:tree-peach') continue;
       mesh.name = name;
       varyTrees(group);
       const aspects = instances.map((_, i) => {

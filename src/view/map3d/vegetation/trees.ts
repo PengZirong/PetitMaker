@@ -128,10 +128,12 @@ function mangoRoots(g: PlantShape, seed: number): void {
 // Coordinates are local to the shared model, fitted once to the catalog.
 type Bough = readonly [azimuth: number, offset: number, rise: number, spread: number, depth: number];
 const FLOWERING: readonly Bough[] = [
-  [.04, 1.19, 1.67, .76, .49], [1.73, .97, 1.89, .65, .56],
-  [3.42, 1.04, 1.76, .73, .53], [4.98, .89, 2.12, .84, .57],
-  [.89, .89, 2.34, .88, .55], [2.83, .88, 2.89, .81, .63],
-  [4.18, .74, 2.48, .61, .65], [5.68, .45, 3.15, .97, .67],
+  // A low, spreading arm faces a short upright one. A second leader
+  // clears the saddle so yaw changes the skyline, not just flower order.
+  [.09, 1.31, 1.60, .83, .46], [1.58, .94, 2.04, .61, .68],
+  [3.42, 1.08, 1.83, .79, .55], [4.92, .86, 2.19, .85, .53],
+  [.92, .92, 2.38, .85, .55], [2.69, 1.02, 2.98, .76, .64],
+  [4.03, .74, 2.59, .61, .65], [5.83, .52, 3.24, .99, .64],
 ];
 // Keep the solid clusters shallow so their lit caps cannot bury the
 // moving fan tips, even in an elevated view. Leave the leader taller.

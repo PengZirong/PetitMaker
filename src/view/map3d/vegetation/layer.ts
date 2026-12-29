@@ -32,7 +32,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => fade ? 'vegetation-v11' : 'vegetation-solid-v1';
+  mat.customProgramCacheKey = () => fade ? 'vegetation-v12' : 'vegetation-solid-v2';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -96,10 +96,13 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vColor.rgb *= mix(vec3(.91,.98,1.05),vec3(1.12,1.01,.84),variant);
       ${orchardPaint}
       if (aLeafPaint.z == -1.0) {
-        // Give a flowering crown one blush across all its sprays. The
-        // pink and cream forms still share the same gold pollen centre.
-        float petal = smoothstep(.01,.10,color.b - color.g);
-        vColor.rgb *= mix(vec3(1.),mix(vec3(.88,.67,.97),vec3(1.10,1.38,1.12),variant),petal);
+        // Stagger warm coral and pale peach along avenues, then vary
+        // the blush across each crown. Gold pollen has the least blue
+        // relative to its green and passes through unchanged.
+        float family = fract(dot(plant,vec2(.219,.124)) + .15*variant);
+        float blush = smoothstep(.13,.87, family + dot(position.xz,vec2(.15,-.18)));
+        float petal = smoothstep(.0,.117,color.b - .67*color.g);
+        vColor.rgb *= mix(vec3(1.),mix(vec3(1.04,.58,.87),vec3(1.11,1.46,1.23),blush),petal);
       }
       if (aLeafPaint.z > 0.0) {
         float warmth = fract(dot(plant,vec2(.7121,.3769)));
