@@ -45,7 +45,26 @@ for(const key of last>=46?'ABCDEGHFIJKL':'ABCDEGHFIJ'){
         assert.deepEqual([png.width,png.height,b.width,b.height],[width,width*9/16,width,width*9/16])
       }
       if(name==='eight'){
-        assert.equal(b.times.length,5)
+        assert.equal(b.times.length,b.paired?6:5)
+        if(b.paired){
+          const dir=join(root,'paired'+last)
+          const old=read(join(dir,'previous',shot)), pair=read(join(dir,key))
+          same(a,old,[...match,'width','height','calls','triangles'],left)
+          assert.deepEqual(pair.rounds,[last-1,last])
+          assert.deepEqual(pair.sha,[old.sha,b.sha])
+          assert.deepEqual(pair.series,[old.times,b.times])
+          assert.equal(pair.order.length,12)
+          for(let i=0;i<6;i++){
+            const order=pair.order.slice(i*2,i*2+2)
+            assert.deepEqual([...order].sort((a,b)=>a-b),pair.rounds)
+            if(i)assert.notEqual(order[0],pair.order[i*2-2])
+          }
+          for(const [i,row] of pair.series.entries()){
+            assert(row.length===6&&row.every(t=>Number.isFinite(t)&&t>0))
+            const sorted=[...row].sort((a,b)=>a-b)
+            assert.equal(pair.medians[i],(sorted[2]+sorted[3])/2)
+          }
+        }
         assert(b.times.every(t=>Number.isFinite(t)&&t>0))
         assert(b.firstDrawMs>0)
         same(read(join(root,folder+last,shot)),b,match,right)

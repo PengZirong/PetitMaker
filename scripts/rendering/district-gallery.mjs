@@ -17,7 +17,7 @@ const scenes={
 if(last>=46)Object.assign(scenes,{
   K:['溪谷栈桥','A','P17','P2'], L:['海滨花街','D','P15','P12'],
 })
-const first=last>=46?45:last>=43?42:last>=41?40:32
+const first=last>=48?47:last>=46?45:last>=43?42:last>=41?40:32
 if(first===32){delete scenes.I;delete scenes.J}
 const title=first>=45?'十二景复拍':first>=40?'十景复拍':'八景复拍'
 const rounds=Array.from({length:last-first},(_,i)=>last-i)
@@ -113,6 +113,29 @@ function timingTable(){
   '<div class="scroll"><table><thead><tr><th>场景</th><th>R32</th>'+[first,...[...rounds].reverse()].map(n=>'<th>R'+n+'</th>').join('')+
   '<th>相对 R'+first+'</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
 }
+function pairedTable(n){
+ const dir='paired'+n+'/'
+ const rows=Object.entries(scenes).map(([key,[name]])=>{
+   const file=dir+key+'.json'
+   const {rounds,series,medians}=JSON.parse(readFileSync(path(file)))
+   assert.deepEqual(rounds,[n-1,n])
+   const ms=series.map((times,i)=>{
+     const shot=(i?'eight'+n+'/':dir+'previous/')+key+'-medium-hq.json'
+     const r=JSON.parse(readFileSync(path(shot)))
+     assert(r.paired&&r.width===1280&&r.height===720&&!r.lite&&times.length===6)
+     assert.deepEqual(times,r.times)
+     const sorted=times.slice().sort((a,b)=>a-b)
+     assert.equal(medians[i],(sorted[2]+sorted[3])/2)
+     return '<td><a href="visual-regression/'+shot+'">'+medians[i].toFixed(1)+'</a></td>'
+   })
+   const delta=(medians[1]/medians[0]-1)*100
+   const wins=series[1].filter((v,i)=>v<series[0][i]).length
+   return '<tr><th>'+name+'</th>'+ms.join('')+'<td>'+(delta>0?'+':'')+delta.toFixed(1)+'%</td><td><a href="visual-regression/'+file+'">'+wins+' / 6</a></td></tr>'
+ })
+ return '<h2>R'+n+' 完整档中景帧时</h2><small>每轮在同机重跑上一版。SwiftShader 软件渲染，1280 × 720。各预热一次，再交替先后顺序测六对。点击中位数查看记录，点击胜场查看绘制顺序。小幅差异可能来自负载波动。</small>'+
+   '<div class="scroll"><table><thead><tr><th>场景</th><th>R'+(n-1)+' 毫秒</th><th>R'+n+' 毫秒</th><th>耗时变化</th><th>新版更快</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
+}
+
 function interleavedTable(round, adjacent=false){
  const dir=(adjacent?'adjacent':'interleaved')+round+'/'
  const keys=adjacent?'JL':round>=46?'DCE':round>=45?'ABCDEGHF':'ABCDEH'
@@ -170,11 +193,11 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <div class="meta"><a id="left"></a><a id="right"></a></div><small>同一存档、时钟、相机与投影。计数仅含主场景。点击上方版本查看原图，点击下方数字查看采集记录。</small></section></div>
 <h2>同轨迹转镜</h2><div class="controls"><label id="wind"><input type="checkbox" id="fixed"> <span id="motion">固定镜头看风动</span></label><button id="sync">从头同步播放</button><small id="hint"></small></div>
 <div class="movies"><video controls playsinline muted></video><video controls playsinline muted></video></div>
-<h2>逐景评分</h2><small>${first>=45?'原十景分别验收，溪谷栈桥和海滨花街单独探索。':first>=42?'十景分别验收。':first>=40?'前八景各自验收。林间营地与花市广场单列探索。':''}选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
+<h2>逐景评分</h2><small>${first>=47?'十二景分别验收。R47 的溪谷栈桥、海滨花街仍为探索评分。':first>=45?'原十景分别验收，溪谷栈桥和海滨花街单独探索。':first>=42?'十景分别验收。':first>=40?'前八景各自验收。林间营地与花市广场单列探索。':''}选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
 <tbody>${[...rounds,first].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===first?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
-${timingTable()}${interleavedTable(last)}${last>=47?interleavedTable(47,true)+interleavedTable(46):''}
-<footer>${first>=45?'<a href="docs/rendering/twelve-scenes.md">十二景实测</a><a href="docs/rendering/excursion-review.md">探索地图评分</a>':''}${first>=40?'<a href="docs/rendering/ten-scenes.md">十景实测</a><a href="docs/rendering/outing-review.md">营地与花市评分</a><a href="docs/rendering/catalog-r41.md">陶盆与门闩</a>'+(first>=42?'<a href="docs/rendering/catalog-r43.md">展台与陶器</a>':''):''}${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
+${last>=48?rounds.map(pairedTable).join(''):timingTable()+interleavedTable(last)+(last===47?interleavedTable(47,true)+interleavedTable(46):'')}
+<footer>${first>=45?'<a href="docs/rendering/twelve-scenes.md">十二景实测</a><a href="docs/rendering/excursion-review.md">溪谷与花街评分</a>':''}${first>=40?'<a href="docs/rendering/ten-scenes.md">十景实测</a><a href="docs/rendering/outing-review.md">营地与花市评分</a><a href="docs/rendering/catalog-r41.md">陶盆与门闩</a>'+(first>=42?'<a href="docs/rendering/catalog-r43.md">展台与陶器</a>':''):''}${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
 const db=${JSON.stringify(data)},by=id=>document.getElementById(id),root='visual-regression/'

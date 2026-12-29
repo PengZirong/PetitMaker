@@ -35,6 +35,6 @@ for(const [name,keys] of Object.entries({'four-scene':'ABCD',district:'EGHF',out
   }
   for(let n=45;n<=end;n++)for(const key of keys){
     assert(rows.has(n+key),'Missing '+n+key)
-    console.log(n+key,rows.get(n+key),keys==='KL'?'exploration':'original')
+    console.log(n+key,rows.get(n+key),n>=48?'acceptance':keys==='KL'?'exploration':'original')
   }
 }

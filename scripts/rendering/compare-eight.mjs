@@ -7,11 +7,17 @@ assert(Number(version)>Number(previous))
 const maps={A:'河谷',B:'庭院',C:'密林',D:'海岸',E:'阶地住宅',G:'果园步道',H:'池畔聚落',F:'大型街区'}
 if(Number(previous)>=40)Object.assign(maps,{I:'林间营地',J:'花市广场'})
 if(Number(previous)>=45)Object.assign(maps,{K:'溪谷栈桥',L:'海滨花街'})
-const median=times=>[...times].sort((a,b)=>a-b)[2]
+const median=times=>{
+ const sorted=[...times].sort((a,b)=>a-b)
+ return times.length===6?(sorted[2]+sorted[3])/2:sorted[2]
+}
 const change=(a,b)=>((b/a-1)*100).toFixed(1)+'%'
-const read=(version,key)=>JSON.parse(readFileSync(join(base,('KL'.includes(key)&&Number(version)===45?'exploreSpeed':'eight')+version,key+'-medium-hq.json')))
+const original=(version,key)=>JSON.parse(readFileSync(join(base,('KL'.includes(key)&&Number(version)===45?'exploreSpeed':'eight')+version,key+'-medium-hq.json')))
+const read=(n,key)=>n===previous && +previous===version-1 && original(version,key).paired
+ ?JSON.parse(readFileSync(join(base,'paired'+version,'previous',key+'-medium-hq.json')))
+ :original(n,key)
 const renderers=new Set()
-console.log('| 场景 | 三角形 | 提交量变化 | 绘制调用 | 五次中位数 ms | 耗时变化 |')
+console.log('| 场景 | 三角形 | 提交量变化 | 绘制调用 | 中位数 ms | 耗时变化 |')
 console.log('|---|---:|---:|---:|---:|---:|')
 for(const [key,name] of Object.entries(maps)){
  const a=read(previous,key),b=read(version,key)
@@ -20,7 +26,7 @@ for(const [key,name] of Object.entries(maps)){
    assert.deepEqual(b[k],a[k],key+' '+k)
  }
  for(const item of [a,b]){
-   assert(item.times.length===5&&item.times.every(t=>Number.isFinite(t)&&t>0))
+   assert(item.times.length===(item.paired?6:5)&&item.times.every(t=>Number.isFinite(t)&&t>0))
    assert(item.firstDrawMs>0&&item.width===1280&&item.height===720&&!item.lite&&item.mode==='hq')
    renderers.add(item.renderer)
  }
@@ -31,7 +37,7 @@ for(const [key,name] of Object.entries(maps)){
 assert.equal(renderers.size,1)
 console.log('\n'+[...renderers][0])
 
-console.log('\n五个样本按向上取整排名，所以 P95 和 P99 都等于最慢样本。同步帧率用五次总耗时计算。载入计时从打开存档到场景可用，包含编辑器等待，不等于首次访问网页。首绘是预热帧，包含同步和可能的编译。几何体和纹理是 Three.js 资源计数。\n')
+console.log('\n样本按向上取整排名，所以 P95 和 P99 都等于最慢样本。同步帧率用全部热帧总耗时计算。载入计时从打开存档到场景可用，包含编辑器等待，不等于首次访问网页。首绘是预热帧，包含同步和可能的编译。几何体和纹理是 Three.js 资源计数。\n')
 console.log('| 场景 | 对象 | 轮次 | 载入 ms | 首绘 ms | 同步帧/秒 | P95、P99 ms | 几何体 / 纹理 |')
 console.log('|---|---:|---:|---:|---:|---:|---:|---:|')
 for(const [key,name] of Object.entries(maps)){
