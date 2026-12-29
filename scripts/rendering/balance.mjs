@@ -1,17 +1,20 @@
 // Serve the previous checkout on 5193 and the current one on 5173.
 // node scripts/rendering/balance.mjs 48 ../scratch/water36 [KLDCEGHFABIJ]
+// Pass an earlier baseline as a fourth argument for a separate direct replay.
 import {fork,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {readFileSync,writeFileSync,existsSync,mkdirSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import assert from 'node:assert/strict'
 
-const [arg,prior,keys='KLDCEGHFABIJ']=process.argv.slice(2)
+const [arg,prior,keys='KLDCEGHFABIJ',baseline]=process.argv.slice(2)
 const n=Number(arg)
 assert(prior && Number.isInteger(n) && n>=48 && /^[A-L]+$/.test(keys))
+const first=baseline?Number(baseline):n-1
+assert(Number.isInteger(first)&&first>=47&&first<n&&new Set(keys).size===keys.length)
 const root=resolve('artifacts/visual-regression')
-const output=join(root,'paired'+n)
-const folders=[join(output,'previous'),join(root,'eight'+n)]
+const output=join(root,baseline?'direct'+first+'-'+n:'paired'+n)
+const folders=[join(output,'previous'),baseline?join(output,'current'):join(root,'eight'+n)]
 mkdirSync(output,{recursive:true})
 for(const key of keys)assert(!existsSync(join(output,key+'.json')),'already recorded '+key)
 const read=f=>JSON.parse(readFileSync(f,'utf8'))
@@ -40,7 +43,7 @@ try {
     const ready=await Promise.all(clients.map(c=>next(c,index?'next':undefined)))
     assert(ready.every(r=>r.ready===key))
     const file=key+'-medium-hq.json'
-    const saved=read(join(root,'eight'+(n-1),file))
+    const saved=read(join(root,'eight'+first,file))
     const frames=folders.map(f=>read(join(f,file)))
     for (const [i,frame] of frames.entries()){
       assert.equal(frame.sha,revisions[i])
@@ -48,7 +51,10 @@ try {
         assert.notEqual(frame[k],undefined)
         assert.deepEqual(frame[k],saved[k],key+' '+k)
       }
-      if(!i)for(const k of ['calls','triangles'])assert.equal(frame[k],saved[k])
+      if(!i||baseline){
+        const ref=i?read(join(root,'eight'+n,file)):saved
+        for(const k of ['calls','triangles'])assert.equal(frame[k],ref[k])
+      }
       assert.equal(frame.times.length,1)
       assert(!frame.lite&&frame.time===2&&frame.width===1280&&frame.height===720)
     }
@@ -60,7 +66,7 @@ try {
       const {ms}=await next(clients[slot],'draw')
       assert(Number.isFinite(ms)&&ms>0)
       series[slot].push(ms)
-      order.push(n-1+slot)
+      order.push(slot?n:first)
     }
     for(const [i,record] of frames.entries()){
       const times=series[i]
@@ -68,7 +74,7 @@ try {
         p95:Math.max(...times),p99:Math.max(...times),fps:6000/times.reduce((a,b)=>a+b),paired:true})
     }
     const medians=series.map(median)
-    write(join(output,key+'.json'),{key,rounds:[n-1,n],sha:revisions,order,series,medians})
+    write(join(output,key+'.json'),{key,rounds:[first,n],sha:revisions,order,series,medians})
     console.log('PAIRED',key,...medians.map(x=>x.toFixed(1)),(100*(medians[1]/medians[0]-1)).toFixed(1)+'%')
   }
   for(const {child} of clients)child.send('next')
