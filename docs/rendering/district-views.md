@@ -67,3 +67,13 @@ REVIEW_HD=1 node scripts/rendering/district-gallery.mjs 40
 ```
 
 画廊仅在有完整的前后两张全高清图和该景 Classic 中景时切换到高清图。脚本逐张核对地图、对象数、观察位、世界矩阵、投影、时钟、预览模式和画质参数，分辨率显示在机位旁边。每轮的直接评分证据仍是 `district轮次` 目录的原始图和转镜。选择「全程」可在 R32 已有的机位看累计变化，后加的局部复测位只提供相邻轮次比较。Classic 切换只影响主机位的静帧，转镜始终比较两个 HQ 版本。
+
+### 离线画质对照
+
+完整档性能采集结束后，使用相同工作树和分辨率另测轻量档。请不要在并发构建或渲染期间比较读回耗时。独立 HTML 把八份地图的 24 张性能采样原图嵌入本地文件，直接打开即可。它与使用玩家参照的评审页分开。
+
+```sh
+SCENES="$ARTIFACTS/eight" QUALITY=lite WIDTH=1280 HEIGHT=720 SAMPLES=5 MODES=hq node "$SCRIPTS/capture.mjs" "$ARTIFACTS/lite40" EGHFABCD medium
+CHECK_LITE=1 node "$SCRIPTS/compare-eight.mjs" 40 "$ARTIFACTS" 32
+node "$SCRIPTS/eight-quality.mjs" 40 artifacts 32
+```

@@ -108,7 +108,7 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <h2>逐景评分</h2><small>选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
 <tbody>${[...rounds,32].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===32?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
-<footer><a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
+<footer>${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
 const db=${JSON.stringify(data)},by=id=>document.getElementById(id),root='visual-regression/'
