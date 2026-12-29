@@ -61,6 +61,7 @@ import { TerrainLayer3D } from '../layers/terrain-layer';
 import { WaterfallArrows } from '../layers/waterfall-arrows';
 import { previewMaterial } from '../draw/preview-material';
 import { defaultProfile, type RenderProfile } from '../../../state/display/render-profile';
+import { reefs } from '../atmosphere/reefs';
 import { aimSky, particles } from '../atmosphere/weather';
 import { sceneStyle } from '../draw/preview-material';
 import { closestOrbitDistance } from '../camera/camera-pose';
@@ -191,6 +192,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private readonly streamTime = { value: 0 };
   private daylightActive = false;
   private profile = defaultProfile;
+  private offshore?: ReturnType<typeof reefs>;
   private floating?: ReturnType<typeof particles>;
   private clearSky?: () => void;
 
@@ -199,8 +201,20 @@ export class MapRenderer3D implements ViewSettingsTarget {
     const p = this.profile;
     const restore = previewDaylight(this.scene, this.sun, p);
     this.floating = p.particles && !this.lite ? particles(this.scene, this.streamTime, p, this.controls.target) : undefined;
+    if (p.sky && p.fog && !this.lite) {
+      const { width, height } = this.liveState.template;
+      this.offshore = reefs(width, height, p.environment);
+      this.scene.add(this.offshore.mesh);
+    }
     this.daylightActive = true;
-    this.clearSky = () => { this.daylightActive = false; this.floating?.dispose(); this.floating = undefined; restore(); };
+    this.clearSky = () => {
+      this.daylightActive = false;
+      this.offshore?.dispose();
+      this.offshore = undefined;
+      this.floating?.dispose();
+      this.floating = undefined;
+      restore();
+    };
   }
 
   setProfile(p: RenderProfile): void {
@@ -540,6 +554,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     if (this.daylightActive && this.scene.background instanceof THREE.Texture &&
         this.scene.background.name === 'preview-sky-strip') {
       this.camera.updateMatrixWorld();
+      this.offshore?.update(this.camera, this.controls.getDistance());
       aimSky(this.scene.background, this.camera, this.streamTime.value);
     }
     if (this.original.length) this.visibleModels.draw(this.instances.groups, this.camera, this.present);
