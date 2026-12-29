@@ -1,3 +1,4 @@
+import { canopyGaps } from './canopy';
 import { InstanceRevision } from '../layers/instance-revision';
 import { daylight } from '../render-profiles/daylight';
 import * as THREE from 'three';
@@ -45,24 +46,35 @@ export class ContactLayer {
   private readonly center = new THREE.Vector3();
   private readonly plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly breeze = { value: new THREE.Vector2() };
+  private readonly gaps = canopyGaps();
+  private readonly focus = { value: new THREE.Vector3() };
   private readonly material = new THREE.ShaderMaterial({
-    uniforms: { uBreeze: this.breeze },
+    uniforms: { uBreeze: this.breeze, uFocus: this.focus, uGaps: { value: this.gaps } },
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     vertexShader: `
       varying vec2 coord;
       varying float vShape;
       uniform vec2 uBreeze;
+      uniform vec3 uFocus;
       varying float vGust;
+      varying vec3 vPatch;
       attribute float footprint;
       void main() {
         coord = uv * 2. - 1.;
         vShape = footprint;
         vec4 world = instanceMatrix * vec4(position,1.);
         vGust = 0.;
+        vPatch = vec3(0.);
         if (footprint == 11. || footprint == 12.) {
           // Use the same undisturbed planting position and world wind
           // as leaf tips and shoots. Only the light fringe moves.
           vec2 origin = instanceMatrix[3].xz;
+          // Choose a part of the tile from the fixed planting position.
+          // No camera coordinates, instance indices or time-based seeds.
+          vPatch.xy = fract(mat2(.2179,-.4673,.7217,.3149) * origin);
+          // Fade before the CPU drops a fringe at 18 cells during a pan.
+          vec3 delta = instanceMatrix[3].xyz - uFocus;
+          vPatch.z = 1.-smoothstep(196.,320.,dot(delta,delta));
           float phase = dot(origin,vec2(.48,.32)) + uBreeze.x*1.72;
           // Match the second harmonic of the wind that rolls the leaf
           // normals. Opposite edges of the crown lean at different rates.
@@ -77,7 +89,9 @@ export class ContactLayer {
         gl_Position = projectionMatrix * modelViewMatrix * world;
       }`,
     fragmentShader: `
+      uniform sampler2D uGaps;
       varying float vGust;
+      varying vec3 vPatch;
       varying vec2 coord;
       varying float vShape;
       void main() {
@@ -168,22 +182,20 @@ export class ContactLayer {
           strength = .54*(1.-smoothstep(.076,.198,peg)) + .18*(1.-smoothstep(.09,.303,peg));
         }
         if (shape == 11. || shape == 12.) {
-          // A few broken lobes at the edge of the crown catch ground
-          // that falls between texels of the static directional map.
-          // Preserve the static core from the sun map. Light between
-          // the clusters opens up in the outer half of the footprint.
-          vec2 q = coord - .037*vGust*vec2(1.,-.48);
-          float spots = sin(q.x*13. + q.y*7. - vGust*.32) * cos(q.y*14. - q.x*3. + vGust*.26);
+          // Project a continuous, mip-filtered field. Local coordinates
+          // rotate with the crown and the two wind harmonics bend it gently.
+          vec2 q = coord - .012*vGust*vec2(1.,-.48);
+          float gap = texture2D(uGaps, vPatch.xy + .394*q).r;
           float radius = length(q);
-          float rim = 1.-smoothstep(.52,.95,radius+.15*spots);
-          float gap = smoothstep(.23,.57,radius)*smoothstep(-.65,.49,spots);
-          strength = rim * (shape == 11. ? .274 : .32) * (1.-.82*gap) * (.46+.54*smoothstep(.12,.48,radius));
+          float rim = vPatch.z*(1.-smoothstep(.55,.96,radius+.15*gap));
           if (shape == 11.) {
-            // Small, warm sun flecks are confined to gaps inside a crown.
-            // A rotation of the planting rotates the gaps, never the sun.
-            float fleck = smoothstep(.62,.97,spots) * (1.-smoothstep(.41,.73,radius));
-            ink = mix(vec3(.013,.027,.055),vec3(.92,.84,.21),fleck);
-            strength = mix(1.26*strength,.19,fleck);
+            // Each overlapping crown absorbs some warm ground bounce.
+            // Restrict warm skylight leaks to the sheltered inner area.
+            float transmitted = smoothstep(.32,.93,gap)*(1.-smoothstep(.31,.77,radius));
+            ink = mix(vec3(.008,.018,.039),vec3(.68,.76,.26),transmitted);
+            strength = rim*mix(.328,.115,smoothstep(.015,.54,gap));
+          } else {
+            strength = .32*rim*(1.-.82*gap)*(.46+.54*smoothstep(.12,.48,radius));
           }
         }
         gl_FragColor = vec4(ink,strength);
@@ -218,6 +230,7 @@ export class ContactLayer {
     const [x,y,z] = daylight.direction;
     mesh.count = 0;
     if (!enabled) return;
+    this.focus.value.copy(focus);
     let fringes = 0;
     for (const [key, group] of groups) {
       const bridge = key.startsWith('m:bridge-');
@@ -323,6 +336,7 @@ export class ContactLayer {
   dispose(): void {
     this.scene.remove(this.shadows);
     this.shadows.dispose();
+    this.gaps.dispose();
     this.material.dispose();
     this.plane.dispose();
   }
