@@ -3,6 +3,7 @@
  * in-app multisampled target and a fullscreen copy pass presents the resolved frame. Light graphics
  * draw straight to the canvas.
  */
+import { Backdrop } from '../atmosphere/backdrop';
 import { Finish } from '../postprocessing/finish';
 import type { RenderProfile } from '../../../state/display/render-profile';
 import * as THREE from 'three';
@@ -19,6 +20,7 @@ export class Presenter {
   // comment for why the canvas must stay single-sample).
   private msaaTarget: THREE.WebGLRenderTarget | null = null;
   private finish?: Finish;
+  private backdrop?: Backdrop;
   setProfile(profile?: RenderProfile): void { this.finish?.configure(profile); }
   private copyScene: THREE.Scene | null = null;
   private readonly copyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -73,10 +75,10 @@ export class Presenter {
 
   /** Draws one frame: the scene into the MSAA target, then the resolved copy to the canvas. */
   present(scene: THREE.Scene, camera: THREE.Camera): void {
-    if (this.msaaTarget && this.copyScene) {
+    if (this.msaaTarget && this.copyScene && this.backdrop) {
       this.finish?.frame(camera);
       this.renderer.setRenderTarget(this.msaaTarget);
-      this.renderer.render(scene, camera);
+      this.backdrop.draw(this.renderer, scene, camera);
       this.frameCalls = this.renderer.info.render.calls;
       this.frameTriangles = this.renderer.info.render.triangles;
       this.renderer.setRenderTarget(null);
@@ -170,6 +172,8 @@ export class Presenter {
     });
     const quadGeo = new THREE.PlaneGeometry(2, 2);
     const copyMat = new THREE.MeshBasicMaterial({ map: this.msaaTarget.texture, depthTest: false, depthWrite: false, toneMapped: false });
+    this.backdrop = new Backdrop(quadGeo);
+    this.disposables.push(this.backdrop);
     this.finish = new Finish(this.msaaTarget, copyMat);
     this.copyScene = new THREE.Scene();
     this.copyScene.add(new THREE.Mesh(quadGeo, copyMat));
