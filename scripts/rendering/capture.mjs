@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
+const district = JSON.parse(readFileSync(new URL('./district-views.json',import.meta.url),'utf8'))
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
   approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},
@@ -81,8 +82,8 @@ for(const map of maps){
  if(process.env.DETAILS && map==='B')sequence.push('house')
  if(process.env.DETAILS && map==='D')sequence.push('shore')
  for(const view of sequence){
- const detail=details[view]
- if(detail&&map!==detail.map)throw Error('Wrong map for '+view)
+ const detail=details[view] ?? district[map]?.[view]
+ if(detail?.map&&map!==detail.map)throw Error('Wrong map for '+view)
  const angle=map==='0'?{az:22,el:38,dist:.35}:read('views')[map][detail||['courtyard','river','player'].includes(view)?'medium':view]
  const lens=view==='player'?lenses[map]:detail
  if(detail)Object.assign(angle,{tx:detail.tx,tz:detail.tz})

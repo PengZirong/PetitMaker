@@ -1,0 +1,18 @@
+{
+  "E": {
+    "focus": {"tx":-29,"tz":-26,"azimuth":-12,"pitch":27,"fov":35,"distance":19},
+    "side": {"tx":-16,"tz":-31,"azimuth":39,"pitch":26,"fov":36,"distance":16}
+  },
+  "G": {
+    "focus": {"tx":-25.5,"tz":-20,"azimuth":-6,"pitch":29,"fov":33,"distance":17},
+    "side": {"tx":-29,"tz":-24,"azimuth":46,"pitch":37,"fov":38,"distance":15}
+  },
+  "H": {
+    "focus": {"tx":-23.5,"tz":-29.5,"azimuth":-13,"pitch":31,"fov":32,"distance":15},
+    "side": {"tx":-25,"tz":-26,"azimuth":46,"pitch":34,"fov":39,"distance":24}
+  },
+  "F": {
+    "focus": {"tx":-40,"tz":-29,"azimuth":61,"pitch":32,"fov":38,"distance":20},
+    "side": {"tx":-24,"tz":-47,"azimuth":-28,"pitch":30,"fov":36,"distance":24}
+  }
+}
