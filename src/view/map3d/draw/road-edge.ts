@@ -156,6 +156,9 @@ const cobble = /* glsl */ `
   float wear = .88+.19*cloud+.11*(grit-.5)+.18*pores;
   diffuseColor.rgb *= vec3(1.01,1.,.96)*wear;
   diffuseColor.rgb += vec3(.041,.035,.023)*smoothstep(.28,.47,pores);
+  // Keep the worn shoulder slightly recessed. At landings the coverage
+  // stays one, so this cannot draw a transverse line across the approach.
+  diffuseColor.rgb *= 1.-.237*margin*nearby;
 `;
 
 const catalogEdge = /* glsl */ `
@@ -194,7 +197,7 @@ export function softenRoadEdge(material: Material, preview = false, finish?: Fin
       float nearby = 1.-smoothstep(.02,.09,pixel);
       float margin = 4.*a*(1.-a);
       ${finish ? 'float grit = roadNoise(p*8.); float cloud = roadNoise(p*1.24);' : ''}
-      ${finish ? (finish === 'garden' ? 'float vergeNoise = .57;' : 'float vergeNoise = 1.;') : ''}
+      ${finish ? (finish === 'earth' ? 'float vergeNoise = 1.;' : 'float vergeNoise = .57;') : ''}
       ${finish ? (finish === 'garden' ? garden : finish === 'cobble' ? cobble : earth) + catalogEdge : edge}
     }
     `;

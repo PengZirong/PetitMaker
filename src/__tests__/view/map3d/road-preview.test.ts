@@ -181,6 +181,9 @@ it('bridges only the uphill half-cell at a facing park stair, including rotation
     const land = new RoadLandings(state,{x:0,z:0});
     const a = p(edge,6), b = p(edge,8), inner = p(edge-gap,6);
     expect(land.tread(a,b,inner,y)).toEqual([b,a,p(edge+gap,6),p(edge+gap,8)]);
+    const left = p(edge,6.25), right = p(edge,7.75);
+    expect(land.tread(left,right,inner,y)).toEqual([right,left,p(edge+gap,6),p(edge+gap,8)]);
+    expect(land.tread(left,p(edge,6.75),inner,y)?.slice(2)).toEqual([p(edge+gap,6.25),p(edge+gap,6.75)]);
     expect(land.tread(a,b,inner, surfaceY(0)+ROAD_DECAL_LIFT)).toBeUndefined();
     expect(land.tread(a,b,p(edge+gap,6),y)).toBeUndefined();
     expect(land.tread(a,p(edge+.5,8),inner,y)).toBeUndefined();
@@ -211,22 +214,36 @@ it('covers a buried second tread once per level crossing, only beside a facing H
       undefined, undefined, { surface: preview ? previewRoadSurface : undefined });
     expect(build(false).some(p => p.mound)).toBe(false);
     expect(build(true,new Set([1]))).toHaveLength(0);
-    const caps = build().filter(p => p.mound);
+    const parts = build();
+    const caps = parts.filter(p => p.mound);
+    const road = parts.find(p => p.material === 'path-cobblestone')!.mesh;
+    const ends = road.alpha!.flatMap((a, i) => {
+      const u = road.uv![2*i]!, v = road.uv![2*i+1]!;
+      return a && (vertical ? v : u) === (reverse ? 7.5 : 4.5) ? [vertical ? u : v] : [];
+    });
+    expect([Math.min(...ends),Math.max(...ends)]).toEqual([6,8]);
     expect(caps).toHaveLength(1);
     const mesh = caps[0]!.mesh;
     const pts = Array.from({ length: mesh.positions.length / 3 }, (_, i) =>
       new THREE.Vector3().fromArray(mesh.positions, i * 3));
     const above = pts.filter(p => p.y > 1);
     const span = above.map(p => (reverse ? 7.5 : -4.5) + (reverse ? -1 : 1) * (vertical ? p.z+10 : p.x+10));
-    expect(Math.min(...span)).toBeLessThan(.53);
+    expect(Math.min(...span)).toBeLessThan(0);
     expect(Math.max(...span)).toBeGreaterThan(1);
     const normals = [];
     for (let i = 0; i < mesh.index.length; i += 3) {
       const [a,b,c] = mesh.index.slice(i,i+3).map(j => pts[j]!);
       normals.push(new THREE.Triangle(a,b,c).getNormal(new THREE.Vector3()));
     }
-    // Seven staggered cap stones with two upward triangles each.
-    expect(normals.filter(n => n.y > .999)).toHaveLength(14);
+    // Seven cap stones, five recessed joints and a continuous mortar
+    // bed beneath the stock tread share one batch in all four directions.
+    expect(normals.filter(n => n.y > .999)).toHaveLength(26);
+    const faces = normals.flatMap((n, i) => {
+      const facing = (reverse ? -1 : 1) * (vertical ? n.z : n.x);
+      return facing > .999 ? [mesh.colors[3*mesh.index[3*i]!+1]!] : [];
+    });
+    expect(Math.min(...faces)).toBeLessThan(.45);
+    expect(Math.max(...faces)).toBeGreaterThan(.54);
     expect(normals.every(n => n.length() > .99 && n.y >= 0)).toBe(true);
   }
 });

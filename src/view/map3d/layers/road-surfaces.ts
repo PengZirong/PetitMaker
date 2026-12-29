@@ -54,7 +54,9 @@ export function previewRoadSurface(id: string, original: RoadMaterialSpec): Road
   if (!finish || original.layers.length || original.edgeJoints || original.mound) return original;
   let spec = softened.get(original);
   if (!spec) {
-    spec = { ...original, feather: finish === 'earth' ? .217 : .156 };
+    // Square cobbles have a crisp laid edge. A full garden-stone fade
+    // washes a wide band of grass through the outer course in low views.
+    spec = { ...original, feather: finish === 'earth' ? .217 : finish === 'cobble' ? .098 : .156 };
     softened.set(original, spec);
   }
   return spec;

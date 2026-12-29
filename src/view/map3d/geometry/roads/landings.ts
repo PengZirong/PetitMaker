@@ -1,6 +1,7 @@
 import type { GridState, PlacedObject } from '../../../../core/model/types';
 import { doorOf, objectElevation, objectRect } from '../../../../state/objects/object-geometry';
 import { rampOrientation, rampSpanHolds } from '../../../../core/domain/terrain/ramp-span';
+import { ROAD_FEATHER } from '../../../shared/road/shape';
 import type { Pt } from '../../../shared/terrain/quadrant-poly';
 import { emptyMesh } from '../mesh-emit';
 import { pushStepCap } from './step-cap';
@@ -75,7 +76,17 @@ export class RoadLandings {
         pushStepCap(this.caps, axis ? [mid,top,head] : [head,top,mid], axis, Math.sign(extension));
         landing.cap = false;
       }
-      const lifted = (p: Pt): Pt => axis === 0 ? [plane+extension,p[1]] : [p[0],plane+extension];
+      const lifted = (p: Pt): Pt => {
+        let along = p[1-axis]!;
+        // A rounded road ends one corner radius short of the jamb on
+        // either side. Fan the half-cell extension out to the full tread,
+        // leaving the original outline and narrower partial paths intact.
+        if (Math.abs(extension) === .5 && Math.abs(u-v) >= (hi-lo)*.5-ROAD_FEATHER) {
+          if (Math.abs(along-lo-ROAD_FEATHER) < 1e-6) along = lo;
+          if (Math.abs(hi-along-ROAD_FEATHER) < 1e-6) along = hi;
+        }
+        return axis === 0 ? [plane+extension,along] : [along,plane+extension];
+      };
       return [b,a,lifted(a),lifted(b)];
     }
     return undefined;
