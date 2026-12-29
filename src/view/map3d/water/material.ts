@@ -39,10 +39,10 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
     `);
   if (falling) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
     '#include <normal_fragment_maps>\n'+rollNormal);
-  const flow = falling ? 'varying vec3 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
+  const flow = falling ? 'varying vec4 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      ((falling ? 'attribute vec3 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
+      ((falling ? 'attribute vec4 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow + spillColour);
@@ -451,7 +451,11 @@ if (uWaterFlags.z > .5) {
   // A narrow aerated eddy follows the seam between unequal jets.
   // The excess spray goes to zero on both sides of the joining ribbon.
   float foldMix = max(0.,4.*(vPulse.z-1.)*(2.-vPulse.z));
-  float rise = .083+.102*surge+.061*scallop*fine+.039*thread+.132*foldMix;
+  // Thicken the rolling return on both sides of a step. At the
+  // connector itself keep the jet boundaries as bright as its centre.
+  float rim = smoothstep(.0,.95,vPulse.w);
+  float rise = .083+.102*surge+.061*scallop*fine+.039*thread
+    +.091*foldMix+rim*(.071+.062*pocket);
   float foot = 1.-smoothstep(.0,rise+.082,vWaterField.x);
   float air = 1.-smoothstep(.018,rise+.172*surge,vWaterField.x);
   // Follow the rolling shoulder, not a line at constant drop. Strong
@@ -482,7 +486,7 @@ if (uWaterFlags.z > .5) {
   sheet = mix(sheet,vec3(.63,.928,1.08),froth);
   // A translucent backing lies behind the brighter, scalloped fronts.
   sheet = mix(sheet,vec3(.134,.562,.727),air*(.36+.29*pocket));
-  float bubbles = foot*(.55+.24*scallop*fine+.21*surge);
+  float bubbles = foot*mix(.55+.24*scallop*fine+.21*surge,.86+.11*scallop,rim);
   diffuseColor.rgb = mix(sheet,vec3(.625,.988,1.22),bubbles);
   diffuseColor.a = .985 + .015*max(jet,foot);
   // Match the pool tint at the seam. Fast ribbons carry its tint

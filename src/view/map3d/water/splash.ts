@@ -8,7 +8,7 @@ import type { FallSheet } from '../geometry/terrain/terrain-water';
 export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeometry {
   const positions: number[] = [], properties: number[] = [], normals: number[] = [], index: number[] = [];
   const pulses: number[] = [];
-  for (const { a, b, out, landing, top } of sheets) {
+  for (const { a, b, out, landing, top, foot, rims } of sheets) {
     const span = Math.hypot(a[0] - b[0], a[1] - b[1]);
     const count = Math.ceil(span * 10);
     // A plunge into the basal pool can carry aerated water farther than
@@ -17,7 +17,7 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
     const head = Math.min(1.5, Math.sqrt(top - landing));
     const spread = landing <= waterSurfaceY(0) + .001 ? .82 : .42;
     // The falling sheet lands forward of the lip, even on a quiet jet.
-    // Store the free landing as a fraction of this strip in its unused
+    // Store the actual landing as a fraction of this strip in its unused
     // phase slot. A band measured only from the lip can hide behind the sheet.
     const lip = a[0]*out[0]+a[1]*out[1];
     const pulseAt = (u: number) => fallPulse((a[0]+(b[0]-a[0])*u)*out[1] -
@@ -26,12 +26,23 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
       const start = positions.length / 3;
       for (let j = 0; j < 4; j++) {
         const x = j === 1 || j === 2 ? 1 : 0, y = j > 1 ? 1 : 0;
-        const u = x ? right : left, pulse = pulseAt(u);
-        const strike = landingOffset(top - landing,pulse);
+        const u = x ? right : left;
+        const rim = Math.max(0, rims?.[0] ? 1-u*4 : 0, rims?.[1] ? 4*u-3 : 0);
+        const pulse = Math.max(pulseAt(u), .68*rim);
+        let sx = a[0] + (b[0]-a[0])*u, sz = a[1] + (b[1]-a[1])*u;
+        let strike = landingOffset(top - landing,pulse);
+        if (foot) {
+          // Use the same piecewise-linear footprint for the rolling
+          // front and its spray. At a bank both width and throw shrink.
+          const q = u*(foot.length-1), lo = foot[Math.floor(q)]!, hi = foot[Math.ceil(q)]!;
+          const fx = lo[0]+(hi[0]-lo[0])*(q%1), fz = lo[1]+(hi[1]-lo[1])*(q%1);
+          strike = fx*out[0] + fz*out[1] - lip;
+          sx = fx-out[0]*strike;
+          sz = fz-out[1]*strike;
+        }
         const reach = Math.min(1.64, strike + .34 + head * spread * (.38 + .62*pulse));
         const forward = kind ? strike + .023 + .083*phase : y * reach;
-        positions.push(a[0] + (b[0]-a[0])*u + out[0]*forward, landing+.017,
-          a[1] + (b[1]-a[1])*u + out[1]*forward);
+        positions.push(sx + out[0]*forward, landing+.017, sz + out[1]*forward);
         properties.push(x,y,kind ? phase : strike / reach,kind);
         pulses.push(pulse);
         normals.push(out[0],out[1]);
@@ -45,8 +56,14 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
       const seed = Math.sin(i * 13.57 + a[0] * 71.81 + a[1] * 48.53) * 3917.41;
       const phase = seed - Math.floor(seed);
       const u = (i - .82 + phase * .64) / count;
-      quad(i % 3 ? 1 : 2,phase,u,u);
-      if (i % 2 && pulseAt(u) > .4) quad(3,phase,u,u);
+      // Reuse the outermost spray quad as a rolling pocket where
+      // unequal jets meet or the stream curls back against the bank.
+      if (i === 1 && rims?.[0]) quad(3,phase,0,0);
+      else if (i === count && rims?.[1]) quad(3,phase,1,1);
+      else {
+        quad(i % 3 ? 1 : 2,phase,u,u);
+        if (i % 2 && pulseAt(u) > .4) quad(3,phase,u,u);
+      }
     }
   }
   const geo = new THREE.BufferGeometry();

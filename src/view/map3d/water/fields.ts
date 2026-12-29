@@ -93,13 +93,16 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
 export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallSheet[]): void {
   const points = geometry.getAttribute('position');
   const field = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
-  const pulse = new THREE.BufferAttribute(new Float32Array(points.count * 3), 3);
+  const pulse = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
   geometry.setAttribute('aPulse',pulse);
   for (const sheet of sheets) {
     const [dx,dz] = sheet.out;
     const origin = sheet.a[0]*dx + sheet.a[1]*dz;
     // A connector owns a small contiguous tail of the sheet. Zero
     // means a regular face. Values 1 to 2 walk from this jet to its peer.
+    const left = sheet.foot?.[0] ?? sheet.a;
+    const right = sheet.foot?.[sheet.foot.length-1] ?? sheet.b;
+    const edgeL = left[0]*dz-left[1]*dx, edgeR = right[0]*dz-right[1]*dx;
     let panel = 0;
     for (let i = sheet.start; i < sheet.end; i++) {
       let lip = origin, landing = sheet.landing, cross = 0;
@@ -115,7 +118,11 @@ export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallS
       // Distance past the actual edge distinguishes the horizontal
       // overhang from the upstream pool even though both have h = 0.
       const past = points.getX(i)*dx + points.getZ(i)*dz - lip + FALL_PROUD;
-      pulse.setXYZ(i,fallPulse(points.getX(i)*dz-points.getZ(i)*dx,lip,sheet.top),past,cross);
+      const across = points.getX(i)*dz-points.getZ(i)*dx;
+      const rim = Math.max(0,
+        sheet.rims?.[0] ? 1-3.5*Math.abs(across-edgeL) : 0,
+        sheet.rims?.[1] ? 1-3.5*Math.abs(across-edgeR) : 0);
+      pulse.setXYZW(i,fallPulse(across,lip,sheet.top),past,cross,rim);
       field.setXYZW(i, y - landing, sheet.top - y, sheet.out[0], sheet.out[1]);
     }
   }

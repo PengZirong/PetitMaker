@@ -8,6 +8,7 @@ import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-
 import { surfaceAt } from '../../../view/map3d/geometry/terrain/pick';
 import type { MeshData } from '../../../view/map3d/geometry/types';
 import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
+import { splashGeometry } from '../../../view/map3d/water/splash';
 import { fallField } from '../../../view/map3d/water/fields';
 import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
 
@@ -66,6 +67,42 @@ describe('adjacent waterfall profiles', () => {
       }
       expect(sample()).toEqual(before);
     }
+  });
+
+  it('anchors foam to tucked corners and both sides of a stepped jet without extra spray quads', () => {
+    const state = terrainOf(['M1 M1 M1 M1 M1', 'M1 W1 W1 W1 M1', '. W0 . W0 .']);
+    const sheets: FallSheet[] = [];
+    const { fall } = buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+    const jets = sheets.filter(s => s.out[1]===1);
+    expect(jets).toHaveLength(3);
+    const geo = toGeometry(fall,'fall');
+    fallField(geo,sheets);
+    const edge = geo.getAttribute('aPulse');
+    for (const jet of jets) {
+      expect(jet.rims).toEqual([true,true]);
+      const foam = splashGeometry([jet]);
+      const plain = splashGeometry([{...jet,rims:undefined}]);
+      expect(foam.index!.count).toBeLessThanOrEqual(plain.index!.count);
+      const p = foam.getAttribute('position'), uv = foam.getAttribute('aDrop');
+      const lobes: number[] = [];
+      for (let j=16;j<p.count;j+=4) if (uv.getW(j)===3) lobes.push(p.getX(j));
+      for (const i of [0,14]) {
+        const near = i ? 13 : 0, far = i ? 14 : 3;
+        const x = p.getX(near), z = p.getZ(near)+(p.getZ(far)-p.getZ(near))*uv.getZ(near);
+        expect(lobes).toContain(x);
+        let shared = false;
+        for (let k=jet.start;k<jet.end;k++) {
+          if (Math.abs(x-fall.positions[k*3]!)>1e-5 || Math.abs(z-fall.positions[k*3+2]!)>1e-5
+            || fall.positions[k*3+1]!==jet.landing) continue;
+          shared = true;
+          expect(edge.getW(k)).toBeCloseTo(1,5);
+        }
+        expect(shared).toBe(true);
+      }
+      plain.dispose();
+      foam.dispose();
+    }
+    geo.dispose();
   });
 
   it('joins falls of equal setback only when their landing surfaces differ', () => {

@@ -34,6 +34,10 @@ export interface FallSheet {
   out: readonly [number, number];
   landing: number;
   top: number;
+  /** World-space impacts from the actual columns, including ends tucked against a bank. */
+  foot?: Pt[];
+  /** Endpoints that meet a bank or a neighbouring jet of different reach. */
+  rims?: readonly [boolean, boolean];
   joins?: { start: number; weights: number[]; lip: number; landing: number }[];
 }
 
@@ -45,7 +49,8 @@ type FallJoin = { lip: Pt; landing: number };
 function cascade(
   m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number],
   drop: { landing: number; top: number; ends: readonly [boolean, boolean] }, joins?: (FallJoin | undefined)[],
-): FallSheet['joins'] {
+): Pick<FallSheet,'foot'|'joins'> | undefined {
+  let foot: Pt[] | undefined;
   let panels: FallSheet['joins'];
   const [b1, b2] = edge;
   const { landing, top } = drop;
@@ -85,6 +90,7 @@ function cascade(
       const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
       return column(p,landing,(drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0));
     });
+    foot = rows.map((row): Pt => [row[steps]![0], row[steps]![2]]);
     // Keep the pool edge unsplit. The pulse varies by at most .587 over
     // a quarter cell. Twice either quarter's reach exceeds the midpoint
     // by at least .04 + .49*(.11*.55 - .204*.587), keeping both fans open.
@@ -125,7 +131,7 @@ function cascade(
   });
   const alpha = (m.alpha ??= []);
   while (alpha.length < m.positions.length / 3) alpha.push(FALL_OPACITY / WATER_OPACITY);
-  return panels;
+  return curved ? { foot, joins: panels } : undefined;
 }
 
 /** The mountain at (x, y) as the block that can bank water: its own mass with its cuts, or under a
@@ -176,15 +182,22 @@ function emitWaterSide(
   // Read the neighbouring cell rather than the neighbouring mesh so the
   // closure also works when the two pours are in different buckets.
   const joins: (FallJoin | undefined)[] | undefined = r.onFall ? [] : undefined;
+  const rims: [boolean,boolean] = [false,false];
   const ends = edge.map((p,i) => {
     const lx = ox !== 0 ? 0 : p[0] > at.x0 + .5 ? 1 : -1;
     const ly = oz !== 0 ? 0 : p[1] > at.z0 + .5 ? 1 : -1;
     const x = at.x+lx, y = at.y+ly;
-    if (!fallSides(r.state,x,y)(ox,oz)) return true;
+    if (!fallSides(r.state,x,y)(ox,oz)) {
+      rims[i] = true;
+      return true;
+    }
     if (joins && side.back !== undefined && squarePool(r.state,x,y,tier)) {
       const other = surfaceHeightAt(r.state,p[0]+lx*.5+ox*reach,p[1]+ly*.5+oz*reach);
-      if (other < yTop && (other !== landing || back > 0)) {
+      if (other < yTop) {
         const shift = back - fallRecess(r,x,y,ox,oz);
+        // Both jets aerate at the change of level, though just one
+        // owns the panel. This also works across bucket boundaries.
+        rims[i] = shift !== 0 || landing !== other;
         if (shift > 0 || (shift === 0 && landing < other)) {
           joins[i] = { lip: [p[0]+ox*shift,p[1]+oz*shift], landing: other };
         }
@@ -192,10 +205,10 @@ function emitWaterSide(
     }
     return false;
   }) as [boolean,boolean];
-  const panels = cascade(r.fall, edge, side.out, { landing, top: yTop, ends }, joins);
+  const profile = cascade(r.fall, edge, side.out, { landing, top: yTop, ends }, joins);
   if (r.onFall && yTop > landing) {
     const foot = (p: Pt): Pt => [p[0] + ox * FALL_PROUD, p[1] + oz * FALL_PROUD];
-    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, joins: panels });
+    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, rims, ...profile });
   }
   if (r.beds) fallBacking(r, edge, { landing, tier });
 }
