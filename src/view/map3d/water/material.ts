@@ -215,7 +215,9 @@ if (uWaterFlags.x > .5) {
   // gravel and caustics resume beside this short, cool contact shadow.
   pool = mix(pool,vec3(.013,.077,.064),.43*recess);
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
-  float glint = smoothstep(.905,.997,ripple)*smoothstep(.585,.81,crossWave);
+  // Break inland glints into short, advecting filaments. A quiet
+  // surface does not need a fall or a wind field to reflect a ripple.
+  float glint = smoothstep(.827+.078*sea,.997,ripple)*smoothstep(.51+.075*sea,.81,crossWave);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
@@ -325,7 +327,7 @@ if (uWaterFlags.x > .5) {
   // instead of painting a broad white patch over the near half. Light
   // breaks into small travelling crests while the sea keeps its long path.
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
-  pool += vec3(.94,.915,.74) * (glint*(.16-.05*sea)*fine + glitter*uWaterFlags.w*swellDetail);
+  pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
   diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth+.085*recess, .81) + .17*foam)*toeCover;
 }
@@ -385,7 +387,7 @@ if (uWaterFlags.z > .5) {
   // Round off the visible turn with the same blue skylight as the
   // elevated pool. Fade it out before reaching the aerated curtain.
   float glare = 1.-smoothstep(.0,.117+.078*surge,past+.89*h);
-  sheet = mix(sheet,vec3(.053,.204,.218)*(.89+.23*curtain),glare*uWaterFlags.w);
+  sheet = mix(sheet,vec3(.053,.204,.218)*(.89+.23*curtain),glare*(.35+.65*curl)*uWaterFlags.w);
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);
 }

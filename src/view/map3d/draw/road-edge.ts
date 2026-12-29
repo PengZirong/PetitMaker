@@ -125,7 +125,7 @@ const earth = /* glsl */ `
   fleck.x += fleck.y*(grainTint-.5);
   float mote = (1.-smoothstep(.08,.327,length(fleck)))*smoothstep(.62,.88,grainTint);
   float sifting = (mote-.035)*(1.-smoothstep(.026,.09,groundPixel));
-  vec3 clay = mix(vec3(.543,.272,.094),vec3(.737,.409,.154),cloud);
+  vec3 clay = mix(vec3(.589,.287,.098),vec3(.702,.386,.147),cloud);
   clay += vec3(.144,.119,.071)*sifting;
   // Let the original tile contribute its fine warm mottling without
   // exposing its two regularly spaced chips as a repeated grid.
@@ -133,7 +133,7 @@ const earth = /* glsl */ `
   // Keep the larger silt pockets and ruts readable at low resolution
   // without amplifying subpixel stones in the distance.
   float track = smoothstep(.29,.76,cloud + .29*silt);
-  clay *= 1. + .151*(grit-.5)*gritWeight + (.235*silt + .115*(track-.5))*siltWeight;
+  clay *= 1. + .241*(grit-.5)*gritWeight + (.247*silt + .036*(track-.5))*siltWeight;
   clay += vec3(.066,.043,.024)*smoothstep(.183,.494,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.078,.048,.029)*smoothstep(.54,.97,grit)*nearby;
@@ -143,6 +143,22 @@ const earth = /* glsl */ `
     + .285*smoothstep(-.21,.38,silt)) * gritWeight;
   float fringe = margin*smoothstep(.36,.82,grit+.26*silt);
   clay = mix(clay,vec3(.357,.362,.073) + vec3(.302,.188,.049)*mote,fringe*.61);
+  // Resolve a few pairs of grass blades in the existing coverage band.
+  // A blade tapers as it leans away from the grass. World-space spacing
+  // survives the join between different terrain buckets and turns.
+  if (margin > .001 && gritWeight > 0.) {
+    float verge = dot(p,vec2(6.51,7.83)) + .41*grit;
+    float tuftSeed = roadSeed(vec2(floor(verge), 39.));
+    float t = a/(.52 + .41*tuftSeed);
+    float bladeX = fract(verge)-.5+.41*(tuftSeed-.5)*t;
+    float pair = min(abs(bladeX+.22*t),abs(bladeX-.26*t)*1.47);
+    float softness = .037 + min(.18, 2.9*groundPixel);
+    float blade = (1.-smoothstep(-softness,softness,pair-.155*(1.-t))) *
+      (1.-smoothstep(.77,1.,t))*smoothstep(.21,.59,tuftSeed+.52*silt);
+    float reach = margin*gritWeight*blade;
+    clay = mix(clay,vec3(.21,.322,.042)+vec3(.284,.322,.066)*t,reach);
+    a *= 1.-.68*reach;
+  }
   clay *= 1. - .34*cluster*dint;
   vec3 flint = mix(vec3(.343,.166,.063),vec3(.797,.559,.285),shape);
   flint *= 1.32-.66*smoothstep(-.069,.041,relief);
