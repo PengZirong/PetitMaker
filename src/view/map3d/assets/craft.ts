@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DAISIES, STAKES, TEA_TABLE, benchEdges, daisyBox, gardenCraft, gardenTable, stakeCaps } from './garden-craft';
+import { campCraft, dressOuting, outingCraft } from './outings';
 import { PAVILION, cabin, cabinGlass, cabinShade, pavilion } from './district';
 import { PLANTER, planter, glazePlanter } from './sprouting-pot';
 import { LAYER_HEIGHT } from '../geometry/coords';
@@ -17,7 +18,7 @@ import { getSpec } from '../models/registry';
 import { ensureFadeRadius } from '../draw/proximity-fade';
 
 export function structuralGroup(key: string): boolean {
-  return key === 'm:' + DAISIES || key === 'm:' + PAVILION || key === 'm:' + PLANTER || /^(d:|m:(building-|bridge-|ramp-|facility-|furniture-|outdoor-|decoration-.*(?:lamp|fence|bench|rock|umbrella)))/.test(key);
+  return campCraft(key) || key === 'm:' + DAISIES || key === 'm:' + PAVILION || key === 'm:' + PLANTER || /^(d:|m:(building-|bridge-|ramp-|facility-|furniture-|outdoor-|decoration-.*(?:lamp|fence|bench|rock|umbrella)))/.test(key);
 }
 
 /** Single-plane chamfer for the villa's repeated stones and mouldings.
@@ -94,7 +95,8 @@ function house(parts: ModelPart[]): void {
 
 /** Detail variants are exclusive to the scene. No writes to the catalog sidecars. */
 export function detailedModel(key: string): THREE.BufferGeometry | null {
-  const small = gardenCraft(key);
+  const outing = outingCraft(key);
+  const small = outing || gardenCraft(key);
   if (!small && key !== 'm:' + PAVILION && key !== 'm:' + PLANTER && (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-stone-garden-mossy-rock$|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|'))) return null;
   const [, id, tier] = (key===STAKES ? key.split('|')[0]! : key).split(':');
   const spec = getSpec(id!);
@@ -103,13 +105,14 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
     : id === PLANTER ? planter(spec.parts)
     : id === 'building-myhouse' ? cottageRoof(spec.parts) : spec.parts;
   const isCabin = id!.startsWith('building-') && id!.endsWith('-cabin');
-  const parts = source.map(part => {
+  const clone = source.map(part => {
     // The station has long flush deck markings. Avoid generating rounded
     // geometry for each stripe and for the slabs replaced by the pier.
     if (small || isCabin || id === PAVILION || id === PLANTER || id === 'facility-station' || id === 'furniture-park-bench') return { ...part };
     if (part.shape === 'cylinder' && id !== 'decoration-laneway-streetlamp') return { ...part, seg: Math.max(12, part.seg ?? 8) };
     return { ...bevel(part, id === 'building-myhouse') };
   });
+  const parts = outing ? dressOuting(key,clone) : clone;
   if (isCabin) {
     cabin(parts);
     for (let i=0; i<parts.length; i++) parts[i] = bevel(parts[i]!, true);
