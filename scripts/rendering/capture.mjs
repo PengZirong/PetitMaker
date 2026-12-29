@@ -49,7 +49,7 @@ await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
  const response=await route.fetch()
  await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene; window.store = useEditorStore;\n'})
 })
-page.setDefaultTimeout(240000)
+page.setDefaultTimeout(warm ? 900000 : 240000)
 const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
 await page.addInitScript(tour=>{
  localStorage.setItem('petit-planet-tour-seen',String(tour))
