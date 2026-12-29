@@ -98,17 +98,21 @@ export function markPersistentGround(geo: THREE.BufferGeometry): void {
 }
 
 /** Unpartitioned objects share one origin and radius across all their vertices. */
-export function ensureFadeRadius(geo: THREE.BufferGeometry): void {
+export function ensureFadeRadius(geo: THREE.BufferGeometry, center?: THREE.Vector3): void {
   if (geo.getAttribute('aObjFade')) return;
   const pos = geo.getAttribute('position');
   if (!pos) return;
+  const x = center?.x ?? 0, y = center?.y ?? 0, z = center?.z ?? 0;
   let maxR = 0;
   for (let i = 0; i < pos.count; i++) {
-    const d = Math.hypot(pos.getX(i), pos.getY(i), pos.getZ(i));
+    const d = Math.hypot(pos.getX(i)-x, pos.getY(i)-y, pos.getZ(i)-z);
     if (d > maxR) maxR = d;
   }
   const data = new Float32Array(pos.count * 4);
-  for (let i = 0; i < pos.count; i++) data[i * 4 + 3] = maxR;
+  for (let i = 0; i < pos.count; i++) {
+    if (center) center.toArray(data, i * 4);
+    data[i * 4 + 3] = maxR;
+  }
   const fade = new THREE.BufferAttribute(data, 4);
   geo.setAttribute('aObjFade', fade);
   releaseOnUpload(fade);

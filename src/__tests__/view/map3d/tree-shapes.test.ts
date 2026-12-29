@@ -435,3 +435,23 @@ it('cups the inner petals between the pollen cap and the outer flower rim', () =
   expect(g.index!.count / 3).toBeLessThanOrEqual(55);
   g.dispose();
 });
+
+it('keeps a common mid-height fade anchor around the complete tree at every detail level', () => {
+  for (const id of ['tree-apple', 'tree-mango', 'tree-peach', 'tree-ginkgo', 'tree-baobab']) {
+    for (const level of [0,1,2,3] as const) {
+      const g = crown(id, box, level)!;
+      const fade = g.getAttribute('aObjFade'), pos = g.getAttribute('position');
+      const center = new THREE.Vector3().fromBufferAttribute(fade,0);
+      expect(center.toArray()).toEqual([0,2,0]);
+      const radius = fade.getW(0);
+      expect(radius).toBeLessThan(3);
+      let error = 0;
+      const vertex = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        error = Math.max(error, Math.abs(radius-fade.getW(i)), center.distanceTo(vertex.fromBufferAttribute(pos,i))-fade.getW(i));
+      }
+      expect(error).toBeLessThan(1e-5);
+      g.dispose();
+    }
+  }
+});

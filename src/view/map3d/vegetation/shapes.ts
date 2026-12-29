@@ -399,6 +399,9 @@ export function fitTree(shape: PlantShape, box: THREE.Box3, boughs: readonly THR
   const radius = (lo: number, hi: number) => Math.max(Math.abs(lo), Math.abs(hi));
   g.scale(radius(box.min.x, box.max.x) / radius(b.min.x, b.max.x), box.max.y / b.max.y,
     radius(box.min.z, box.max.z) / radius(b.min.z, b.max.z));
-  ensureFadeRadius(g);
+  // A sphere around the foot extends a full tree height below ground,
+  // dissolving intact rows beside the camera. Anchor the fade halfway
+  // up the authored trunk at every LOD and include the widest branch.
+  ensureFadeRadius(g, new THREE.Vector3(0, box.max.y * .5, 0));
   return g;
 }
