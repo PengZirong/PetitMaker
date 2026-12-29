@@ -113,7 +113,7 @@ export class PlantShape {
     ] as const;
     const first = this.flex.length;
     for (const [j, [h, width, drift, hex]] of rings.entries()) {
-      const origin = radial(phase + 1.07, radius * drift, h * radius * 1.68).add(center);
+      const origin = radial(phase + 1.07, radius * drift, h * radius * 1.50).add(center);
       const color = new THREE.Color(hex);
       for (let i = 0; i < sides; i++) {
         const a = i * 2 * Math.PI / sides;

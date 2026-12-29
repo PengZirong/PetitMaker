@@ -91,3 +91,41 @@ it('trims only trailing trees during a colour draw and keeps the complete shadow
   material.dispose();
   geo.dispose();
 });
+
+it('keeps one shared LOD for a distant grove and recovers detail for nearby and telephoto views', () => {
+  const scene = new THREE.Scene();
+  const layer = new VegetationLayer(scene, createProximityFade(), { value: 0 });
+  const state = makeState();
+  const geo = new THREE.BoxGeometry(2, 4, 2).translate(0, 2, 0);
+  const material = new THREE.MeshLambertMaterial();
+  const mesh: THREE.InstancedMesh = new THREE.InstancedMesh(geo, material, 40);
+  mesh.name = 'm:tree-plum';
+  const group = { geo, mesh, isModel: true, capacity: 40, instances: [], boundsStale: false };
+  const groups = new Map([[mesh.name, group]]);
+  const camera = new THREE.PerspectiveCamera(55, 16 / 9, .1, 160);
+  camera.position.y = 2;
+  const update = () => {
+    layer.update(state, groups, new THREE.Vector3(), 19, { trees: true, wind: true, grass: false, camera });
+    expect(mesh.count).toBe(40);
+    return mesh.geometry;
+  };
+  for (let j = 0; j < mesh.count; j++) mesh.setMatrixAt(j, new THREE.Matrix4().makeTranslation(j * 2 - 40, 0, -48));
+  const far = update();
+  camera.fov = 28;
+  camera.updateProjectionMatrix();
+  const close = update();
+  expect(close.index!.count).toBeGreaterThan(far.index!.count);
+  camera.fov = 55;
+  camera.updateProjectionMatrix();
+  mesh.setMatrixAt(9, new THREE.Matrix4().makeTranslation(34, 0, -10));
+  expect(update()).toBe(far);
+  mesh.setMatrixAt(9, new THREE.Matrix4().makeTranslation(0, 0, -10));
+  expect(update()).toBe(close);
+  mesh.setMatrixAt(9, new THREE.Matrix4().makeScale(0, 0, 0));
+  expect(update()).toBe(far);
+  layer.dispose();
+  expect(mesh.geometry).toBe(geo);
+  mesh.dispose();
+  material.dispose();
+  geo.dispose();
+});

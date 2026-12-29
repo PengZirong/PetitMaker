@@ -379,3 +379,27 @@ it('roots every ginkgo fan inside at least one of the closed foliage shells', ()
   }
   material.dispose();
 });
+
+it('models the three umbrella trees with distinct pickable crowns and reduced distant meshes', () => {
+  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const silhouettes = new Set<string>();
+  for (const id of ['tree-baobab', 'tree-welcoming-pine', 'tree-dragonblood']) {
+    let previous = 0;
+    for (const detail of [0, 1, 2, 3] as const) {
+      const geometry = crown(id, box, detail)!;
+      const triangles = geometry.index!.count / 3;
+      expect(triangles).toBeGreaterThan(previous);
+      expect(triangles).toBeLessThan([260, 650, 1000, 1400][detail]!);
+      previous = triangles;
+      expect(geometry.boundingBox!.max.y).toBeCloseTo(4);
+      expect(geometry.boundingBox!.min.y).toBeGreaterThanOrEqual(-.001);
+      expect(geometry.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+      const ray = new THREE.Raycaster(new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, -1, 0));
+      expect(ray.intersectObject(new THREE.Mesh(geometry, mat))[0]?.point.y).toBeGreaterThan(3);
+      if (detail === 2) silhouettes.add(geometry.getAttribute('position').array.join(','));
+      geometry.dispose();
+    }
+  }
+  expect(silhouettes.size).toBe(3);
+  mat.dispose();
+});

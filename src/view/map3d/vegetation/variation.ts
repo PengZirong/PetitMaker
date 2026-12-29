@@ -45,7 +45,8 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     // Three stable aspect ratios change the outline from one flowering or
     // golden tree to the next, using the same transforms for picking and shadows.
     if (mesh.name === 'm:tree-peach' || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame'
-      || mesh.name === 'm:tree-fir') {
+      || mesh.name === 'm:tree-fir' || mesh.name === 'm:tree-baobab'
+      || mesh.name === 'm:tree-dragonblood' || mesh.name === 'm:tree-welcoming-pine') {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(spreading);

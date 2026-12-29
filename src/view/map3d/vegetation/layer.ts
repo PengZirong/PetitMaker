@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 import type { InstanceGroup } from '../layers/object-layer';
-import { crown, treeDetail } from './trees';
+import { crown, treeDetail, type TreeDetail } from './trees';
 import { leafPaint } from './leaves';
 import { varyTrees } from './variation';
 import { windBasis } from './wind';
@@ -186,9 +186,60 @@ function installTreePasses(mesh: THREE.InstancedMesh): () => void {
   };
 }
 
+// A grove can cover the whole island. A close camera should not force
+// thousands of distant fruit and leaf details into the colour and sun
+// passes. Choose a single shared mesh from the nearest visible member,
+// retaining a generous margin for wind, branch overhang and motion.
+class GroveRange {
+  private clip = new THREE.Matrix4();
+  private frustum = new THREE.Frustum();
+  private instance = new THREE.Matrix4();
+  private sphere = new THREE.Sphere();
+  private ready = false;
+
+  reset(): void {
+    this.ready = false;
+  }
+
+  forGroup(group: InstanceGroup, camera: THREE.Camera | undefined, detail: TreeDetail): TreeDetail {
+    if (detail < 2 || group.mesh.count < 32 || !(camera instanceof THREE.PerspectiveCamera)) return detail;
+    if (!this.ready) {
+      camera.updateWorldMatrix(true, false);
+      this.frustum.setFromProjectionMatrix(this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      this.ready = true;
+    }
+    const { mesh, geo } = group;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const { min, max } = geo.boundingBox!;
+    // Include every yaw of the original box about the trunk, plus sway.
+    const radius = Math.hypot(Math.max(-min.x, max.x), max.y * .5, Math.max(-min.z, max.z)) + .32;
+    // Preserve fine detail through the telephoto presets and Ultra zoom.
+    const reach = (detail === 3 ? 25 : 34) * Math.max(1, camera.projectionMatrix.elements[5]! / 1.92);
+    const eye = camera.matrixWorld.elements;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, this.instance);
+      const proxy = this.sphere;
+      proxy.center.set(0, max.y * .5, 0);
+      proxy.radius = radius;
+      proxy.applyMatrix4(this.instance).applyMatrix4(mesh.matrixWorld);
+      if (!proxy.radius) continue;
+      // Depth, rather than Euclidean distance, governs apparent size at
+      // the edges of a perspective view. Pad the frustum by another cell.
+      const depth = (eye[12]! - proxy.center.x) * eye[8]! + (eye[13]! - proxy.center.y) * eye[9]!
+        + (eye[14]! - proxy.center.z) * eye[10]!;
+      proxy.radius += 1;
+      if (depth - proxy.radius < reach && this.frustum.intersectsSphere(proxy)) return detail;
+    }
+    // Do not drop straight to the overview hull. Keep the fruit, flower
+    // clusters and live wind even if the entire grove is outside the view.
+    return detail === 3 ? 2 : 1;
+  }
+}
+
 /** Reuse the live instance slots (transforms, hidden layers, previews and picking). Never
  * overwrite the shared model cache or group.geo, which remain the editor's sizing reference. */
 export class VegetationLayer {
+  private range = new GroveRange();
   private snow = { value: 0 };
   private wind = { value: 0 };
   private mat: THREE.MeshLambertMaterial;
@@ -213,13 +264,15 @@ export class VegetationLayer {
     this.snow.value = Number(!!options.snow);
     this.wind.value = options.wind && detail > 0 ? 1 : 0;
     if (options.trees) {
+      this.range.reset();
       for (const [key, group] of groups) {
         if (!key.startsWith('m:tree-') || !group.mesh.count) continue;
         const id = key.slice(2);
-        const lodKey = id + '/' + detail;
+        const level = this.range.forGroup(group, options.camera, detail);
+        const lodKey = id + '/' + level;
         if (!this.cache.has(lodKey)) {
           if (!group.geo.boundingBox) group.geo.computeBoundingBox();
-          this.cache.set(lodKey, crown(id, group.geo.boundingBox!, detail));
+          this.cache.set(lodKey, crown(id, group.geo.boundingBox!, level));
         }
         const geometry = this.cache.get(lodKey);
         if (!geometry) continue;
