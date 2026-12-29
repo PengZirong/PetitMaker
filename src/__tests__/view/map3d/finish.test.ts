@@ -66,8 +66,18 @@ it('keeps the five and eight tap resolve variants on clamped target pixels', () 
     copy.onBeforeCompile(shader as unknown as Parameters<typeof copy.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
     expect(copy.defines?.DENSE_RESOLVE).toBe(ultra);
     const parts = shader.fragmentShader.split('#ifdef DENSE_RESOLVE').at(-1)!.split('#else');
-    expect(parts[0]!.match(/const vec2 dir/g)).toHaveLength(8);
-    expect(parts[1]!.match(/const vec2 dir/g)).toHaveLength(5);
+    for (const [index, taps] of [8, 5].entries()) {
+      const variant = parts[index]!;
+      const [ao, bloom] = variant.split('if (uFinish.z > 0.)');
+      expect(variant.match(/if \(fadeAO > 0\.\)/g)).toHaveLength(1);
+      expect(ao!.match(/shadow \+=/g)).toHaveLength(taps);
+      expect(bloom!.match(/halo \+=/g)).toHaveLength(taps - 1);
+      const offsets = (glsl: string) => glsl.match(/const vec2 dir = [^;]+;\s+const float ring = [^;]+;/g);
+      const spiral = offsets(ao!);
+      expect(spiral).toHaveLength(taps);
+      expect(spiral!.at(-1)).toContain('ring = 1.000000000;');
+      expect(offsets(bloom!)).toEqual(spiral!.slice(0, -1));
+    }
     expect(shader.fragmentShader).toContain('texelFetch(uD,clamp(cell,ivec2(0),endCell),0)');
     expect(shader.fragmentShader).not.toContain('sin(');
   }

@@ -113,7 +113,8 @@ function timingTable(){
 function interleavedTable(){
  const dir='interleaved'+last+'/'
  if(!existsSync(path(dir+'A.json')))return ''
- const rows=[...'ABCDEH'].map(key=>{
+ const keys=last>=45?'ABCDEGHF':'ABCDEH'
+ const rows=[...keys].map(key=>{
    const file=dir+key+'.json'
    const {rounds,series,medians,order}=JSON.parse(readFileSync(path(file)))
    assert.deepEqual(rounds,[32,first,last])
@@ -128,7 +129,7 @@ function interleavedTable(){
      '<td>'+series[2].filter((t,j)=>t<series[0][j]).length+' / 9</td>'+
      '<td>'+series[2].filter((t,j)=>t<series[1][j]).length+' / 9</td></tr>'
  })
- return '<h2>六景交替复测</h2><small>三个版本各用独立的编辑器窗口，按轮次轮换绘制顺序。每版每景九次，表中为中位帧时（毫秒）。末两列统计同轮用时更短的次数。点击场景查看全部样本。</small>'+
+ return '<h2>'+(keys.length===8?'八':'六')+'景交替复测</h2><small>三个版本各用独立的编辑器窗口，按轮次轮换绘制顺序。每版每景九次，表中为中位帧时（毫秒）。末两列统计同轮用时更短的次数。点击场景查看全部样本。</small>'+
   '<div class="scroll"><table><thead><tr><th>场景</th><th>R32</th><th>R'+first+'</th><th>R'+last+'</th><th>优于 R32</th><th>优于 R'+first+'</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>'
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
