@@ -102,16 +102,21 @@ const earth = /* glsl */ `
   cloud = .59*cloud + .41*roadNoise(drift*1.93+silt*.36);
   float siltWeight = 1.-smoothstep(.127,.29,groundPixel);
   float gritWeight = 1.-smoothstep(.045,.124,groundPixel);
-  vec2 sites = vRoadGrid * 4.6;
+  // Use world coordinates for the gravel. The authored image UVs
+  // restart every two cells and used to line up the larger chips.
+  vec2 sites = drift * 3.17 + vec2(.23*cloud,.27*silt);
   vec2 cell = floor(sites);
   float rng = roadSeed(cell);
   vec2 pebble = fract(sites) - .5 - (vec2(roadSeed(cell+1.76), roadSeed(cell+9.11))-.5)*.58;
   float shape = roadSeed(cell+3.28);
   pebble.x += pebble.y * (shape-.5);
   vec2 axes = pebble*mix(vec2(.84,1.59), vec2(1.22,.93),shape);
-  float d = max(length(axes), abs(axes.x+.69*axes.y)*.97) - (.051+.111*shape*shape);
+  float d = max(length(axes), abs(axes.x+.69*axes.y)*.97) - (.055+.104*shape*shape);
   float aa = min(.16, max(.01,pixel*1.5));
-  float chip = (1.-smoothstep(-aa,aa,d))*smoothstep(.55,.91,rng)*gritWeight;
+  float cluster = smoothstep(.52,.94,rng+.15*silt+.105*margin)*gritWeight;
+  float chip = (1.-smoothstep(-aa,aa,d))*cluster;
+  float relief = dot(axes,vec2(-.68,.73));
+  float dint = smoothstep(-.067,.014,relief)*(1.-smoothstep(-aa,.046+aa,d-.21*relief));
   // Fine sand settles in the track and tiny curled leaves pick up
   // light at its soft edge. Use an oblique basis independent of tiling.
   vec2 gritUV = drift*vec2(15.7,24.2)+vec2(.43,.58)*grit;
@@ -128,7 +133,7 @@ const earth = /* glsl */ `
   // Keep the larger silt pockets and ruts readable at low resolution
   // without amplifying subpixel stones in the distance.
   float track = smoothstep(.29,.76,cloud + .29*silt);
-  clay *= 1. + .151*(grit-.5)*gritWeight + (.217*silt + .076*(track-.5))*siltWeight;
+  clay *= 1. + .151*(grit-.5)*gritWeight + (.235*silt + .115*(track-.5))*siltWeight;
   clay += vec3(.066,.043,.024)*smoothstep(.183,.494,silt)*siltWeight;
   clay *= mix(vec3(.73,.65,.59),vec3(1.),smoothstep(.02,.84,a));
   clay += vec3(.078,.048,.029)*smoothstep(.54,.97,grit)*nearby;
@@ -138,7 +143,10 @@ const earth = /* glsl */ `
     + .285*smoothstep(-.21,.38,silt)) * gritWeight;
   float fringe = margin*smoothstep(.36,.82,grit+.26*silt);
   clay = mix(clay,vec3(.357,.362,.073) + vec3(.302,.188,.049)*mote,fringe*.61);
-  diffuseColor.rgb = mix(clay, mix(vec3(.204,.087,.032),vec3(.683,.428,.247),shape) * (1.-pebble.y*3.4),chip*.85);
+  clay *= 1. - .34*cluster*dint;
+  vec3 flint = mix(vec3(.343,.166,.063),vec3(.797,.559,.285),shape);
+  flint *= 1.32-.66*smoothstep(-.069,.041,relief);
+  diffuseColor.rgb = mix(clay,flint,chip*.91);
 `;
 
 // Keep the original square paving and its hue. Temper the repeated
