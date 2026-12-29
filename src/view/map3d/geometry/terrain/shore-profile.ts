@@ -48,19 +48,6 @@ function fringe(mesh: MeshData, at: Along, length: number, seed: number,
   }
 }
 
-function tuft(mesh: MeshData, at: Along, s: number, seed: number): void {
-  for (let i = 0; i < 4; i++) {
-    const sign = i % 2 ? 1 : -1;
-    const v = sample(seed, i);
-    const x = s + sign * v * .045;
-    const start = mesh.positions.length / 3;
-    mesh.positions.push(...at(x - .026, .004, .045), ...at(x + .026, .015, .048),
-      ...at(x + sign * (.025 + .055 * seed), .022 + v * .094, .109 + v * .103));
-    mesh.colors.push(.28, .42, .15, .36, .52, .16, .69, .86, .25);
-    mesh.index.push(start, start + 1, start + 2);
-  }
-}
-
 // One faceted cap emerges from the slope, without a separate material or
 // instance list. The lip of the cap is buried below the local waterline.
 function pebble(mesh: MeshData, at: Along, s: number,
@@ -94,7 +81,7 @@ function pebble(mesh: MeshData, at: Along, s: number,
 // bridges its two banks; the river mesh and the editable corner stay put.
 // Each directed loop visits a corner once, at the start of the outgoing edge.
 function bend(r: Region, at: Along, seed: number, color: Rgb): void {
-  const reach = .412 + .071 * seed;
+  const reach = .453 + .042 * seed;
   const wet = (s: number, out: number) => {
     const [x, , z] = at(s, out, 0);
     return r.riverbed.submergedAt(x, z);
@@ -109,29 +96,31 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
     const t = distance / arcLength;
     const angle = Math.PI * .5 * t;
     const s = reach * (1 - Math.cos(angle)), out = reach * (1 - Math.sin(angle));
-    const ripple = .017 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t);
+    const ripple = .009 * Math.sin(3*Math.PI*t+seed*3) * Math.sin(Math.PI*t);
     return at(s+(extra+ripple)*Math.cos(angle),out+(extra+ripple)*Math.sin(angle),
       h - .011*Math.sin(Math.PI*t));
   };
   const edge = (t: number) => {
     const d = t*arcLength;
-    return [around(d,0,GROUND_SLAB_Y),around(d,.052,SEA_Y-.019)] as const;
+    // Roll the crest out before dropping into the pool. Carry the
+    // curved soil a little behind the two neighbouring bank faces.
+    return [around(d,0,GROUND_SLAB_Y),around(d,.063,.028),around(d,.107,SEA_Y-.019)] as const;
   };
   const root = at(0,0,GROUND_SLAB_Y);
   let prev = edge(0);
-  for (let i = 1; i <= 5; i++) {
-    const next = edge(i/5);
+  for (let i = 1; i <= 8; i++) {
+    const next = edge(i/8);
     const mesh = r.ground, k = mesh.positions.length / 3;
     mesh.positions.push(...root, ...prev[0], ...next[0]);
     mesh.colors.push(...color, ...color, ...color);
     mesh.index.push(k,k+1,k+2);
     quad(mesh, [prev[0], prev[1], next[1], next[0]], color);
+    quad(mesh, [prev[1], prev[2], next[2], next[1]], color);
     prev = next;
   }
   // Carry the same broken turf edge around the curve so it does not
   // terminate abruptly at a bare semicircle of sediment.
   fringe(r.ground,around,arcLength,seed,{color});
-  if (seed > .32) tuft(r.ground,around,arcLength*(.25+seed*.48),seed);
 }
 
 // The sand slope in the adjacent sea cell already closes the whole
@@ -173,6 +162,12 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     const cell = getCell(r.state.cells, Math.floor(x + width / 2), Math.floor(z + height / 2));
     return !cell || zoneSurface(cell.zone) === 'sea';
   };
+  const inside = (s: number) => {
+    const [x,,z] = at(s,.02,0);
+    return !wet(x,z);
+  };
+  const inlet = !sea && inside(-.02);
+  const outlet = !sea && inside(length+.02);
   const profile = (p: Pt, sign: number): [Point, Point, Point, Point] => {
     const [x, z] = p;
     const u = x + sign * dx * .012, v = z + sign * dz * .012;
@@ -187,7 +182,11 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
       return point(forward,d) && point(forward,-d) && point(-forward,d) && !point(-forward,-d);
     });
     const roll = .5+.5*Math.sin(x*2.37+z*3.47+.88*Math.sin(x*5.18-z*4.17));
-    const depth = exposed ? .14 : straight ? .045 + .092*(sea ? sample(x,z) : .8*roll+.2*sample(x,z)) : 0;
+    // The bend carries its own curved wall. Tuck the middle of the
+    // underlying straight strip behind it instead of cutting the arc
+    // with a second bright vertical plane. Shared endpoints stay put.
+    const tuck = !sign && (inlet || outlet) && length <= .52 ? .24 : 1;
+    const depth = exposed ? .14 : straight ? tuck*(.045 + .092*(sea ? sample(x,z) : .8*roll+.2*sample(x,z))) : 0;
     const toe: Point = [x - dz * depth, SEA_Y - .033, z + dx * depth];
     const shoulder = depth * (sea ? .56 : .78);
     const ledge: Point = [x - dz * shoulder, .021 + .039 * sample(z - 4, x), z + dx * shoulder];
@@ -219,14 +218,6 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     }
     prev = next;
   }
-  const inside = (s: number) => {
-    const [x,,z] = at(s,.02,0);
-    return !wet(x,z);
-  };
-  const inlet = !sea && inside(-.02);
-  // The neighbouring arc already carries a turf skirt for most of
-  // the last half-cell. Do not push a straight spike through its rim.
-  const outlet = !sea && inside(length+.02);
   if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: outlet});
   // Do not scatter on fine manually trimmed slivers or over their ends.
   if (length < .36) return;
@@ -239,5 +230,4 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     pebble(mesh, at, length * .43, { size: .64 + seed * .84, seed: sample(seed, 1), sea });
     if (length > .47 && seed < (sea ? .21 : .083)) pebble(mesh, at, length * .77, { size: .42 + seed * .86, seed: sample(seed, 2), sea });
   }
-  if (!sea && !inlet && !outlet && seed > .51) tuft(mesh, at, length * .52, seed);
 }

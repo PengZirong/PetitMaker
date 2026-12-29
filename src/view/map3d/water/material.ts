@@ -33,7 +33,7 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
         // Moving water refracts the edge of a deck shadow. The dry
         // banks, full shadow, direct sun and ocean all remain untouched.
         float penumbra = blocked*(1.-blocked)*(1.-vWaterField.z);
-        outgoingLight *= 1.+.54*penumbra*rippleSlope;
+        outgoingLight *= 1.+.69*penumbra*rippleSlope;
       #endif
       #include <opaque_fragment>
     `);
@@ -206,7 +206,7 @@ if (uWaterFlags.x > .5) {
     float focus = lightNet*smoothstep(.53,.84,crossWave+.15*swell);
     pool += vec3(.23,.22,.126)*focus*focus*(1.-sea);
   }
-  pool *= 1.+.21*rippleSlope;
+  pool *= 1.+.274*rippleSlope;
   pool += (swell-.5)*vec3(.02,.077,.045);
   // Cool, broken silhouettes of the bank at glancing angles. This is a
   // directional tint, with no dependency on a second scene render.
@@ -247,7 +247,7 @@ if (uWaterFlags.x > .5) {
   // Break inland glints into short, advecting filaments. A quiet
   // surface does not need a fall or a wind field to reflect a ripple.
   float glint = smoothstep(.827+.078*sea,.997,ripple)*smoothstep(.51+.075*sea,.81,crossWave+.18*rippleSlope);
-  glint += .67*smoothstep(.63,.94,rippleSlope)*smoothstep(.25,.69,crossWave+.11*ripple);
+  glint += .74*smoothstep(.58,.94,rippleSlope)*smoothstep(.25,.69,crossWave+.11*ripple);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));

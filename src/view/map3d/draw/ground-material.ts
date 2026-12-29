@@ -96,7 +96,7 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   lawn = mix(lawn, diffuseColor.rgb, .126);
   // Richer spring grass beneath the brighter tips. Preserve the diffuse
   // return in shadowed hollows and the separate sand and wet-bank tones.
-  lawn *= mix(vec3(.84,.89,.68),vec3(.705,.785,.52),landPatch);
+  lawn *= mix(vec3(.804,.855,.543),vec3(.638,.732,.383),landPatch);
   lawn *= 1.0 + .095 * (grain - .5) * detail;
   float tips = smoothstep(.75-crisp,.75+crisp,fleck);
   float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
@@ -159,6 +159,12 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
     vec3 roots = mix(vec3(.238,.122,.042),vec3(.329,.245,.081),fringe);
     lawn = mix(lawn,roots,heel*smoothstep(.26,.79,wetEdge)*.84);
     lawn *= 1.-vec3(.47,.48,.29)*smoothstep(.53,1.07,wetEdge)*heel;
+    // Follow the water plane through both the rolled corner and the
+    // straight run. The upper grass and lower ochre soil share a soft edge.
+    float strand = smoothstep(.22,.39,sub + .072*(grain-.5));
+    float loam = smoothstep(.43,.72,sub+.083*(fringe-.5)+.066*(landPatch-.5));
+    lawn = mix(lawn, mix(vec3(.092,.226,.025),vec3(.126,.059,.022),loam),
+      strand*(1.-top)*uLand.x*.68);
     float rootLine = p.y + (.5-fringe)*.092 + (.5-grain)*.037;
     foot = (1.-smoothstep(.027,.073,rootLine)) * uLand.x;
     lawn = mix(lawn, vec3(.121,.346,.026) * (.9+.24*grain), foot*(1.-top)*(1.-damp));

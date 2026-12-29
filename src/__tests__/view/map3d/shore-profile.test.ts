@@ -195,3 +195,22 @@ it('matches all six beach segments at both sides of a chunk join, keeping classi
   expect(seam(1,false)).toEqual([]);
   expect([surfaceAt(state,-.01,-.5),surfaceAt(state,.01,-.5)]).toEqual(before);
 });
+
+it('keeps the curved grass edge below the dry crown, including both sides of narrow inlets', () => {
+  const state = makeState(16,16);
+  for (let i=3; i<12; i++) {
+    setTerrain(state,i,7,TerrainType.Water,0);
+    setTerrain(state,7,i,TerrainType.Water,0);
+  }
+  const { ground, water } = buildChunkTerrain(state,0,0,true);
+  expect(water).toEqual(buildChunkTerrain(state,0,0).water);
+  let blades = 0;
+  for (let i=0; i<ground.positions.length; i+=3) {
+    const [r,g,b] = ground.colors.slice(i,i+3);
+    if (g! <= Math.max(r!,b!)) continue;
+    const h = ground.positions[i+1]!;
+    expect(h).toBeLessThanOrEqual(GROUND_SLAB_Y);
+    if (h > 0 && h < GROUND_SLAB_Y) blades++;
+  }
+  expect(blades).toBeGreaterThan(0);
+});
