@@ -37,12 +37,24 @@ const fruitHabits = [
   new THREE.Vector3(.89, .96, .98),
   new THREE.Vector3(1, .87, .91),
 ];
-// A low-discrepancy rotation through the four crown profiles. A move
-// of two or three cells along either axis carries the next tree beyond
-// one profile, while a little jitter keeps longer rows from repeating.
-function orchardHabit(x: number, z: number, apple: boolean): THREE.Vector3 {
+// The fruit hang from these same branches. A tall, narrow transform
+// stretches the fruit and blocks furniture behind a mature tree, so keep
+// the four mango profiles closer to the broad, low end of the range.
+const mangoHabits = [
+  new THREE.Vector3(.92, .91, .98),
+  new THREE.Vector3(.97, .93, .89),
+  new THREE.Vector3(.96, .90, .99),
+  new THREE.Vector3(1, .87, .91),
+];
+// The phase step stays over a quarter turn from an integer, even with
+// jitter, in both dense rows (2,3) and widely spaced avenues (6).
+function orchardHabit(x: number, z: number, apple: boolean, mango: boolean): THREE.Vector3 {
   const noise = hashInts01(89, x, z);
   // Keep the spread of the low apple boughs over adjoining flower beds.
+  if (mango) {
+    const phase = (x * .22540333 + z * .21779) / 8 + .045 * noise;
+    return mangoHabits[Math.floor((phase - Math.floor(phase)) * mangoHabits.length)]!;
+  }
   const phase = apple ? noise : (x * .15849365 + z * .19098301) / 8 + .06 * noise;
   return fruitHabits[Math.floor((phase - Math.floor(phase)) * fruitHabits.length)]!;
 }
@@ -90,7 +102,7 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(spreading);
     } else if (orchard || mango || mesh.name === 'm:tree-avocado') {
-      individual.scale(orchardHabit(x, z, mesh.name === 'm:tree-apple'));
+      individual.scale(orchardHabit(x, z, mesh.name === 'm:tree-apple', mango));
     }
     if (restore && !matches(array, i, individual)) continue;
     writeMatrix(group, i, restore ? canonical : individual);

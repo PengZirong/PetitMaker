@@ -142,10 +142,10 @@ it('reserves the bark and fruit surface coordinates for the orchard', () => {
   }
 });
 
-it('separates adjacent fruit and flower crown profiles in two- and three-cell rows, including negative coordinates', () => {
+it('separates adjacent fruit and flower crown profiles in dense rows and six-cell mango avenues', () => {
   const geo = new THREE.BoxGeometry();
   const material = new THREE.MeshLambertMaterial();
-  for (const [dx, dz] of [[2, 0], [3, 0], [0, 2], [0, 3]] as const) {
+  for (const [dx, dz] of [[2, 0], [3, 0], [0, 2], [0, 3], [6, 0], [0, 6]] as const) {
     const instances = Array.from({ length: 48 }, (_, i) => ({
       x: dx * i - 42, y: 0, z: dz * i - 55.5, rotationY: Math.PI,
       scaleX: 1, scaleY: 1, scaleZ: 1, color: [1, 1, 1] as const,
@@ -156,12 +156,14 @@ it('separates adjacent fruit and flower crown profiles in two- and three-cell ro
     instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(m, inst)));
     const original = mesh.instanceMatrix.array.slice();
     for (const name of ['m:tree-avocado', 'm:tree-mango', 'm:tree-plum', 'm:tree-peach']) {
+      if (dx + dz === 6 && name !== 'm:tree-mango') continue;
       mesh.name = name;
       varyTrees(group);
       const aspects = instances.map((_, i) => {
         mesh.getMatrixAt(i, m);
         scale.setFromMatrixScale(m);
-        return (scale.x / scale.z).toFixed(2);
+        if (name === 'm:tree-mango') expect(scale.y / Math.min(scale.x,scale.z)).toBeLessThan(1.15);
+        return (scale.x / scale.z).toFixed(3);
       });
       expect(new Set(aspects).size).toBe(name === 'm:tree-peach' ? 5 : 4);
       expect(aspects.every((v, i) => v !== aspects[i - 1])).toBe(true);
