@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { terrainOf } from '../../_support/terrain-walls';
+import { makeState, setTerrain } from '../../_support/map-state';
+import { TerrainType } from '../../../core/model/types';
+import { emptyMesh } from '../../../view/map3d/geometry/mesh-emit';
+import { joinFallColumns } from '../../../view/map3d/geometry/terrain/fall-join';
+import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
+import { surfaceAt } from '../../../view/map3d/geometry/terrain/pick';
+import type { MeshData } from '../../../view/map3d/geometry/types';
+
+type Point = [number, number];
+function sideTriangles(mesh: MeshData, east: boolean) {
+  const faces: Point[][] = [];
+  const { positions, index } = mesh;
+  for (let i=0;i<index.length;i+=3) {
+    const tri = index.slice(i,i+3);
+    // The seam between cells 15 and 16 is at -0.5 on the terrain grid.
+    if (tri.every(k => positions[3*k+(east ? 2 : 0)] === -.5)) {
+      faces.push(tri.map((k): Point => [positions[3*k+1]!,positions[3*k+(east ? 0 : 2)]!]));
+    }
+  }
+  return faces;
+}
+
+function area(a: Point, b: Point, p: Point) {
+  return (b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0]);
+}
+
+describe('adjacent waterfall profiles', () => {
+  it('closes a flush-to-recessed lip once across a bucket boundary in every orientation', () => {
+    for (const east of [true,false]) for (const sign of [-1,1]) {
+      const state = makeState(32,32);
+      const put = (across: number, row: number, type: TerrainType, tier: number) => {
+        const along = 16+row*sign;
+        setTerrain(state,east ? along : across,east ? across : along,type,tier);
+      };
+      for (let x=14;x<=17;x++) {
+        put(x,-1,TerrainType.Mountain,1);
+        put(x,0,x===15 || x===16 ? TerrainType.Water : TerrainType.Mountain,1);
+      }
+      put(15,1,TerrainType.Water,0); // first jet into water, second onto dry land
+      const sample = () => surfaceAt(state,east ? sign : -1,east ? -1 : sign);
+      const before = sample();
+      expect(before?.kind).toBe('water');
+      for (const bucket of [0,1]) {
+        const cx = east ? 1 : bucket, cy = east ? bucket : 1;
+        const classic = buildChunkTerrain(state,cx,cy);
+        const curved = buildChunkTerrain(state,cx,cy,true,true,()=>{});
+        expect(sideTriangles(classic.fall,east)).toHaveLength(0);
+        expect(curved.fall.alpha).toHaveLength(curved.fall.positions.length/3);
+        const panels = sideTriangles(curved.fall,east);
+        if (!bucket) {
+          expect(panels).toHaveLength(0);
+          continue;
+        }
+        const probe: Point = [.729,sign*.525];
+        const intersections = panels.filter(triangle => {
+          const signs = triangle.map((v,i)=>area(v,triangle[(i+1)%3]!,probe));
+          return signs.every(s=>s>=0) || signs.every(s=>s<=0);
+        });
+        expect(intersections).toHaveLength(1);
+        expect(sideTriangles(curved.water,east)).toHaveLength(0);
+      }
+      expect(sample()).toEqual(before);
+    }
+  });
+
+  it('joins falls of equal setback only when their landing surfaces differ', () => {
+    const panel = (right: string) => {
+      // 5 columns put the boundary of cells 2 and 3 at x=0.
+      const state = terrainOf(['M2 M2 M2 M2 M2', 'M2 M2 W2 W2 M2', '. . W1 '+right+' .']);
+      const { fall } = buildChunkTerrain(state,0,0,true,true,()=>{});
+      let count = 0;
+      for (let i=0; i<fall.index.length; i+=3) {
+        if (fall.index.slice(i,i+3).every(k=>fall.positions[k*3]===0)) count++;
+      }
+      return count;
+    };
+    expect(panel('W1')).toBe(0);
+    expect(panel('M1')).toBeGreaterThan(0);
+  });
+
+  it('splits a crossing instead of doubling transparent fragments', () => {
+    const mesh = emptyMesh();
+    joinFallColumns(mesh,[[-.5,1,0],[-.5,0,1]],[[-.5,1,1],[-.5,0,0]],[0,1],[1,1,1]);
+    const faces = sideTriangles(mesh,false);
+    expect(faces).toHaveLength(2);
+    for (const tri of faces) {
+      expect(tri).toContainEqual([.5,.5]);
+      expect(Math.abs(area(tri[0]!,tri[1]!,tri[2]!))).toBeCloseTo(.5);
+    }
+  });
+});
