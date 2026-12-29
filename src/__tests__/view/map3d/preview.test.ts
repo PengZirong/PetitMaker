@@ -41,6 +41,21 @@ describe('3D preview', () => {
     }
   });
 
+  it('limits winter tint to snow and preserves offshore foam after fine glints fade', () => {
+    const compile = (surface: 'water' | 'ground') => {
+      const m = new THREE.MeshLambertMaterial();
+      const undo = previewMaterial(m, surface, { value: 0 });
+      const shader = { ...THREE.ShaderLib.lambert, uniforms: {} };
+      m.onBeforeCompile(shader as Parameters<typeof m.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
+      undo();
+      return shader.fragmentShader;
+    };
+    expect(compile('ground')).toMatch(/if \(uSceneStyle\.y > 0\.\) \{\s+float upness/);
+    const sea = compile('water');
+    expect(sea).toMatch(/if \(fine > 0\.\) \{\s+float ripple/);
+    expect(sea).toContain('foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea)');
+  });
+
   it('restores the original material and its shader cache identity on repeated comparisons', () => {
     const m = new THREE.MeshLambertMaterial();
     const compile = m.onBeforeCompile, key = m.customProgramCacheKey();

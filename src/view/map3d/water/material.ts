@@ -155,7 +155,8 @@ if (uWaterFlags.x > .5) {
   }
   vec3 n = normalize(vec3(grad.x*.21, 1., grad.y*.26));
   vec3 eye = normalize(cameraPosition - vGridW);
-  float fresnel = pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
+  float facingSky = 1.-clamp(abs(dot(n,eye)),0.,1.);
+  float fresnel = facingSky*facingSky*facingSky;
   vec3 reflection = reflect(-eye,n);
   vec3 sky = mix(vec3(.81,.895,.968), vec3(.135,.445,.78), smoothstep(.045,.86,reflection.y));
   float depth = smoothstep(0.,1.,.56*shore + .25*vWaterField.w + .14 + .29*(swell-.5) + .09*grad.y);
@@ -250,15 +251,19 @@ if (uWaterFlags.x > .5) {
     // there so the pale, submerged wall cannot wash out the soil colour.
     pool = mix(pool,vec3(.042,.031,.012),.56*recess);
   }
-  float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
-  // Break inland glints into short, advecting filaments. A quiet
-  // surface does not need a fall or a wind field to reflect a ripple.
-  float glint = smoothstep(.827+.078*sea,.997,ripple)*smoothstep(.51+.075*sea,.81,crossWave+.18*rippleSlope);
-  glint += .74*smoothstep(.58,.94,rippleSlope)*smoothstep(.25,.69,crossWave+.11*ripple);
-  glint *= .41 + .59*smoothstep(.22,.73,swell);
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
-  float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
-  foam *= (.14+.43*speed) * smoothstep(.36,.81,swell+.25*ripple+.32*(crossWave-.5)) * fine;
+  // Both glint and the inland foam fade completely beyond the fine footprint.
+  float glint = 0., foam = 0.;
+  if (fine > 0.) {
+    float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
+    // Break inland glints into short, advecting filaments. A quiet
+    // surface does not need a fall or a wind field to reflect a ripple.
+    glint = smoothstep(.827+.078*sea,.997,ripple)*smoothstep(.51+.075*sea,.81,crossWave+.18*rippleSlope);
+    glint += .74*smoothstep(.58,.94,rippleSlope)*smoothstep(.25,.69,crossWave+.11*ripple);
+    glint *= .41 + .59*smoothstep(.22,.73,swell);
+    foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
+    foam *= (.14+.43*speed) * smoothstep(.36,.81,swell+.25*ripple+.32*(crossWave-.5)) * fine;
+  }
   #ifdef COAST_FIELD
   // River cells never sample the five shelf taps or overlay ocean waves.
   // Where rivers meet sea, the interpolated weight still blends both.

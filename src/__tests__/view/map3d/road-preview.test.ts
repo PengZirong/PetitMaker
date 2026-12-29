@@ -41,6 +41,9 @@ it('keeps the Classic shader and texture transform intact across catalog finish 
   const garden = source();
   expect(garden[1]).toContain('vRoadGrid = uv');
   expect(garden[2]).toContain('vec2 course');
+  expect(garden[2]).toContain('roadSeed(vec2(row+1.,4.))');
+  expect(garden[2]).not.toContain('roadNoise(vec2(course.y-.5,4.))');
+  expect(garden[2]).toContain('if (edging > 0.)');
   softenRoadEdge(mat, true, 'earth');
   const earth = source();
   expect(earth[0]).not.toBe(garden[0]);

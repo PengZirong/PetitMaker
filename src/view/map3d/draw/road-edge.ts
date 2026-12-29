@@ -42,7 +42,11 @@ const garden = /* glsl */ `
   course.x += .37*mod(floor(course.y),2.);
   vec2 seam = fract(vRoadGrid);
   vec2 warp = 4. * seam * (1.-seam);
-  float shift = (roadNoise(vec2(course.y-.5,4.))-.5)*.53 + .042 * sin(course.y*5.);
+  // Integer lattice row 4 has zero weight on row 5.
+  float row = floor(course.y-.5);
+  float knot = fract(course.y-.5);
+  float jitter = mix(roadSeed(vec2(row,4.)),roadSeed(vec2(row+1.,4.)),knot*knot*(3.-2.*knot));
+  float shift = (jitter-.5)*.53 + .042 * sin(course.y*5.);
   // Keep edge stones intact, but offset interior joints across cell lines.
   // Otherwise long avenues expose an unbroken checkerboard at every junction.
   // Do not let a post-stagger Y shift split rows across a single stone.
@@ -79,11 +83,13 @@ const garden = /* glsl */ `
   // The verge and the joint between pavers have separate masks. Let
   // grass break up the outside without cutting a notch at every brick.
   float edging = smoothstep(.13,.48,a) * (1.-smoothstep(.90,.999,a));
-  float along = (p.x+p.y)*1.91 + .071*(cloud-.5);
-  float joint = 1.-smoothstep(.012,.043+.79*pixel,abs(fract(along)-.5));
-  float capTone = .83 + .20 * roadSeed(vec2(floor(along),3.)) + .06*grit;
-  vec3 cap = mix(vec3(.684,.503,.329),vec3(.352,.247,.168),joint);
-  laid = mix(laid,cap*capTone,edging*.84);
+  if (edging > 0.) {
+    float along = (p.x+p.y)*1.91 + .071*(cloud-.5);
+    float joint = 1.-smoothstep(.012,.043+.79*pixel,abs(fract(along)-.5));
+    float capTone = .83 + .20 * roadSeed(vec2(floor(along),3.)) + .06*grit;
+    vec3 cap = mix(vec3(.684,.503,.329),vec3(.352,.247,.168),joint);
+    laid = mix(laid,cap*capTone,edging*.84);
+  }
   a = a + margin * (.049 - .125 * (1.-face) * nearby);
   vec3 average = mix(vec3(.411,.269,.174),vec3(.573,.416,.315),cloud);
   diffuseColor.rgb = mix(average,laid,courses) * (.96 + .08*diffuseColor.g);
@@ -180,12 +186,14 @@ const cobble = /* glsl */ `
 const catalogEdge = /* glsl */ `
   // Keep the original coverage at the perimeter and centre. Let small tufts overlap
   // the intervening mortar, using the underlying terrain itself for the foliage colour.
-  float tuft = (roadNoise(p*17.)-.5)*nearby;
-  // Reduce wobble on laid stone, preserve the softer earth shoulder.
-  tuft *= vergeNoise;
-  float recess = 1.-smoothstep(.25,.88,a);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24,.155,.062),recess*.77);
-  diffuseColor.a = smoothstep(.075, .99, a + margin * (.91*tuft + .46*(cloud-.5) - .165));
+  if (a != 1. || margin != 0.) {
+    float tuft = (roadNoise(p*17.)-.5)*nearby;
+    // Reduce wobble on laid stone, preserve the softer earth shoulder.
+    tuft *= vergeNoise;
+    float recess = 1.-smoothstep(.25,.88,a);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24,.155,.062),recess*.77);
+    diffuseColor.a = smoothstep(.075, .99, a + margin * (.91*tuft + .46*(cloud-.5) - .165));
+  }
 `;
 
 const edge = /* glsl */ `

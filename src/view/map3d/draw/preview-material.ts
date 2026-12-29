@@ -60,13 +60,17 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       '#include <common>\nuniform vec2 uSceneStyle;\nuniform float uSkyTime;\n#define CLOUD_TIME uSkyTime\n');
     if (surface === 'ground') {
       shader.fragmentShader = '#define HQ_TURF\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
-        float upness = max(0.,inverseTransformDirection(normal,viewMatrix).y);
         vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
         float shadeCloud = smoothstep(.51,.86, meadowNoise(skyUV));
         // Skylight still reaches the blue channel under a passing cloud.
         outgoingLight *= 1. - vec3(.156,.129,.073) * shadeCloud;
-        float frost = smoothstep(.58,.94,upness) * smoothstep(-.14,-.025,vGridW.y) * uSceneStyle.y;
-        outgoingLight = mix(outgoingLight, vec3(.77,.86,.96) * (.63 + .4 * clamp(length(reflectedLight.directDiffuse) / max(.01, length(diffuseColor.rgb)),0.,1.)), frost);
+        // Snow is a scene-wide switch. In daylight skip the normal
+        // transform and irradiance ratio on every land fragment.
+        if (uSceneStyle.y > 0.) {
+          float upness = max(0.,inverseTransformDirection(normal,viewMatrix).y);
+          float frost = smoothstep(.58,.94,upness) * smoothstep(-.14,-.025,vGridW.y) * uSceneStyle.y;
+          outgoingLight = mix(outgoingLight, vec3(.77,.86,.96) * (.63 + .4 * clamp(length(reflectedLight.directDiffuse) / max(.01, length(diffuseColor.rgb)),0.,1.)), frost);
+        }
         #include <opaque_fragment>
       `);
     }
