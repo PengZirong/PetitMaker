@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 import type { InstanceGroup } from '../layers/object-layer';
+import { hasVisiblePrefix } from '../layers/visible-models';
 import { crown, treeDetail, type TreeDetail } from './trees';
 import { leafPaint } from './leaves';
 import { varyTrees } from './variation';
-import { windBasis } from './wind';
+import { treeBounds, windBasis } from './wind';
 import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
 
 export interface VegetationOptions {
@@ -135,25 +136,6 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   return mat;
 }
 
-const windBounds = new WeakMap<THREE.BufferGeometry, THREE.Sphere>();
-
-function treeBounds(geometry: THREE.BufferGeometry): THREE.Sphere {
-  const cached = windBounds.get(geometry);
-  if (cached) return cached;
-  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-  const bounds = geometry.boundingSphere!.clone();
-  const flex = geometry.getAttribute('aFlex'), paint = geometry.getAttribute('aLeafPaint');
-  // Upper bounds for the two displacements in foliageMaterial at full wind.
-  const gust = 1.33 * Math.hypot(.80, .31), flutter = Math.hypot(.065, .166);
-  let drift = 0;
-  for (let i = 0; i < flex.count; i++) {
-    drift = Math.max(drift, flex.getX(i) * (gust + Math.max(0, paint.getZ(i)) * flutter));
-  }
-  bounds.radius += drift + .002;
-  windBounds.set(geometry, bounds);
-  return bounds;
-}
-
 function installTreePasses(mesh: THREE.InstancedMesh): () => void {
   // Rows at the end of a batch are often entirely behind the player. Trim just
   // that suffix during the colour draw, keeping IDs, uploads and casters intact.
@@ -163,7 +145,7 @@ function installTreePasses(mesh: THREE.InstancedMesh): () => void {
   mesh.onBeforeRender = function (...args) {
     beforeDraw.apply(this, args);
     instances = mesh.count;
-    if (!instances || !args[3].hasAttribute('aFlex')) return;
+    if (!instances || hasVisiblePrefix(mesh) || !args[3].hasAttribute('aFlex')) return;
     const camera = args[2], bounds = treeBounds(args[3]);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (; mesh.count > 0; mesh.count--) {

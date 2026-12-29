@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { VisibleModels } from '../../../view/map3d/layers/visible-models';
 import { writeMatrix, type InstanceGroup } from '../../../view/map3d/layers/object-layer';
 
@@ -13,7 +13,7 @@ function fixture() {
   const renderer = {} as THREE.WebGLRenderer;
   const geo = new THREE.BoxGeometry();
   const material = new THREE.MeshLambertMaterial();
-  const mesh = new THREE.InstancedMesh(geo, material, 16);
+  const mesh: THREE.InstancedMesh = new THREE.InstancedMesh(geo, material, 16);
   scene.add(mesh);
   for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, moved(i % 4 === 2 ? i/4 - 2 : 50 + i));
   const group: InstanceGroup = { geo, mesh, isModel: true, capacity: 16, instances: [], boundsStale: false };
@@ -133,4 +133,52 @@ it('culls an isolated expensive model while retaining the slot for shadow and pi
   writeMatrix(group, 0, moved(1));
   expect(draw()).toEqual([1]);
   mesh.geometry.dispose();
+});
+
+it('reuses a stationary selection until a lens, world transform, slot or bound changes', () => {
+  const { camera, group, mesh, draw } = fixture();
+  writeMatrix(group, 2, moved(-2));
+  writeMatrix(group, 14, moved(2));
+  const reads = vi.spyOn(mesh, 'getMatrixAt');
+  expect(draw()).toHaveLength(4);
+  expect(reads).toHaveBeenCalledTimes(16);
+  reads.mockClear();
+  expect(draw()).toHaveLength(4);
+  expect(reads).not.toHaveBeenCalled();
+  camera.zoom = 25;
+  camera.updateProjectionMatrix();
+  expect(draw()).toEqual([-.5,.5]);
+  mesh.position.x = 1.5;
+  expect(draw()).toEqual([-2,-.5]);
+  writeMatrix(group, 2, moved(-3.5));
+  expect(draw()).toEqual([-.5]);
+  mesh.geometry = new THREE.BoxGeometry(7,1,1);
+  expect(draw()).toHaveLength(4);
+  mesh.geometry.dispose();
+});
+
+it('clips interleaved trees at the wind envelope and rechecks it after a change of detail', () => {
+  const { mesh, group, draw, camera } = fixture();
+  const canopy = (flex: number) => {
+    const geo = new THREE.BoxGeometry(1,1,1).translate(0,1,0);
+    const n = geo.getAttribute('position').count;
+    geo.setAttribute('aFlex', new THREE.BufferAttribute(new Float32Array(n).fill(flex), 1));
+    geo.setAttribute('aLeafPaint', new THREE.BufferAttribute(new Float32Array(3*n), 3));
+    return geo;
+  };
+  // Slot 0 can bend into the right edge. Slot 1 sits inside the generic
+  // sphere around the foot, beyond the reach of a full gust.
+  const half = Math.atan(1/camera.projectionMatrix.elements[0]!);
+  const edge = (distance: number) => 10*Math.tan(half)+distance/Math.cos(half);
+  writeMatrix(group,0,moved(edge(1.02)));
+  writeMatrix(group,1,moved(edge(1.72)));
+  const detailed = canopy(.25), still = canopy(0);
+  mesh.geometry = detailed;
+  expect(draw()).toEqual([Math.fround(edge(1.02)),-1.5,-.5,.5,1.5]);
+  mesh.geometry = still;
+  expect(draw()).toEqual([-1.5,-.5,.5,1.5]);
+  expect(mesh.count).toBe(16);
+  expect(mesh.instanceMatrix.array[28]).toBe(Math.fround(edge(1.72)));
+  detailed.dispose();
+  still.dispose();
 });

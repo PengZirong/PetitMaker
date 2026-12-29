@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { VisibleModels } from '../../../view/map3d/layers/visible-models';
 import { makeState } from '../../_support/map-state';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
@@ -39,6 +40,16 @@ it('trims only trailing trees during a colour draw and keeps the complete shadow
   mesh.setMatrixAt(2, new THREE.Matrix4().makeTranslation(42, 0, 0));
   const matrices = mesh.instanceMatrix.array.slice();
   update(22);
+  expect(draw()).toBe(2);
+  // The scene's packed colour pass can remove the first slot too.
+  // A second static frame must not rescan the already-rejected suffix.
+  const visible = new VisibleModels();
+  visible.draw(groups, camera, () => expect(draw()).toBe(1));
+  const reads = vi.spyOn(mesh, 'getMatrixAt');
+  visible.draw(groups, camera, () => expect(draw()).toBe(1));
+  expect(reads).not.toHaveBeenCalled();
+  reads.mockRestore();
+  visible.reset(groups);
   expect(draw()).toBe(2);
   const shadowArgs: Parameters<typeof mesh.onBeforeShadow> = [
     renderer, scene, camera, new THREE.OrthographicCamera(), mesh.geometry, mesh.material, part,
