@@ -7,6 +7,9 @@ import { joinFallColumns } from '../../../view/map3d/geometry/terrain/fall-join'
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import { surfaceAt } from '../../../view/map3d/geometry/terrain/pick';
 import type { MeshData } from '../../../view/map3d/geometry/types';
+import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
+import { fallField } from '../../../view/map3d/water/fields';
+import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
 
 type Point = [number, number];
 function sideTriangles(mesh: MeshData, east: boolean) {
@@ -78,6 +81,35 @@ describe('adjacent waterfall profiles', () => {
     };
     expect(panel('W1')).toBe(0);
     expect(panel('M1')).toBeGreaterThan(0);
+  });
+
+  it('borrows both adjacent streams at panel boundaries even when the centre has two joins', () => {
+    const state = terrainOf(['M1 M1 M1 M1 M1', 'M1 W1 W1 W1 M1', '. W0 . W0 .']);
+    const sheets: FallSheet[] = [];
+    const { fall } = buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+    const middle = sheets.find(s=>s.joins?.length === 2)!;
+    expect(middle).toBeDefined();
+    const geo = toGeometry(fall,'fall');
+    fallField(geo,sheets);
+    const p = geo.getAttribute('position'), field = geo.getAttribute('aWaterField');
+    const pulse = geo.getAttribute('aPulse');
+    const column = new Map<string,number>();
+    const key = (i: number) => [p.getX(i),p.getY(i),p.getZ(i)].join(',');
+    for (let i=0;i<p.count;i++) if (!pulse.getZ(i)) column.set(key(i),i);
+    for (const panel of middle.joins!) {
+      const checked = new Set<string>();
+      for (let i=panel.start;i<panel.start+panel.weights.length;i++) {
+        const j = column.get(key(i));
+        if (j === undefined) continue;
+        expect(field.getX(i)).toBeCloseTo(field.getX(j),5);
+        expect(pulse.getX(i)).toBeCloseTo(pulse.getX(j),5);
+        expect(pulse.getY(i)).toBeCloseTo(pulse.getY(j),5);
+        expect([1,2]).toContain(pulse.getZ(i));
+        checked.add(key(i));
+      }
+      expect(checked.size).toBe(14);
+    }
+    geo.dispose();
   });
 
   it('splits a crossing instead of doubling transparent fragments', () => {

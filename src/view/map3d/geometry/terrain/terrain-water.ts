@@ -33,6 +33,7 @@ export interface FallSheet {
   out: readonly [number, number];
   landing: number;
   top: number;
+  joins?: { start: number; weights: number[]; lip: number; landing: number }[];
 }
 
 type FallJoin = { lip: Pt; landing: number };
@@ -43,7 +44,8 @@ type FallJoin = { lip: Pt; landing: number };
 function cascade(
   m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number],
   drop: { landing: number; top: number; ends: readonly [boolean, boolean] }, joins?: (FallJoin | undefined)[],
-): void {
+): FallSheet['joins'] {
+  let panels: FallSheet['joins'];
   const [b1, b2] = edge;
   const { landing, top } = drop;
   // Classic omits join metadata and retains its original flat sheet.
@@ -101,7 +103,12 @@ function cascade(
     [b1, b2].forEach((b, k) => {
       const edge = rows[k * columns]!;
       const peer = joins[k];
-      if (peer) joinFallColumns(m,edge,column(peer.lip,peer.landing,0),out,col);
+      if (peer) {
+        const start = m.positions.length/3;
+        const weights = joinFallColumns(m,edge,column(peer.lip,peer.landing,0),out,col);
+        const lip = peer.lip[0]*out[0] + peer.lip[1]*out[1] + FALL_PROUD;
+        if (weights.length) (panels ??= []).push({ start, weights, lip, landing: peer.landing });
+      }
       if (!drop.ends[k]) return;
       for (let j = 0; j < steps; j++) {
         const lo = edge[j+1]!, hi = edge[j]!;
@@ -117,6 +124,7 @@ function cascade(
   });
   const alpha = (m.alpha ??= []);
   while (alpha.length < m.positions.length / 3) alpha.push(FALL_OPACITY / WATER_OPACITY);
+  return panels;
 }
 
 /** The mountain at (x, y) as the block that can bank water: its own mass with its cuts, or under a
@@ -183,10 +191,10 @@ function emitWaterSide(
     }
     return false;
   }) as [boolean,boolean];
-  cascade(r.fall, edge, side.out, { landing, top: yTop, ends }, joins);
+  const panels = cascade(r.fall, edge, side.out, { landing, top: yTop, ends }, joins);
   if (r.onFall && yTop > landing) {
     const foot = (p: Pt): Pt => [p[0] + ox * FALL_PROUD, p[1] + oz * FALL_PROUD];
-    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing });
+    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, joins: panels });
   }
   if (r.beds) fallBacking(r, edge, { landing, tier });
 }

@@ -39,10 +39,10 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
     `);
   if (falling) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
     '#include <normal_fragment_maps>\n'+rollNormal);
-  const flow = falling ? 'varying vec2 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
+  const flow = falling ? 'varying vec3 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      ((falling ? 'attribute vec2 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
+      ((falling ? 'attribute vec3 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow + spillColour);
@@ -53,14 +53,17 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
 // flow direction over a longer distance for a faster stream. Preserve
 // the face normal on side caps, back views and below the bend.
 const rollNormal = /* glsl */ `
-if (uWaterFlags.z > .5 && vWaterField.y < .38) {
+if (uWaterFlags.z > .5 && (vWaterField.y < .38 || vPulse.z > .5)) {
   float advance = vPulse.y+.87*vWaterField.y;
   float bend = smoothstep(.054,.184+.198*vPulse.x,advance);
   vec3 face = vec3(vWaterField.z,0.,vWaterField.w);
   vec3 roll = normalize(mat3(viewMatrix)*mix(vec3(0.,1.,0.),face,bend));
   float aligned = smoothstep(.14,.81,dot(normal,roll));
   float influence = 1.-smoothstep(.067,.38,vWaterField.y);
-  normal = normalize(mix(normal,roll,.86*aligned*influence));
+  // A connecting ribbon shares the two jets' falling direction.
+  // Its geometric normal points along the lip, producing a dark slit.
+  if (vPulse.z > .5) normal = roll;
+  else normal = normalize(mix(normal,roll,.86*aligned*influence));
 }
 `;
 
@@ -445,7 +448,10 @@ if (uWaterFlags.z > .5) {
   // Use a world distance from the bed so tall drops do not stretch it.
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
   float scallop = .5+.5*cos(along*20.3+offset+.83*curtain+2.15*pocket);
-  float rise = .083+.102*surge+.061*scallop*fine+.039*thread;
+  // A narrow aerated eddy follows the seam between unequal jets.
+  // The excess spray goes to zero on both sides of the joining ribbon.
+  float foldMix = max(0.,4.*(vPulse.z-1.)*(2.-vPulse.z));
+  float rise = .083+.102*surge+.061*scallop*fine+.039*thread+.132*foldMix;
   float foot = 1.-smoothstep(.0,rise+.082,vWaterField.x);
   float air = 1.-smoothstep(.018,rise+.172*surge,vWaterField.x);
   // Follow the rolling shoulder, not a line at constant drop. Strong
@@ -471,6 +477,7 @@ if (uWaterFlags.z > .5) {
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
   float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
   float froth = white+.034*jet*folds+silk*(.018+.056*surge)*bend;
+  froth += foldMix*(.029+.141*silk)*bend;
   sheet *= .82+.23*sheetSeed+.17*curtain;
   sheet = mix(sheet,vec3(.63,.928,1.08),froth);
   // A translucent backing lies behind the brighter, scalloped fronts.
