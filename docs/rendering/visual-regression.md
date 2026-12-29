@@ -172,3 +172,7 @@ EXTRA_SCENES=1 node scripts/rendering/field-board.mjs "$root" 32 31
 ```
 
 [扩展存档评审](extended-scenes.md)提供了四份原始附件和各项取舍。单一中景只能反映这一视角可见的局部。
+
+## 十景录制
+
+[十景复测](ten-scenes.md)列出相机、存档和计时路径。新图使用 OUTINGS=1 生成，E/G/H/F 同一姿态下绘制两个不同分辨率的缓冲。脚本会拒绝相机矩阵、投影或分辨率不匹配的结果。视频与静帧分开计数。SHOW_CLASSIC=1 可在汇总图中并排查看玩家参照、原版和两代 HQ。

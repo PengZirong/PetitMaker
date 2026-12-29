@@ -116,3 +116,7 @@ M8 渲染提交 a06117777696406f4b3fbe9e327dafe601cc1a14。各开发及评审分
 - 同一工作树和参数下单独追加 `src/__tests__/spec/interface/place-delivery.test.tsx` 与 `src/__tests__/spec/interface/toy-share.test.tsx`，44 项全部通过，耗时 38.58 秒。未修改断言。两次运行有重叠，不能累加。记录见交付包 `reports/field32/unit32.log` 和 `unitRetry32.log`。
 
 交付包包括网页构建、源码、评审包和 60 秒对照影片，文件名前缀为 `PetitMaker-R32-`。网页包解压后以 dist 为静态根目录。评审包解压后按[图集步骤](visual-regression.md)打开 field95.html。
+
+## R41 十景取样
+
+从 0af4c4a7 继续，渲染提交 0c0a9b09，复拍脚本 726ef275。完成两份新存档回读，R40 新图补拍和 R41 十图独立计时。原版规则和拾取数据保持不变。扩展四景审图见 [R41 记录](district-review.md)，两景基线见[探索记录](outing-review.md)。R41 的 32 个测试文件 199 项通过。评审包组织、脚本入口和后续逐景结果见[十景复测](ten-scenes.md)。
