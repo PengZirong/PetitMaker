@@ -190,6 +190,17 @@ export function pavilion(parts: ModelPart[]): void {
     band([0,0],6,[1.664,2.278],[1.718,2.354],'#a3422d'),
     band([0,0],6,[1.718,2.354],[1.695,2.387],'#e5ad64'));
   for (const p of parts.slice()) {
+    // The floor closes each octagonal shoe. Use the former lid faces
+    // for a dark footing and stone shoulder under the brass collar.
+    if (p.shape==='cylinder' && p.seg===8 && p.pos[1]<.4) {
+      const [x,,z] = p.pos;
+      if (p.color==='#b0a9a5') {
+        Object.assign(p,band([x,z],8,[.232,.1417],[.224,.204],'#79665b'));
+        parts.push(band([x,z],8,[.224,.204],[.177,.3417],'#c3a98e'));
+      } else if (p.color==='#dbb58e') {
+        Object.assign(p,band([x,z],8,[.177,.3417],[.166,.396],'#df9b4b'));
+      }
+    }
     if (p.color==='#484b53') { p.color='#576477'; slateCourses(p,parts); }
     if (p.color==='#4b4d55') p.color='#394353';
     if (p.color==='#dbb58e') {

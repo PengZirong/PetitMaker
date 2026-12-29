@@ -22,17 +22,46 @@ const floret: Mesh = {
 };
 
 const enamel: Record<string,string> = {
-  '#beb6a9':'#e2bd88', '#b8ac96':'#936443', '#c3bcaf':'#fff2ca',
-  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#c47827',
-  '#c7d25a':'#e59735', '#e2e690':'#ffe37c', '#7c75d6':'#8956c3',
-  '#9790e0':'#9969ba', '#bdb8f0':'#e4bff7', '#a6a0ea':'#ceacf4', '#67bace':'#4bb8d6', '#a0d7df':'#b5ebee',
+  '#beb6a9':'#c68d56', '#b8ac96':'#72452c', '#c3bcaf':'#bc834f',
+  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#aa5b1f',
+  '#c7d25a':'#cc7426', '#e2e690':'#e7b752', '#7c75d6':'#8956c3',
+  '#9790e0':'#9969ba', '#bdb8f0':'#cd9fe1', '#a6a0ea':'#b790dc', '#67bace':'#4bb8d6', '#a0d7df':'#92d3de',
 };
 
+/** Roll the upper binding of the flower box over its five authored
+ * 24-point rings. Keep the outer wall and soil line in place. The
+ * narrow bevel picks up the light above a darker inner return. */
+function boxBinding(p: ModelPart, trim: ModelPart[]): void {
+  const mesh = p.mesh;
+  if (mesh?.vertices.length!==120) return;
+  const vertices = mesh.vertices.map(([x,y,z],i): ModelPart['pos']=>{
+    const ring = Math.floor(i/24);
+    if (ring===1) return [x,.752,z];
+    if (ring===2) return [x*.952,1,z*.952];
+    if (ring===3) return [x,.87,z];
+    return [x,y,z];
+  });
+  const side: Mesh['triangles'] = [], bead: Mesh['triangles'] = [], inner: Mesh['triangles'] = [];
+  for (const face of mesh.triangles) {
+    const first = Math.min(...face);
+    if (first>=48) inner.push(face);
+    else if (first>=24) bead.push(face);
+    else side.push(face);
+  }
+  p.mesh = {vertices,triangles:side};
+  trim.push({...p,color:'#dfac65',mesh:{vertices,triangles:bead}},
+    {...p,color:'#865238',mesh:{vertices,triangles:inner}});
+}
+
 export function daisyBox(parts: ModelPart[]): void {
+  const trim: ModelPart[] = [];
   for (const p of parts) {
+    if (p.color==='#c3bcaf') boxBinding(p,trim);
     if (p.shape==='petal' && enamel[p.color]) {
       p.shape = 'mesh';
       p.mesh = floret;
+      // A sliver of shade separates the ten petals around each head.
+      p.size = [p.size[0]*.86,p.size[1],p.size[2]];
     }
     if (p.shape==='sphere' && p.color==='#b98a52') {
       // Let the petals show around the pollen head even when looking
@@ -42,6 +71,7 @@ export function daisyBox(parts: ModelPart[]): void {
     }
     p.color = enamel[p.color] ?? p.color;
   }
+  parts.push(...trim);
   // Emerging leaves cover the gap between the raised rim and the
   // flowers, each rooted just below the soil within the original bowl.
   for (let j=0;j<10;j++) {

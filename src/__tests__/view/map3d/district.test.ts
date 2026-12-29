@@ -67,17 +67,23 @@ it('closes the turned edges of the roof leaves and smooths the exposed blade', a
   expect(vector(0).distanceTo(vector(2))).toBeGreaterThan(.06);
   // Sample both gaps above the fanlight from the terrace side view.
   // A change of lining colour alone cannot make these rays hit a leaf.
-  const leafCount = parts.filter(p=>p.mesh?.triangles===leaf.triangles).length;
-  expect(leafCount).toBeGreaterThan(0);
-  const firstLeaf = n.count/3-leafCount*leaf.triangles.length;
+  const leaves = parts.filter(p=>p.mesh?.triangles===leaf.triangles);
+  const firstLeaf = n.count/3-leaves.length*leaf.triangles.length;
   const mesh = new THREE.Mesh(geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
   const view = new THREE.Vector3(-.39,.41,-.83).normalize();
-  for (const x of [-.32,.42]) {
-    const eye = new THREE.Vector3(x,2.97,-1.25).addScaledVector(view,4);
+  function visibleLeaf(x: number, y: number, z: number) {
+    const eye = new THREE.Vector3(x,y,z).addScaledVector(view,4);
     const ray = new THREE.Raycaster(eye,view.clone().negate());
-    const hit = ray.intersectObject(mesh,false)[0];
-    expect(hit?.faceIndex).toBeGreaterThanOrEqual(firstLeaf);
+    const face = ray.intersectObject(mesh,false)[0]?.faceIndex;
+    if (face==null || face<firstLeaf) return undefined;
+    return leaves[Math.floor((face-firstLeaf)/leaf.triangles.length)];
   }
+  for (const x of [-.32,.42]) expect(visibleLeaf(x,2.97,-1.25)).toBeDefined();
+  // Both shoulders must be on the same crown leaf. Intersecting side
+  // leaves used to cut rectangular notches out of these two positions.
+  const crown = leaves.find(p=>Math.abs(p.pos[0])<.05 && p.pos[2]<-1 && p.pos[1]>3.2);
+  expect(crown).toBeDefined();
+  for (const x of [-.23,0,.23]) expect(visibleLeaf(x,2.8,-1.52)).toBe(crown);
   mesh.material.dispose();
   geo.dispose();
 });
@@ -156,7 +162,7 @@ it('bounds the curved slate and ceramic tessellation and keeps source data uncha
     expect(geo.boundingBox!.min.y).toBeCloseTo(original.boundingBox!.min.y,4);
     expect(geo.boundingBox!.max.y).toBeCloseTo(original.boundingBox!.max.y,4);
     expect(geo.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
-    expect(geo.getAttribute('position').count/3).toBeLessThan(id===PLANTER ? 2400 : 4700);
+    expect(geo.getAttribute('position').count/3).toBeLessThan(id===PLANTER ? 2400 : 4550);
     expect(JSON.stringify(getSpec(id))).toBe(source);
     geo.dispose();
   }
@@ -186,6 +192,11 @@ it('keeps the three small garden details in the original pick shell and within o
     expect(detail.boundingBox!.max.y,key).toBeCloseTo(geo.boundingBox!.max.y,4);
     const delta = (detail.getAttribute('position').count - geo.getAttribute('position').count)/3;
     expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -860 : id.startsWith('outdoor-') ? -24 : 0);
+    if (id==='greenery-colorful-daisy-box') {
+      // Leave headroom in linear albedo for sunlight on the pale petals
+      // and the top of the binding, before lighting and tonemapping.
+      expect(detail.getAttribute('color').array.every(x=>x>=0 && x<=.82)).toBe(true);
+    }
     expect(detail.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(snapshot);
     layer.update(groups,32);

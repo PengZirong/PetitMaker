@@ -100,37 +100,41 @@ export function eaveBead(p: ModelPart): ModelPart | undefined {
   return {...p,mesh:{vertices,triangles},color};
 }
 
-// The roof leaves face local +Z. Three cross sections have a narrow
-// raised midrib between the two lobes. A single fan seals the underside
-// against the same outline, including the root and the tapered tip.
-const blade: Point[] = [];
-for (let i=0; i<10; i++) {
-  if (i%5!==4) blade.push([i,i+1,i+6],[i,i+6,i+5]);
-}
-for (let i=10; i<14; i++) blade.push([i,i+1,15]);
-const outline = [0,1,2,3,4,9,14,15,10,5];
+// Each +Z-facing blade has a short root, a raised vein through the
+// two broadest sections, a pair of rolled shoulders and a tapered tip.
+// The underside closes against the same perimeter with a single fan.
+const blade: Point[] = [
+  [0,1,4],[0,4,3],[1,5,4],[1,6,5],[1,2,6],[2,7,6],
+  [3,4,9],[3,9,8],[4,5,10],[4,10,9],[5,6,10],[6,11,10],[6,7,11],[7,12,11],
+  [8,9,13],[9,15,13],[9,10,15],[10,11,15],[11,14,15],[11,12,14],
+];
+const outline = [0,1,2,7,12,14,15,13,8,3];
 const back = outline.map((a,i): Point=>[a,16,outline[(i+1)%outline.length]!]);
 const faces = [...blade,...back];
-const bladeLight = [.47,.89,1.11,.95];
-const veinLight = [.01,.095,.52,.16,-.099];
+const bladeLight = [
+  .45,.69,.46, .765,.93,1.33,.985,.707, .946,1.19,1.52,1.23,.887, 1.065,.99,.847,
+];
+const warmth = [0,0,0,.043,.043,.043,.043,.043,.097,.097,.097,.097,.097,.154,.154,.144];
 
-// At the arched ends adjacent leaves fan apart above the opening.
-// Broaden their shoulders and keep their roots up against the course
-// above. Side leaves overlap along a straight run and can stay narrow.
-const field = [[0,.278,.16],[.46,.518,.64],[.79,.396,.43]] as const;
-const apron = [[0,.446,.30],[.425,.58,.75],[.776,.445,.57]] as const;
-function roofLeaf(turn: number, eave: boolean): Mesh {
-  const vertices: Point[] = [];
-  for (const [y,w,bend] of eave ? apron : field) {
+function roofLeaf(turn: number, eave: boolean, lift: number): Mesh {
+  const root = eave ? .446 : .273;
+  const base = eave ? .028 : -.31;
+  const vertices: Point[] = [[-root,-.035*turn,base],[0,0,.265],[root,.035*turn,base]];
+  for (const [y,w,bend] of [[.395,eave ? .563 : .514,.71],[.675,eave ? .513 : .462,.638]] as const) {
     const x = turn*(y*y-.4*y)*.14;
-    const twist = turn*y*(eave ? .13 : .216);
-    const edge = bend-(eave ? .355 : .57);
-    const vein = .059*w;
-    vertices.push([x-w,y-.044*turn,edge+twist],
-      [x-vein,y,bend-.067],[x,y,bend],[x+vein,y,bend-.067],
-      [x+w,y+.044*turn,edge-twist]);
+    const twist = turn*y*(eave ? .114 : .203);
+    const spine = bend+lift;
+    const edge = spine-(eave ? .385 : .572);
+    const vein = .061*w;
+    vertices.push([x-w,y-.038*turn,edge+twist],
+      [x-vein,y,spine-.067],[x,y,spine],[x+vein,y,spine-.067],
+      [x+w,y+.038*turn,edge-twist]);
   }
-  vertices.push([.118*turn,1,.054+.31*turn],[0,.48,-.391]);
+  const x = .081*turn, w = eave ? .32 : .294;
+  const roll = lift+(eave ? .294 : .039);
+  vertices.push([x-w,.894-.032*turn,roll+.113*turn],
+    [x+w,.894+.032*turn,roll-.113*turn],
+    [.109*turn,1,lift+.177+.176*turn],[0,.48,lift-.391]);
   return {vertices,triangles:faces};
 }
 
@@ -156,16 +160,13 @@ function shadeLeaves(geo: BufferGeometry, offset: number): void {
       sum[i] = x/length; sum[i+1] = y/length; sum[i+2] = z/length;
     }
     for (const tri of faces) for (const index of tri) {
-      let light = .57, warmth = 0;
+      let light = .54, rim = 0;
       if (offset<v) {
         n.setXYZ(offset,sum[index*3]!,sum[index*3+1]!,sum[index*3+2]!);
-        const col = index%5;
-        // Shafts of light along the ribs, cool sockets at the roots.
-        const row = Math.floor(index/5);
-        light = bladeLight[row]! + veinLight[col]!;
-        warmth = .073*row;
+        light = bladeLight[index]!;
+        rim = warmth[index]!;
       }
-      c.setXYZ(offset,c.getX(offset)*(light+warmth),c.getY(offset)*light,c.getZ(offset)*(.13+.845*light));
+      c.setXYZ(offset,c.getX(offset)*(light+rim),c.getY(offset)*light,c.getZ(offset)*(.13+.845*light));
       offset++;
     }
   }
@@ -206,11 +207,17 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
     }
     if (p.shape!=='petal' || (p.rotX??0)>=0 || p.size[0]<.51 || p.size[2]<.11 || p.pos[1]<1.27) continue;
     const turn = Math.sin(p.pos[0]*13.2+p.pos[2]*8.6);
-    const eave = vault!==undefined && Math.abs(p.pos[2]-vault.pos[2])>1.49;
-    const mesh = roofLeaf(turn,eave);
+    const setback = vault ? Math.abs(p.pos[2]-vault.pos[2]) : 0;
+    const eave = setback>1.49;
     // Stop the centre leaf above the round fanlight.
     const clearance = eave ? Math.max(0,1-Math.abs(p.pos[0])/1.42) : 0;
-    const length = 1.013-clearance*(p.pos[2]<0 ? .187 : .088);
+    // The crown laps over the two sloping neighbours. Stand it clear
+    // of both shoulders without pulling its root out of the vault.
+    const mesh = roofLeaf(turn,eave,.86*clearance*clearance);
+    // Short upper leaves bridge the seam across the springing of
+    // the arch. Keep their roots fixed while the tips overlap it.
+    const overhang = setback>.95 && !eave && p.pos[1]>3.15 && p.size[1]<.8 ? .164 : 0;
+    const length = 1.013+overhang-clearance*(p.pos[2]<0 ? .151 : .08);
     leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
     parts.splice(i,1);
   }
