@@ -1,4 +1,4 @@
-import { makeState } from '../../_support/map-state';
+import { makeState, setTerrain } from '../../_support/map-state';
 import { buildRoadTrimMeshes } from '../../../view/map3d/geometry/roads/road-mesh';
 import { roadMaterialSettled } from '../../../view/shared/road/material';
 import { trailOutline } from '../../../view/map3d/geometry/roads/trail';
@@ -8,7 +8,7 @@ import { world } from '../../spec/_world';
 import { RoadLandings } from '../../../view/map3d/geometry/roads/landings';
 import { ROAD_DECAL_LIFT, surfaceY } from '../../../view/map3d/geometry/coords';
 import { objectElevation } from '../../../state/objects/object-geometry';
-import type { PlacedObject } from '../../../core/model/types';
+import { TerrainType, type PlacedObject } from '../../../core/model/types';
 
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
@@ -185,5 +185,69 @@ it('bridges only the uphill half-cell at a facing park stair, including rotation
     expect(land.tread(a,b,p(edge+gap,6),y)).toBeUndefined();
     expect(land.tread(a,p(edge+.5,8),inner,y)).toBeUndefined();
     expect(land.tread(a,p(edge,9),inner,y)).toBeUndefined();
+  }
+});
+
+it('covers a buried second tread once per level crossing, only beside a facing HQ road', async () => {
+  await roadMaterialSettled();
+  for (const rotation of [0, 90, 180, 270] as const) {
+    const state = makeState();
+    const vertical = rotation % 180 === 0;
+    const reverse = rotation >= 180;
+    const position = (along: number, across: number) => vertical
+      ? { x: across, y: along } : { x: along, y: across };
+    for (let i = 0; i < 3; i++) for (let j = 6; j <= 8; j++) {
+      const p = position(reverse ? 7+i : 5-i, j);
+      setTerrain(state, p.x, p.y, TerrainType.Mountain, 1);
+    }
+    state.objects.set('flight', { id: 'flight', catalogId: 'ramp-park-steps',
+      position: position(4.5,6), elevation: 1, rotation });
+    for (const j of [6,7]) {
+      const id = 'p'+j;
+      state.objects.set(id, { id, catalogId: 'path-cobblestone',
+        position: position(reverse ? 8 : 3,j), elevation: 1, rotation: 0 });
+    }
+    const build = (preview = true, hidden?: Set<number>) => buildRoadTrimMeshes(state, hidden,
+      undefined, undefined, { surface: preview ? previewRoadSurface : undefined });
+    expect(build(false).some(p => p.mound)).toBe(false);
+    expect(build(true,new Set([1]))).toHaveLength(0);
+    const caps = build().filter(p => p.mound);
+    expect(caps).toHaveLength(1);
+    const mesh = caps[0]!.mesh;
+    const pts = Array.from({ length: mesh.positions.length / 3 }, (_, i) =>
+      new THREE.Vector3().fromArray(mesh.positions, i * 3));
+    const above = pts.filter(p => p.y > 1);
+    const span = above.map(p => (reverse ? 7.5 : -4.5) + (reverse ? -1 : 1) * (vertical ? p.z+10 : p.x+10));
+    expect(Math.min(...span)).toBeLessThan(.53);
+    expect(Math.max(...span)).toBeGreaterThan(1);
+    const normals = [];
+    for (let i = 0; i < mesh.index.length; i += 3) {
+      const [a,b,c] = mesh.index.slice(i,i+3).map(j => pts[j]!);
+      normals.push(new THREE.Triangle(a,b,c).getNormal(new THREE.Vector3()));
+    }
+    // Seven staggered cap stones with two upward triangles each.
+    expect(normals.filter(n => n.y > .999)).toHaveLength(14);
+    expect(normals.every(n => n.length() > .99 && n.y >= 0)).toBe(true);
+  }
+});
+
+it('tucks the facing cobbles under both lightwood end boards only within the bridge width', () => {
+  const state = makeState();
+  const y = surfaceY(0) + ROAD_DECAL_LIFT;
+  for (const rotation of [0,90] as const) {
+    state.objects.set('span', { id: 'span', catalogId: 'bridge-light-wood', position: { x: 4, y: 4 },
+      rotation, spanLength: 5, elevation: 0 });
+    const p = (a: number, b: number): Pt => rotation === 0 ? [a,b] : [b,a];
+    const land = new RoadLandings(state, { x: 0, z: 0 });
+    for (const [plane, sign] of [[4,1],[9,-1]] as const) {
+      const a = p(plane,4), b = p(plane,5), inset = p(plane-sign,4);
+      const edge = plane + sign*.02;
+      expect(land.coverage(p(plane,4.5), y)).toBe(1);
+      expect(land.coverage(p(plane,3.5), y)).toBe(0);
+      expect(land.tread(a,b,inset,y)).toEqual([b,a,p(edge,4),p(edge,5)]);
+      expect(land.tread(a,b,inset,y+1)).toBeUndefined();
+      expect(land.tread(a,p(plane,3),inset,y)).toBeUndefined();
+    }
+    expect(land.caps.index).toHaveLength(0);
   }
 });
