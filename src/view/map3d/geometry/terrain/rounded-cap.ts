@@ -1,9 +1,11 @@
 import type { MeshData } from '../types';
+import { getCell } from '../../../../core/model/grid-model';
+import { TerrainType } from '../../../../core/model/types';
 import { layerToY, waterSurfaceY } from '../coords';
 import type { Pt } from '../../../shared/terrain/quadrant-poly';
 import type { Region } from './terrain-geometry';
-import { basinWall } from './terrain-water-faces';
-import { terrainColor, type Rgb } from '../../draw/palette';
+import { basinWall, clearSurface, bedY, SLAB_BED_Y } from './terrain-water-faces';
+import { terrainColor, waterColor, bedColor, type Rgb } from '../../draw/palette';
 import { quad } from '../mesh-emit';
 
 type Point = [number, number, number];
@@ -89,15 +91,46 @@ export function emitPoolBend(r: Region, tier: number, [x, z]: Pt, [nx, nz]: Pt, 
   return { shift: [tx*REACH, tz*REACH], crown };
 }
 
+// At an outside turn the bank owns both tangent points. Keep a
+// short straight reach even opposite an inside bend (.46 cells).
+export const POOL_TURN = .44;
+
+/** The same four samples decide where each adjacent water cell stops
+ * its straight basin liner, including across bucket boundaries. */
+export function poolTurn(r: Region, x: number, z: number, dx: number, dz: number, tier: number): boolean {
+  if (!r.rounded || !r.solid.uv || !r.beds) return false;
+  const full = (i: number, j: number, type: TerrainType) => {
+    const t = getCell(r.state.cells,i,j)?.terrain;
+    return t?.type === type && t.elevation === tier && !t.patchOnly && !t.corners?.some(c=>c!=='square');
+  };
+  return full(x,z,TerrainType.Mountain) && full(x+dx,z,TerrainType.Water)
+    && full(x,z+dz,TerrainType.Water) && full(x+dx,z+dz,TerrainType.Water);
+}
+
+// Extend only the visible water and its unlit bed into the space
+// vacated by the roll. The editable corner and surfaceAt stay square.
+function wetCorner(r: Region, tier: number, corner: Pt, a: Point, b: Point): void {
+  const [x,z] = corner;
+  const surface = waterSurfaceY(tier), floor = tier === 1 ? SLAB_BED_Y : bedY(tier);
+  const sector = (mesh: MeshData, y: number, col: Rgb) =>
+    triangle(mesh, [x,y,z], [b[0],y,b[2]], [a[0],y,a[2]], col);
+  const start = r.water.positions.length/3;
+  sector(r.water,surface,waterColor());
+  clearSurface(r.water,start);
+  sector(r.under,floor,bedColor());
+  basinWall(r,[[a[0],a[2]],[b[0],b[2]]],corner,tier);
+}
+
 interface CapEdges {
   exposed: readonly boolean[];
   seal: readonly boolean[];
   round?: readonly number[];
   bends?: readonly (PoolBend | undefined)[];
+  pool?: { r: Region; tier: number; turns: readonly boolean[] };
 }
 
 export function roundedCap(
-  mesh: MeshData, [x, height, z]: Point, color: Rgb, { exposed, seal, round = [], bends }: CapEdges,
+  mesh: MeshData, [x, height, z]: Point, color: Rgb, { exposed, seal, round = [], bends, pool }: CapEdges,
 ): void {
   const [west, east, north, south] = exposed;
   const open = [west, south, east, north];
@@ -110,21 +143,23 @@ export function roundedCap(
     const ring = corners.map((point, i): Point[] => {
       const shift = bends?.[i]?.shift;
       if (shift) return [[point[0] + shift[0], y, point[2] + shift[1]]];
-      if ((round[i] ?? -1) < 0 || !previous.length) return [point];
-      const cx = x + (i < 2 ? CAP_RADIUS : 1 - CAP_RADIUS);
-      const cz = z + (i === 0 || i === 3 ? CAP_RADIUS : 1 - CAP_RADIUS);
-      const r = CAP_RADIUS - inset;
+      const outer = pool?.turns[i];
+      if (!outer && ((round[i] ?? -1) < 0 || !previous.length)) return [point];
+      const radius = outer ? POOL_TURN : CAP_RADIUS;
+      const cx = x + (i < 2 ? radius : 1 - radius);
+      const cz = z + (i === 0 || i === 3 ? radius : 1 - radius);
+      const r = radius - inset;
       return turns[i]!.map(([dx, dz]) => [cx + dx * r, y, cz + dz * r]);
     });
     if (!previous.length) {
-      if (!bends) quad(mesh, corners, color);
+      if (!bends && !pool) quad(mesh, corners, color);
       else {
         // Keep the grid corner on the dry side and the tangent on the
         // wet side. The complete perimeter meets both adjoining caps.
         const center: Point = [x + .5, y, z + .5];
-        const rim = corners.flatMap((p, i) => {
-          const turn = bends[i];
-          if (!turn) return [p];
+        const rim = ring.flatMap((points, i) => {
+          const turn = bends?.[i];
+          if (!turn) return points;
           return open[i] ? [...turn.crown].reverse() : turn.crown;
         });
         for (let i = 0; i < rim.length; i++) triangle(mesh, center, rim[i]!, rim[(i+1)%rim.length]!, color);
@@ -138,6 +173,14 @@ export function roundedCap(
         if (prev.length === 1) triangle(mesh, prev[0]!, a, b, color);
         else quad(mesh, [prev[k - 1]!, a, b, prev[k]!], color);
         if (inset === 0) {
+          if (pool?.turns[i]) {
+            const { r, tier } = pool;
+            const floor = layerToY(tier-1);
+            markLanding(mesh,height,waterSurfaceY(tier));
+            quad(mesh, [a, [a[0],floor,a[2]], [b[0],floor,b[2]], b], color);
+            wetCorner(r,tier,[i < 2 ? x : x+1, i === 0 || i === 3 ? z : z+1],a,b);
+            continue;
+          }
           const floor = round[i]!, bottom = layerToY(floor);
           const lowA: Point = [a[0], bottom, a[2]], lowB: Point = [b[0], bottom, b[2]];
           for (let e = floor + 1; layerToY(e) <= height; e++) {

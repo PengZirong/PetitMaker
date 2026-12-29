@@ -15,7 +15,7 @@ import type { MeshData } from '../types';
 import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, rimFace, stillSide } from './terrain-water-faces';
-import { CAP_RADIUS, markLanding, emitPoolBend, roundedCap, type PoolBend } from './rounded-cap';
+import { CAP_RADIUS, poolTurn, POOL_TURN, markLanding, emitPoolBend, roundedCap, type PoolBend } from './rounded-cap';
 import { massTop, recessesBeside } from './ground-top';
 
 /** The top of the ground that hides a wall standing against the cell at (x, y) on its whole width: a
@@ -223,9 +223,14 @@ function emitColumn(r: Region, at: CellAt, top: number, patchOnly = false): void
   };
   const round = r.rounded ? [convex(-1, -1), convex(-1, 1), convex(1, 1), convex(1, -1)] : [];
   let bends: PoolBend[] | undefined;
+  let turns: boolean[] | undefined;
   const wallEnd = ([px, pz]: Pt, [qx, qz]: Pt, dx: number, dy: number, bank: boolean): Pt => {
     const i = px === x0 ? (pz === z0 ? 0 : 1) : (pz === z0 ? 3 : 2);
     if (bank && solid.uv && !patchOnly) {
+      if (poolTurn(r,x,y,px===x0 ? -1 : 1,pz===z0 ? -1 : 1,top)) {
+        (turns ??= [])[i] = true;
+        return [px + POOL_TURN*(qx-px), pz + POOL_TURN*(qz-pz)];
+      }
       // Three uncut banks at the pool's own tier. The second bank
       // checks the same four cells, including the dry diagonal.
       const tx = qx - px, tz = qz - pz;
@@ -265,7 +270,7 @@ function emitColumn(r: Region, at: CellAt, top: number, patchOnly = false): void
       !!other.corners?.some(c => c !== 'square') || massTop(state, x + dx, y + dy) >= top;
   };
   roundedCap(solid, [x0, yTop, z0], terrainColor(top), {
-    exposed, seal: [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)], round, bends,
+    exposed, seal: [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)], round, bends, pool: turns && { r, tier: top, turns },
   });
 }
 

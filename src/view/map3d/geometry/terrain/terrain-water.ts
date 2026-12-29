@@ -20,6 +20,7 @@ import { basinWall, bedUnder, bedY, clearSurface, middleOf, stillSide } from './
 import { emitStrata, neighborsOf, pushBevelQuads, pushRevealBacking } from './terrain-mountain';
 import { FALL_PROUD, crownOffset, fallPulse, landingOffset } from './fall-profile';
 import { joinFallColumns } from './fall-join';
+import { poolTurn, POOL_TURN } from './rounded-cap';
 import { fallRecess, fallSides, massTop } from './ground-top';
 
 const LANDING_REACH = 0.25; // how far past its lip a fall is asked what it lands on
@@ -278,7 +279,17 @@ function emitCellSide(
   }
   const floor = waterSideFloor(bankAt(state, nx, ny));
   if (floor >= yTop) {
-    if (basin) basinWall(r, side.edge, centre, tier);
+    if (basin && r.rounded && side.back === 0) {
+      // The rounded mountain emits the curved basin liner. Shorten the
+      // two straight liners so the pointed corner cannot show through.
+      const tip = (p: Pt): Pt => {
+        const tx = dx ? 0 : (p[0]-centre[0])*2;
+        const tz = dy ? 0 : (p[1]-centre[1])*2;
+        if (Math.abs(tx+tz) !== 1 || !poolTurn(r,nx,ny,tx-dx,tz-dy,tier)) return p;
+        return [p[0]-tx*POOL_TURN,p[1]-tz*POOL_TURN];
+      };
+      basinWall(r,[tip(side.edge[0]),tip(side.edge[1])],centre,tier);
+    } else if (basin) basinWall(r, side.edge, centre, tier);
     return;
   }
   emitWaterSide(r, at, tier, { edge: side.edge, falls: side.pours(), out: side.out, floor, back: side.back });
