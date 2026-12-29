@@ -3,7 +3,7 @@
  * shoreline skirt, a sea cell's surface over its floor, and the sea strips that complete the map
  * frame. No three.js.
  */
-import type { GridState } from '../../../../core/model/types';
+import { TerrainType, type GridState } from '../../../../core/model/types';
 import { GRASS_ZONE, isSandZone, type CellZone } from '../../../../core/game/zones';
 import { rimGrassQuarters } from '../../../../core/model/planet/shore';
 import { getCell } from '../../../../core/model/grid-model';
@@ -59,6 +59,19 @@ function voidAt(state: GridState, nx: number, ny: number): boolean {
   return !c || zoneSurface(c.zone) === 'sea';
 }
 
+/** A placement-grid slab spans one quarter of each of four offset columns.
+ *  Omit its buried top only when all four are intact, after the visibility
+ *  clamp. Always keep the skirt and any cuts, fillets and shore geometry. */
+function buriedSlab(state: GridState, x: number, y: number): boolean {
+  for (let row = y; row <= y + 1; row++) {
+    for (let col = x; col <= x + 1; col++) {
+      const t = getCell(state.cells, col, row)?.terrain;
+      if (t?.type !== TerrainType.Mountain || t.elevation < 1 || t.patchOnly || t.corners) return false;
+    }
+  }
+  return true;
+}
+
 /** The land slab of a cell, cut by the riverbed where ground water runs, with an underground skirt
  *  on its void-facing sides. */
 export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
@@ -76,7 +89,8 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
       quad(ground, [[qx0, SLAB, qz0], [qx0, SLAB, qz1], [qx1, SLAB, qz1], [qx1, SLAB, qz0]], grassQuarters & (1 << q) ? gc : zc);
     }
   } else if (!pieces) {
-    if (!(r.rounded && r.solid.uv && isSandZone(zone) && beachCrest(r,at))) {
+    const buried = r.solid.uv && zone === GRASS_ZONE && buriedSlab(state, x, y);
+    if (!buried && !(r.rounded && r.solid.uv && isSandZone(zone) && beachCrest(r,at))) {
       quad(ground, [[gx0, SLAB, gz0], [gx0, SLAB, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
     }
   } else for (const piece of pieces) {

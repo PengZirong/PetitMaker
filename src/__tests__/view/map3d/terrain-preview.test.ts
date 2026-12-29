@@ -4,6 +4,7 @@ import { makeState, setTerrain, setZone } from '../../_support/map-state';
 import { terrainOf } from '../../_support/terrain-walls';
 import { TerrainType } from '../../../core/model/types';
 import { OFF_MAP_ZONE } from '../../../core/game/zones';
+import { visibilityView } from '../../../view/map3d/geometry/terrain/visibility-view';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
 import { groundControls } from '../../../view/map3d/draw/ground-material';
@@ -45,6 +46,39 @@ describe('terrain preview', () => {
     expect(mesh.uv!.length).toBe(mesh.positions.length/3*2);
   });
 
+  it('continues the lower turf line around all four convex turns without a false shelf halfway up', () => {
+    const state = terrainOf(['M1 M1 M1', 'M1 M3 M1', 'M1 M1 M1']);
+    const mesh = buildChunkTerrain(state, 0, 0, true).solid;
+    const seams = new Set<string>();
+    const positions = vertices(mesh);
+    const marks = mesh.uv!;
+    // Every vertex at the foot of the tall wall shares a landing marker,
+    // including the duplicated vertices of the straight and curved sections.
+    positions.forEach((v, i) => {
+      if (marks[2*i] !== 3) return;
+      const landing = marks[2*i+1]!;
+      if (v.y > 2) expect(landing).toBe(0);
+      if (v.y !== 1) return;
+      const key = [v.x, v.z].map(n => n.toFixed(5)).join(',');
+      seams.add(key);
+      expect(landing).toBe(-1);
+    });
+    expect(seams.size).toBeGreaterThan(8);
+    expect(marks.length).toBe(positions.length * 2);
+  });
+
+  it('culls one buried slab under four columns and restores it on a cut or layer peel', () => {
+    const state = terrainOf(['M1 M1', 'M1 M1']);
+    const count = (cells: typeof state, hq: boolean) => buildChunkTerrain(cells, 0, 0, hq).ground.index.length;
+    const plain = terrainOf(['. .', '. .']);
+    const all = count(plain, true);
+    expect(count(state, false)).toBe(count(plain, false));
+    expect(count(state, true)).toBe(all - 6);
+    expect(count(visibilityView(state, new Set([1])), true)).toBe(all);
+    const trimmed = terrainOf(['M1 M1', 'M1 M1[f/s/s/s]']);
+    expect(count(trimmed, true)).toBe(all);
+  });
+
   it('preserves manual cut geometry and the complete water and waterfall buffers', () => {
     const state = terrainOf(['M2[f/s/s/s] W2 W1 W0']);
     const classic = buildChunkTerrain(state, 0, 0);
@@ -55,6 +89,18 @@ describe('terrain preview', () => {
     expect(preview.under).toEqual(classic.under);
     expect(classic.ground.uv).toBeUndefined();
     expect(classic.solid.uv).toBeUndefined();
+  });
+
+  it('checks all four buckets before dropping a slab at a chunk corner', () => {
+    const state = makeState(32, 32);
+    const count = () => buildChunkTerrain(state, 0, 0, true).ground.index.length;
+    const before = count();
+    setTerrain(state, 15, 15, TerrainType.Mountain, 2);
+    setTerrain(state, 16, 15, TerrainType.Mountain, 1);
+    setTerrain(state, 15, 16, TerrainType.Mountain, 1);
+    expect(count()).toBe(before);
+    setTerrain(state, 16, 16, TerrainType.Mountain, 1);
+    expect(count()).toBe(before - 6);
   });
 
   it('matches bank weights at the shared edge of two independently meshed buckets', () => {

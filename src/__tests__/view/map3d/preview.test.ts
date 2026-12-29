@@ -27,7 +27,7 @@ describe('3D preview', () => {
     for (let mask = 0; mask < 16; mask++) {
       const mesh = emptyMesh();
       const sides = [1, 2, 4, 8].map(bit => !!(mask & bit));
-      roundedCap(mesh, -1, 2, 3, sides, [.4, .8, .3], [true, true, true, true]);
+      roundedCap(mesh, [-1, 3, 2], [.4, .8, .3], { exposed: sides, seal: [true, true, true, true] });
       expect(mesh.colors.length).toBe(mesh.positions.length);
       const points = mesh.positions;
       const vertices = Array.from({ length: points.length / 3 }, (_, i) => new THREE.Vector3().fromArray(points, i * 3));

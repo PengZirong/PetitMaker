@@ -1,4 +1,5 @@
 import { GROUND_SLAB_Y, WATER_RECESS } from '../geometry/coords';
+import { terraceFace } from './terrace-material';
 import { Vector2, type Material } from 'three';
 
 export interface TerrainOptions {
@@ -66,7 +67,9 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
   float foot = 0.;
   // Broad sunlit lawns account for most of the screen. Reserve mineral
   // grain, sediment veins, root fringes and inclusions for exposed edges.
-  if (top < 1.) {
+  if (top < 1. && vBank.x >= .5) {
+    ${terraceFace}
+  } else if (top < 1.) {
     float fringe = meadowNoise(vec2((p.x+p.z)*17. + grain*1.36, p.y*2.3));
     float lip = .218 + (.092 * (grain - .5) + .084 * (fringe - .5) + .048 * (landPatch - .5)) * detail;
     float feather = .008 + min(.06, footprint * .54);
@@ -108,63 +111,63 @@ if (diffuseColor.g > max(diffuseColor.r, diffuseColor.b)) {
     vec3 roots = mix(vec3(.238,.122,.042),vec3(.329,.245,.081),fringe);
     lawn = mix(lawn,roots,heel*smoothstep(.26,.79,wetEdge)*.84);
     lawn *= 1.-vec3(.47,.48,.29)*smoothstep(.53,1.07,wetEdge)*heel;
-    // Tiny blades along the adjoining terrace climb the exposed rock face.
-    float landing = vBank.y < 0. ? -vBank.y : (vBank.x >= 1. ? .08 : .0);
-    float rootLine = p.y - landing + (.5-fringe)*.092 + (.5-grain)*.037;
+    float rootLine = p.y + (.5-fringe)*.092 + (.5-grain)*.037;
     foot = (1.-smoothstep(.027,.073,rootLine)) * uLand.x;
     lawn = mix(lawn, vec3(.121,.346,.026) * (.9+.24*grain), foot*(1.-top)*(1.-damp));
   }
-  // Use the same tilted blade marks for both pigment and partial occlusion.
-  // Leave the cliff, submerged bed and sandy side of the shore undisturbed.
-  bladeShade = top * (1.-damp) * detail *
-    (.64*(grain-.5) + .44*(tips-shade)*fine + .15*(landPatch-.5));
-  // Retain broad variations beyond the instanced meadow window. A low,
-  // broken band of seed heads is filtered before it can alias in the distance.
-  // Overlap the geometry window. Strips of warmer seed heads and cooler
-  // hollows stay attached to world space as the camera pitches forward.
-  float fieldScale = (.24 + .76*smoothstep(.024,.116,footprint + .031*(landPatch-.5))) * top * (1.-damp) * uLand.y;
-  vec2 pasture = soil * .117;
-  float hollow = meadowNoise(soil*.064+vec2(6.13,8.7));
-  float meadow = meadowNoise(pasture + .17 * landPatch + .54*hollow);
-  lawn *= mix(vec3(.87,.94,1.06),vec3(1.09,1.02,.91),hollow*fieldScale+.5*(1.-fieldScale));
-  float seedHead = smoothstep(.68,.92,grain) * smoothstep(.39,.68,meadow);
-  lawn = mix(lawn, lawn * mix(vec3(.56,.72,.97),vec3(1.25,1.102,.87),smoothstep(.17,.82,meadow))
-    + seedHead * vec3(.15,.126,.022), fieldScale);
-  float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
-  float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
-  lawn += fieldScale * tussock * (vec3(.059,.031,.006) + vec3(.089,.077,.025)*straw);
-  // Dry flowering patches. The grass under each patch is left visible.
-  float tuftEdge = meadow + .31*(hollow-.5) + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
-  float pastureGold = smoothstep(.927,1.07,tuftEdge) * top * (1.-damp) * uLand.y;
-  lawn = mix(lawn,vec3(.425,.506,.072)*(.76+.37*grain),pastureGold*(.33+.18*detail));
-  // Continue low meadow silhouettes with tiny groups of seed heads.
-  // Averages disappear into the pasture colour at whole-island scale.
-  vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;
-  float plot = meadowHash(floor(herbs));
-  vec2 q = fract(herbs) - .5 + vec2(.36*(plot-.5),.44*(fract(plot*27.)-.5));
-  float bladeA = length(q*vec2(1.1,1.81));
-  float bladeB = length((q-vec2(.097,.093))*vec2(1.34,1.81));
-  float bladeC = length((q+vec2(.082,-.092))*vec2(1.08,1.96));
-  float heads = min(min(bladeA,bladeB),bladeC);
-  float blur = min(.15,footprint*.86);
-  // Let neighbouring plots share a patch instead of distributing triads
-  // uniformly into the distance, and dissolve small marks before aliasing.
-  float group = smoothstep(.51,.69,plot+.24*(meadow-.55)) * smoothstep(.012,.053,footprint);
-  group *= .28 + .72*smoothstep(.26,.66,meadow+.43*(landPatch-.5));
-  float stems = 1.-smoothstep(.043,.142+blur,heads);
-  float daisies = 1.-smoothstep(.012,.079+blur,heads);
-  float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
-  lawn = mix(lawn,vec3(.064,.194,.022),stems*growth*.65);
-  lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
-  // Interrupted scallops of clover and cool spring growth. The same
-  // low-frequency field survives past the last individual grass clump.
-  float ribbon = smoothstep(.41,.61,meadow+.145*(grain-.5)) *
-    (1.-smoothstep(.68,.85,meadow+.32*(hollow-.5)));
-  float clover = smoothstep(.47,.73,landPatch+.31*(grain-.5));
-  float cool = ribbon * clover * fieldScale;
-  lawn = mix(lawn,lawn*vec3(.54,.81,1.44)+vec3(.022,.028,.025),cool);
-  vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
-  lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
+  if (top > 0.) {
+    // Use the same tilted blade marks for both pigment and partial occlusion.
+    // Leave the cliff, submerged bed and sandy side of the shore undisturbed.
+    bladeShade = top * (1.-damp) * detail *
+      (.64*(grain-.5) + .44*(tips-shade)*fine + .15*(landPatch-.5));
+    // Retain broad variations beyond the instanced meadow window. A low,
+    // broken band of seed heads is filtered before it can alias in the distance.
+    // Overlap the geometry window. Strips of warmer seed heads and cooler
+    // hollows stay attached to world space as the camera pitches forward.
+    float fieldScale = (.24 + .76*smoothstep(.024,.116,footprint + .031*(landPatch-.5))) * top * (1.-damp) * uLand.y;
+    vec2 pasture = soil * .117;
+    float hollow = meadowNoise(soil*.064+vec2(6.13,8.7));
+    float meadow = meadowNoise(pasture + .17 * landPatch + .54*hollow);
+    lawn *= mix(vec3(.87,.94,1.06),vec3(1.09,1.02,.91),hollow*fieldScale+.5*(1.-fieldScale));
+    float seedHead = smoothstep(.68,.92,grain) * smoothstep(.39,.68,meadow);
+    lawn = mix(lawn, lawn * mix(vec3(.56,.72,.97),vec3(1.25,1.102,.87),smoothstep(.17,.82,meadow))
+      + seedHead * vec3(.15,.126,.022), fieldScale);
+    float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
+    float straw = smoothstep(.67,.87,grain) * (1.-smoothstep(.16,.36,footprint));
+    lawn += fieldScale * tussock * (vec3(.059,.031,.006) + vec3(.089,.077,.025)*straw);
+    // Dry flowering patches. The grass under each patch is left visible.
+    float tuftEdge = meadow + .31*(hollow-.5) + .24*(landPatch-.5) + .22*(grain-.5) + .13*(fleck-.5)*fine;
+    float pastureGold = smoothstep(.927,1.07,tuftEdge) * top * (1.-damp) * uLand.y;
+    lawn = mix(lawn,vec3(.425,.506,.072)*(.76+.37*grain),pastureGold*(.33+.18*detail));
+    // Continue low meadow silhouettes with tiny groups of seed heads.
+    // Averages disappear into the pasture colour at whole-island scale.
+    vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;
+    float plot = meadowHash(floor(herbs));
+    vec2 q = fract(herbs) - .5 + vec2(.36*(plot-.5),.44*(fract(plot*27.)-.5));
+    float bladeA = length(q*vec2(1.1,1.81));
+    float bladeB = length((q-vec2(.097,.093))*vec2(1.34,1.81));
+    float bladeC = length((q+vec2(.082,-.092))*vec2(1.08,1.96));
+    float heads = min(min(bladeA,bladeB),bladeC);
+    float blur = min(.15,footprint*.86);
+    // Let neighbouring plots share a patch instead of distributing triads
+    // uniformly into the distance, and dissolve small marks before aliasing.
+    float group = smoothstep(.51,.69,plot+.24*(meadow-.55)) * smoothstep(.012,.053,footprint);
+    group *= .28 + .72*smoothstep(.26,.66,meadow+.43*(landPatch-.5));
+    float stems = 1.-smoothstep(.043,.142+blur,heads);
+    float daisies = 1.-smoothstep(.012,.079+blur,heads);
+    float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
+    lawn = mix(lawn,vec3(.064,.194,.022),stems*growth*.65);
+    lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
+    // Interrupted scallops of clover and cool spring growth. The same
+    // low-frequency field survives past the last individual grass clump.
+    float ribbon = smoothstep(.41,.61,meadow+.145*(grain-.5)) *
+      (1.-smoothstep(.68,.85,meadow+.32*(hollow-.5)));
+    float clover = smoothstep(.47,.73,landPatch+.31*(grain-.5));
+    float cool = ribbon * clover * fieldScale;
+    lawn = mix(lawn,lawn*vec3(.54,.81,1.44)+vec3(.022,.028,.025),cool);
+    vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
+    lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
+  }
   diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
 } else if (diffuseColor.r > diffuseColor.b) {
   vec3 sand = mix(vec3(.82,.56,.266), vec3(1.,.827,.477), landPatch * uLand.y);
