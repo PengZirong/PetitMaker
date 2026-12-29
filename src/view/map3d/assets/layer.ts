@@ -6,7 +6,7 @@ import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
 import { campMaterial, hearthDepth } from './camp-material';
-import { bonfireKey, campCraft, outingCraft } from './outings';
+import { blossomKey, bonfireKey, campCraft, outingCraft } from './outings';
 import { gardenCraft } from './garden-craft';
 import { districtLandmark } from './district';
 import { detailedModel, structuralGroup } from './craft';
@@ -22,6 +22,7 @@ export class AssetLayer {
   private materials = new Map<Surface, THREE.Material>();
   private solids = new Map<Surface, THREE.Material>();
   private hearth?: THREE.Material;
+  private blossom?: THREE.Material;
   private lantern?: THREE.Material;
   private fireDepth?: THREE.MeshDepthMaterial;
   private fireCaster?: {mesh: THREE.Mesh; prior?: THREE.Material};
@@ -72,6 +73,7 @@ export class AssetLayer {
   private surface(key: string, detail: boolean, solid: boolean): THREE.Material {
     if (detail && campCraft(key)) {
       this.atlas ??= finishAtlas();
+      if (key === blossomKey) return this.blossom ??= campMaterial(this.fade,this.atlas,this.breeze,false,true);
       return key === bonfireKey ? (this.hearth ??= campMaterial(this.fade,this.atlas,this.breeze,true))
         : (this.lantern ??= campMaterial(this.fade,this.atlas,this.breeze,false));
     }
@@ -237,6 +239,7 @@ export class AssetLayer {
     this.fireDepth?.dispose();
     this.hearth?.dispose();
     this.lantern?.dispose();
+    this.blossom?.dispose();
     this.disposed = true;
     for (const [mesh, previous] of this.rockCasters) mesh.customDepthMaterial = previous;
     this.rockCasters.clear();

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 
-// The two near models share a single program and the existing finish atlas.
+// The three near models share a single program and the existing finish atlas.
 // Their authored colours distinguish the fire, embers, end discs and lantern.
 // All distances here are in model space (including the catalog calibration).
 const common = /* glsl */ `
   uniform vec2 uAssetWind;
   uniform bool uHearth;
+  uniform bool uBlossom;
   varying vec3 vCamp;
   varying vec3 vFace;
   varying float vSeed;
@@ -68,6 +69,31 @@ const linen = /* glsl */ `
   }
 `;
 
+const floral = /* glsl */ `
+  float radius = length(p.xz);
+  vec2 uv = vec2(dot(p.xz,vec2(.81,.59)), p.y+radius*.2);
+  vec2 yarn = texture2D(uAtlas,uv*vec2(1.8,1.65)).rg-.5;
+  outgoingLight *= 1.+.11*yarn.g+.055*yarn.r;
+  float foot = smoothstep(.0,.27,p.y);
+  outgoingLight *= mix(vec3(.57,.43,.44),vec3(1.),foot);
+  if (c.r > .66 && c.b > .3) {
+    // Petal colour lightens under the collar, fading to rose below.
+    float pale = smoothstep(.34,.89,p.y);
+    outgoingLight *= mix(vec3(.97,.84,.95),vec3(1.08,1.55,1.47),pale);
+    outgoingLight += vec3(.13,.061,.075)*pale;
+    outgoingLight *= 1.-.34*smoothstep(.87,1.035,p.y);
+  }
+  if (c.r > .99 && c.b < .15) outgoingLight += vec3(.73,.34,.036);
+  if (c.g > c.r && p.y > 1.) outgoingLight += vec3(.018,.055,.038)*vFace.y;
+  if (p.z < -.12 && p.y < .69) {
+    float recess = 1.-smoothstep(.28,.71,radius);
+    outgoingLight *= 1.-.58*recess;
+    float border = length((p.xz-vec2(0.,-.53))*vec2(1.,1.02));
+    if (p.y < .08 && c.g > .3)
+      outgoingLight += vec3(.42,.26,.057)*(1.-smoothstep(.009,.028,abs(border-.26)));
+  }
+`;
+
 const hearth = /* glsl */ `
   float t = uAssetWind.x*uAssetWind.y+vSeed*8.;
   float pulse = .89+.08*sin(5.2*t)+.067*sin(8.7*t);
@@ -99,14 +125,16 @@ const hearth = /* glsl */ `
     outgoingLight *= (1.+.5*grain)*(.79+.32*vFace.y);
     float nearFlame = 1.-smoothstep(.24,.88,radius);
     float ember = 1.-smoothstep(.32,1.23,p.y);
-    outgoingLight += vec3(.83,.184,.028)*pulse*nearFlame*(.41+.59*ember);
+    // The vertical ash bank shields its outer rim from the flames.
+    float exposure = c.r < .06 ? mix(.027,1.,vFace.y) : 1.;
+    outgoingLight += vec3(.83,.184,.028)*pulse*nearFlame*(.41+.59*ember)*exposure;
     // Deepen the joints where the three tiers of wood bear on one another.
     float joint = 1.-smoothstep(.06,.24,abs(abs(wood.x)-.681));
     outgoingLight *= 1.-.39*joint*(1.-smoothstep(.50,.81,p.y));
   }
 `;
 
-export function campMaterial(fade: ProximityFade, atlas: THREE.Texture, breeze: THREE.IUniform, fire: boolean) {
+export function campMaterial(fade: ProximityFade, atlas: THREE.Texture, breeze: THREE.IUniform, fire: boolean, blossom = false) {
   const mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide});
   addProximityFade(mat,fade);
   const compile = mat.onBeforeCompile;
@@ -115,6 +143,7 @@ export function campMaterial(fade: ProximityFade, atlas: THREE.Texture, breeze: 
     compile.call(mat,shader,renderer);
     shader.uniforms.uAtlas = {value:atlas};
     shader.uniforms.uAssetWind = breeze;
+    shader.uniforms.uBlossom = {value:blossom};
     shader.uniforms.uHearth = {value:fire};
     shader.vertexShader = common + shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n'+flicker);
@@ -124,6 +153,8 @@ export function campMaterial(fade: ProximityFade, atlas: THREE.Texture, breeze: 
         vec3 c = diffuseColor.rgb;
         if (uHearth) {
           ${hearth}
+        } else if (uBlossom) {
+          ${floral}
         } else {
           ${linen}
         }

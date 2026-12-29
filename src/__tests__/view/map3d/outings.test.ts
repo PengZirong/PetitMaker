@@ -7,7 +7,7 @@ import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 
-const ids = ['furniture-bazaar-stall','furniture-food-stall','decoration-meadow-nap-tent','decoration-wildwood-bonfire'];
+const ids = ['furniture-bazaar-stall','furniture-food-stall','decoration-meadow-nap-tent','decoration-wildwood-bonfire','decoration-floradise-tent'];
 
 it.each(ids)('keeps the native contact plane, silhouette bounds and catalog pick for %s', async id => {
   await loadModels([id]);
