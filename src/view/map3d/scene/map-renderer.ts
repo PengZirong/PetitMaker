@@ -505,6 +505,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
+    // A cut from the overview can leave the previous near plane beyond
+    // the entire grove. Fit the projection before any visibility or LOD
+    // decision so the first still and subsequent motion use the same lens.
+    this.cam.fitNear(this.ceiling());
     this.floating?.update(this.instances.groups, this.profile.wind && this.profile.trees && !isMotionReduced());
     this.contacts?.setBreeze(this.streamTime.value, !this.lite && this.profile.wind && this.profile.trees && !isMotionReduced());
     this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
@@ -525,7 +529,6 @@ export class MapRenderer3D implements ViewSettingsTarget {
     }
     this.notes.flush();
     this.overlayLayer?.flush();
-    this.cam.fitNear(this.ceiling());
     this.notes.fitLabels(this.camera, this.container.clientHeight);
     this.overlayLayer?.renderPasses(this.renderer, this.presenter.frameSize());
     if (this.daylightActive && this.scene.fog instanceof THREE.Fog) {

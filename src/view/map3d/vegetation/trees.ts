@@ -120,11 +120,13 @@ const FLOWERING: readonly Bough[] = [
   [.89, .76, 2.42, .87, .67], [2.83, .78, 2.66, .72, .55],
   [4.18, .9, 2.53, .63, .67], [5.68, .22, 3.14, 1.08, .68],
 ];
+// Keep the solid clusters shallow so their lit caps cannot bury the
+// moving fan tips, even in an elevated view. Leave the leader taller.
 const GINKGO: readonly Bough[] = [
-  [.806, 1.081, 1.957, .864, .482], [3.061, .840, 2.148, .773, .506],
-  [5.145, 1.012, 2.382, .665, .527], [8.005, .865, 2.547, .772, .479],
-  [10.261, .659, 3.035, .768, .526], [12.345, .767, 3.215, .698, .518],
-  [15.205, .20, 3.443, .925, .437],
+  [.806, 1.156, 1.927, .853, .354], [3.061, .840, 2.178, .739, .424],
+  [5.145, 1.012, 2.432, .582, .444], [8.005, .895, 2.587, .723, .314],
+  [10.261, .659, 3.035, .768, .436], [12.345, .829, 3.325, .605, .458],
+  [15.205, .20, 3.443, .98, .398],
 ];
 
 // Three low, three offset mid-level boughs support a domed leader.
@@ -164,7 +166,7 @@ function ginkgoLeaves(g: PlantShape, center: THREE.Vector3, [spread, height]: [n
     const inner = .635 - .68 * tier;
     const outer = 1.08 - .11 * tier - .30 * tier * tier;
     const lift = .14 + .87 * tier;
-    const drop = .81 - .77 * tier;
+    const drop = .67 - .80 * tier;
     for (let k = 0; k < count; k++) {
       g.castsShadow = row === 0 && (detail === 1 || (k + branch) % 2 === 0);
       const n = 107 * branch + 23 * row + k;
@@ -269,7 +271,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     if (detail >= 2) {
       for (let i = 0; i < 5; i++) {
         const angle = i*1.257 + .3, t = seedHash01(seed, i + 240);
-        const root = radial(angle, rootRadius + .024 + .033*t, .021);
+        const root = radial(angle, rootRadius + (ginkgo ? .099 : .024) + .033*t, .021);
         g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
         if (i%2 === 0) {
           g.leaf(root,radial(angle+.42,.123,.127+.061*t),.056,
