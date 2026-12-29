@@ -65,6 +65,20 @@ it('closes the turned edges of the roof leaves and smooths the exposed blade', a
   expect(vector(0)).toEqual(vector(3));
   expect(vector(2)).toEqual(vector(4));
   expect(vector(0).distanceTo(vector(2))).toBeGreaterThan(.06);
+  // Sample both gaps above the fanlight from the terrace side view.
+  // A change of lining colour alone cannot make these rays hit a leaf.
+  const leafCount = parts.filter(p=>p.mesh?.triangles===leaf.triangles).length;
+  expect(leafCount).toBeGreaterThan(0);
+  const firstLeaf = n.count/3-leafCount*leaf.triangles.length;
+  const mesh = new THREE.Mesh(geo,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+  const view = new THREE.Vector3(-.39,.41,-.83).normalize();
+  for (const x of [-.32,.42]) {
+    const eye = new THREE.Vector3(x,2.97,-1.25).addScaledVector(view,4);
+    const ray = new THREE.Raycaster(eye,view.clone().negate());
+    const hit = ray.intersectObject(mesh,false)[0];
+    expect(hit?.faceIndex).toBeGreaterThanOrEqual(firstLeaf);
+  }
+  mesh.material.dispose();
   geo.dispose();
 });
 
@@ -171,7 +185,7 @@ it('keeps the three small garden details in the original pick shell and within o
     expect(detail.boundingBox!.min.y,key).toBeCloseTo(geo.boundingBox!.min.y,4);
     expect(detail.boundingBox!.max.y,key).toBeCloseTo(geo.boundingBox!.max.y,4);
     const delta = (detail.getAttribute('position').count - geo.getAttribute('position').count)/3;
-    expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -800 : id.startsWith('outdoor-') ? -24 : 0);
+    expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -860 : id.startsWith('outdoor-') ? -24 : 0);
     expect(detail.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(snapshot);
     layer.update(groups,32);

@@ -172,6 +172,7 @@ it('isolates the animated pier cutout from the other catalog materials', () => {
     ['m:decoration-hedge-fence|N', 7],
     ['m:facility-station', 9],
     ['m:furniture-park-bench', 12],
+    ['m:decoration-moonlit-crane-plum-pavilion', 13],
     ['m:decoration-stone-garden-mossy-rock', 10],
   ] as const) {
     const mat = finishMaterial(createProximityFade(), atlas, surfaceOf(key));

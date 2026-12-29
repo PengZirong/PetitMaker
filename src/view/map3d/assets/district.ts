@@ -221,7 +221,10 @@ export function cabinShade(geo: BufferGeometry): void {
     const wall = Math.max(0,1-Math.abs(y-1.9))*(1-up);
     const side = Math.max(0, Math.min(1, Math.abs(x)+.62*Math.abs(z)-1));
     const facing = n.getZ(i)<-.88 && Math.abs(x)<.68 && z<-.7;
-    const light = 1 + roof*(.21*up-.17*side) - .164*wall + (facing ? .21 : 0);
+    // Darken the vertical return under each sill and stair tread,
+    // leaving upward faces and the stone path at their existing value.
+    const foot = .263*Math.max(0,1-y/.324)*(1-up);
+    const light = 1 + roof*(.21*up-.17*side) - .164*wall - foot + (facing ? .21 : 0);
     c.setXYZ(i,c.getX(i)*light*(1+.072*roof*up),c.getY(i)*light,c.getZ(i)*(light+.13*wall));
   }
 }

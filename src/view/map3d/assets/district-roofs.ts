@@ -1,5 +1,5 @@
 import type { ModelPart } from '../../../config/catalog/model-spec';
-import type { BufferGeometry } from 'three';
+import { Color, type BufferGeometry } from 'three';
 
 type Point = ModelPart['pos'];
 type Mesh = NonNullable<ModelPart['mesh']>;
@@ -114,15 +114,21 @@ const faces = [...blade,...back];
 const bladeLight = [.47,.89,1.11,.95];
 const veinLight = [.01,.095,.52,.16,-.099];
 
-function roofLeaf(turn: number): Mesh {
+// At the arched ends adjacent leaves fan apart above the opening.
+// Broaden their shoulders and keep their roots up against the course
+// above. Side leaves overlap along a straight run and can stay narrow.
+const field = [[0,.278,.16],[.46,.518,.64],[.79,.396,.43]] as const;
+const apron = [[0,.446,.30],[.425,.58,.75],[.776,.445,.57]] as const;
+function roofLeaf(turn: number, eave: boolean): Mesh {
   const vertices: Point[] = [];
-  for (const [y,w,bend] of [[0,.235,.16],[.46,.518,.64],[.79,.396,.43]] as const) {
+  for (const [y,w,bend] of eave ? apron : field) {
     const x = turn*(y*y-.4*y)*.14;
-    const twist = turn*y*.216;
+    const twist = turn*y*(eave ? .13 : .216);
+    const edge = bend-(eave ? .355 : .57);
     const vein = .059*w;
-    vertices.push([x-w,y-.044*turn,bend-.57+twist],
+    vertices.push([x-w,y-.044*turn,edge+twist],
       [x-vein,y,bend-.067],[x,y,bend],[x+vein,y,bend-.067],
-      [x+w,y+.044*turn,bend-.57-twist]);
+      [x+w,y+.044*turn,edge-twist]);
   }
   vertices.push([.118*turn,1,.054+.31*turn],[0,.48,-.391]);
   return {vertices,triangles:faces};
@@ -165,10 +171,29 @@ function shadeLeaves(geo: BufferGeometry, offset: number): void {
   }
 }
 
-/** Move only leaf shingles to the tail, so their local coordinates can
- * bake the overlap shading once when the non-indexed model is built. */
+// The three vaulted cabins share a 9 x 11 control net on both
+// sides of the lining. Recess the paired surfaces together, preserving
+// the bottom and the wall clearance at the middle of the vault.
+function insetVault(part: ModelPart): void {
+  const {vertices,triangles} = part.mesh!;
+  const tucked = vertices.map(([x,y,z]): Point=>{
+    const end = Math.max(0,(Math.abs(z)-.3)*5);
+    const fall = end*Math.max(0,y-.15);
+    return [x,y-.051*fall,z*(1-.054*fall)];
+  });
+  part.mesh = {vertices:tucked,triangles};
+}
+
+/** Group the lining and shingles at the tail for one pass over their
+ * local coordinates after the model builder expands the triangles. */
 export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGeometry) => void {
   const leaves: ModelPart[] = [], tiles: ModelPart[] = [];
+  const vault = parts.find(p=>p.mesh?.vertices.length===198 && p.size[0]===4.07 && p.size[2]===4.03);
+  if (vault) {
+    insetVault(vault);
+    parts.splice(parts.indexOf(vault),1);
+    tiles.push(vault);
+  }
   for (let i=parts.length-1; i>=0; i--) {
     const p = parts[i]!;
     // The orchard and forest cabins have small, lapped, solid shingles
@@ -181,11 +206,16 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
     }
     if (p.shape!=='petal' || (p.rotX??0)>=0 || p.size[0]<.51 || p.size[2]<.11 || p.pos[1]<1.27) continue;
     const turn = Math.sin(p.pos[0]*13.2+p.pos[2]*8.6);
-    const mesh = roofLeaf(turn);
-    leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(1.013+.048*turn),p.size[2]*1.17]});
+    const eave = vault!==undefined && Math.abs(p.pos[2]-vault.pos[2])>1.49;
+    const mesh = roofLeaf(turn,eave);
+    // Stop the centre leaf above the round fanlight.
+    const clearance = eave ? Math.max(0,1-Math.abs(p.pos[0])/1.42) : 0;
+    const length = 1.013-clearance*(p.pos[2]<0 ? .187 : .088);
+    leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
     parts.splice(i,1);
   }
   parts.push(...tiles,...leaves);
+  const liningTint = vault && leaves.length ? new Color(leaves.reduce((a,b)=>a.pos[1]>b.pos[1] ? a : b).color) : undefined;
   return geometry => {
     const c = geometry.getAttribute('color');
     const i = c.count-leaves.reduce((sum,p)=>sum+p.mesh!.triangles.length*3,0);
@@ -194,6 +224,17 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
       const {vertices,triangles} = tile.mesh!;
       for (const tri of triangles) for (const index of tri) {
         const [,y,z] = vertices[index]!;
+        if (tile===vault && liningTint) {
+          // Where the rolled edge shows, let the foliage above tint
+          // the lining. Keep the recess darker than an exposed blade.
+          const tint = Math.max(0,y-.2)*.9;
+          const shade = .82-.19*Math.abs(z);
+          c.setXYZ(v,shade*(c.getX(v)*(1-tint)+tint*liningTint.r),
+            shade*(c.getY(v)*(1-tint)+tint*liningTint.g),
+            shade*(c.getZ(v)*(1-tint)+tint*liningTint.b));
+          v++;
+          continue;
+        }
         // Warm exposed butt, dark socket under the shingle above.
         const light = 1.17-.42*y-.13*Math.abs(z);
         c.setXYZ(v,c.getX(v)*light,c.getY(v)*light,c.getZ(v)*(light+.115*y));

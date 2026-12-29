@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PAVILION } from './district';
 import { PORCH_HEIGHT, DOOR_STEP_HEIGHT } from './joinery';
 import { SEA_Y, GROUND_SLAB_Y } from '../geometry/coords';
 import { hashInts01 } from '../../../core/base/hash';
@@ -40,11 +41,12 @@ export function finishOf(key: string): Finish {
   return 'timber';
 }
 
-// These two finishes rely on specific authored geometry. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench'] as const;
+// Indices are the shader’s uFinish values. Joined fence poses use the same finish.
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench', 'pavilion'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
+  if (key === 'm:'+PAVILION) return 'pavilion';
   if (key === 'm:decoration-stone-garden-mossy-rock') return 'moss';
   if (key === 'm:furniture-park-bench') return 'bench';
   if (key === 'm:building-myhouse') return 'villa';
@@ -186,6 +188,11 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
         vec2(vFacing.x > vFacing.z ? vLocalPart.z : vLocalPart.x, vLocalPart.y);
       bool logDeck = uFinish == 4.;
       bool fence = uFinish == 5.;
+      bool pavilion = uFinish == 13.;
+      // Turn the grain along the six lacquered columns. The floor
+      // and slate courses keep their original projection.
+      if (pavilion && vLocalPart.y > .35 && vLocalPart.y < 2.1)
+        craftUV = craftUV.yx * vec2(.64,.88);
       // Longitudinal fibres on crosswise logs and upright fence stakes, even on mirrored joins.
       if (logDeck) craftUV = vLocalPart.zx;
       if (fence) craftUV = vec2(vLocalPart.y, dot(vLocalPart.xz,vec2(.76,.65)));
@@ -199,6 +206,13 @@ export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, fini
       bool wood = logDeck || fence || uFinish == 1. || (uFinish == .0 && c.r > c.g * 1.52);
       bool glassPane = glaze && c.b > c.g * 1.18;
       float grain = glaze ? detail.b * .11 : wood ? detail.r * (uFinish == .0 ? .218 : .38) : uFinish == 3. ? .0 : detail.g * .18;
+      if (pavilion) {
+        float pillar = smoothstep(.12,.23,c.r-c.g);
+        grain = detail.r * mix(.052,.156,pillar);
+        // A soft return under the eave, fading out before the roof.
+        float shelter = smoothstep(1.38,2.10,vLocalPart.y) * (1.-smoothstep(2.15,2.43,vLocalPart.y));
+        diffuseColor.rgb *= 1.-.228*shelter;
+      }
       if (uFinish == 6.) grain = c.g > c.r ? detail.g * .032 : detail.r * .21;
       float ground = smoothstep(-.025,.29,vLocalPart.y);
       // Deck timbers sit below their local origin, so ground-level occlusion applied

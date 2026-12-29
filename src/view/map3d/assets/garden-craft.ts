@@ -23,9 +23,9 @@ const floret: Mesh = {
 
 const enamel: Record<string,string> = {
   '#beb6a9':'#e2bd88', '#b8ac96':'#936443', '#c3bcaf':'#fff2ca',
-  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#f5af3d',
-  '#c7d25a':'#f4bc45', '#e2e690':'#ffe891', '#7c75d6':'#8956c3',
-  '#a6a0ea':'#ceacf4', '#67bace':'#4bb8d6', '#a0d7df':'#b5ebee',
+  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#c47827',
+  '#c7d25a':'#e59735', '#e2e690':'#ffe37c', '#7c75d6':'#8956c3',
+  '#9790e0':'#9969ba', '#bdb8f0':'#e4bff7', '#a6a0ea':'#ceacf4', '#67bace':'#4bb8d6', '#a0d7df':'#b5ebee',
 };
 
 export function daisyBox(parts: ModelPart[]): void {
