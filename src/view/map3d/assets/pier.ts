@@ -1,3 +1,4 @@
+import { stationBus } from './station-bus';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 
 type Point = ModelPart['pos'];
@@ -48,26 +49,24 @@ function wash(x: number, z: number, half: number, beam = false): ModelPart {
 /** The original gangway points along local +Z toward the beach. Work in the station's
  * authored units, including the submerged baseline (-.45) and walking surface (.8). */
 export function pier(parts: ModelPart[]): void {
-  // Keep the vehicle, its bay markings and the existing two lamps. Replace only
-  // the solid yellow slab, parapets and raised yellow patches of this model.
-  const removed = new Set(['#f5cf28', '#c79518', '#b58a26', '#4e6b4a', '#d9a94f']);
+  const removed = new Set(['#f5cf28', '#c79518', '#b58a26', '#4e6b4a', '#d9a94f',
+    '#f4d43a', '#e8e4ce', '#3d4a52', '#3a3a3a']);
   const deck = parts.filter(p => !removed.has(p.color));
   const timber = ['#a77160', '#bb8169', '#b87d66', '#9f695e', '#bd826f', '#b57963', '#c58c73'];
-  // Wrap the existing vehicle's dark side glazing around the windscreen.
-  // All trim remains within its original bay, clear of the boarding aisle.
-  deck.push(block([2.9, 2.59, .119], [2.361, .852, .051], '#3d6374'),
-    block([2.9, 2.574, .148], [.058, .876, .037], '#f3ead2'),
-    block([2.9, 3.437, .101], [2.676, .103, .25], '#eee9cd'),
-    block([2.9, 1.096, .537], [3.018, .152, .128], '#56565d'),
-    block([2.9, 1.41, .52], [1.38, .39, .066], '#49464a'));
-  for (const side of [-1, 1]) {
-    deck.push(block([2.9 + side * 1.119, 1.467, .542], [.39, .256, .113], '#fff3be'),
-      block([2.9 + side * 1.49, 2.18, -2.51], [.06, .115, 5.935], '#fff2d0'));
-    for (const z of [-3.88, -2.69, -1.49]) {
-      deck.push(block([2.9 + side * 1.358, 2.582, z], [.05, .832, .074], '#fff1d3'));
-    }
+  // Paint parking marks onto the deck instead of floating 15 white boxes.
+  // Leave the buried plank bottoms open where they overlap the base.
+  const marking: ModelPart['mesh'] = {vertices:[[-.5,0,-.5],[.5,0,-.5],[.5,0,.5],[-.5,0,.5]],
+    triangles:[[0,2,1],[0,3,2]]};
+  for (const p of deck) if (p.color==='#f5f1e0') {
+    p.shape = 'mesh';
+    p.mesh = marking;
+    p.pos = [p.pos[0],.808,p.pos[2]];
   }
-  for (const y of [1.49, 1.611, 1.73]) deck.push(block([2.9, y, .557], [1.295, .029, .028], '#abaeaf'));
+  const board: ModelPart['mesh'] = {
+    vertices:[...marking.vertices,[-.5,1,-.5],[.5,1,-.5],[.5,1,.5],[-.5,1,.5]],
+    triangles:cap.triangles,
+  };
+  stationBus(deck);
   deck.push(block([0, .48, -2], [12.45, .2, 15.96], '#694433'),
     block([0, .49, 7.25], [3.97, .19, 2.51], '#684637'));
   for (let i = 0; i < 32; i++) {
@@ -75,8 +74,8 @@ export function pier(parts: ModelPart[]): void {
     const split = (i % 3 - 1) * 1.6;
     for (const side of [-1, 1]) {
       const width = 6.22 - split * side;
-      deck.push(block([split + side * width / 2, .67, z], [width - .035, .13, .47],
-        timber[(i * 3 + side + 1) % timber.length]!));
+      deck.push({ ...block([split + side * width / 2, .67, z], [width - .035, .13, .47],
+        timber[(i * 3 + side + 1) % timber.length]!), shape: 'mesh', mesh: board });
     }
   }
 

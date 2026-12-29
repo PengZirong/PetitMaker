@@ -41,6 +41,7 @@ it('separates constant surface shaders and preserves the wake cutout only on the
     }
     expect(s.fragmentShader.includes('#define HQ_PIER')).toBe(kind==='pier');
     expect(s.fragmentShader.includes('float crest =')).toBe(kind==='pier');
+    expect(s.fragmentShader.includes('vec3 coach =')).toBe(kind==='pier');
     m.dispose();
   }
   expect(keys.size).toBe(4);
@@ -77,5 +78,23 @@ it('keeps the three flowering shoots in both meshes and restores the fade near t
     expect(mesh.material).toBe(material);
     mesh.dispose();
     material.dispose();
+  }
+});
+
+it('rests all four station tyres on the walking surface and keeps both deck budgets', async () => {
+  await loadModels(['facility-station']);
+  for (const compact of [false,true]) {
+    const geo = detailedModel('m:facility-station',compact)!;
+    const p = geo.getAttribute('position'), c = geo.getAttribute('color');
+    const tyre = new THREE.Color('#383133');
+    const feet = [Infinity,Infinity,Infinity,Infinity];
+    for (let i=0;i<p.count;i++) {
+      if (Math.abs(c.getX(i)-tyre.r)+Math.abs(c.getY(i)-tyre.g)+Math.abs(c.getZ(i)-tyre.b)>.001) continue;
+      const corner = (p.getX(i)<2.9 ? 0 : 1)+(p.getZ(i)<-2.5 ? 0 : 2);
+      feet[corner] = Math.min(feet[corner]!,p.getY(i));
+    }
+    for (const y of feet) expect(y).toBeCloseTo((.8+.45)*3.6/4.25,5);
+    expect(p.count/3).toBeLessThan(compact ? 5552 : 6848);
+    geo.dispose();
   }
 });

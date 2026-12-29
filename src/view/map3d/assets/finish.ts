@@ -1,3 +1,4 @@
+import { coachFinish } from './station-bus';
 import { marketFinish } from './market-finish';
 import { PLANTER } from './sprouting-pot';
 import * as THREE from 'three';
@@ -446,6 +447,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
           outgoingLight += vec3(.014,.039,.052)*(1.-smoothstep(.1,.86,vLocalPart.y));
         }
       }
+      ${finish === 'pier' ? coachFinish : ''}
       ${finish === 'villa' ? `
       // Recess shading in the villa's own coordinates. Keep the front
       // stair shadow on the paving rather than tinting the adjacent road.
