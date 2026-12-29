@@ -167,11 +167,13 @@ export const neighborsOf = (state: GridState, x: number, y: number) =>
 /** Strata walls on the side `edge` ((ax, az) to (bx, bz)) of a square column, from the
  *  neighbour's mountain top `nTop` to `top`: one band per layer, so the wedding-cake elevation
  *  reads on the wall. */
-export function emitStrata(solid: MeshData, nTop: number, top: number, edge: readonly [number, number, number, number], roll = 0, waterline?: number): void {
+export function emitStrata(solid: MeshData, nTop: number, top: number, edge: readonly [number, number, number, number],
+  shore?: { waterline: number | undefined }): void {
+  const roll = shore ? CAP_RADIUS : 0;
   const [ax, az, bx, bz] = edge;
   for (let e = nTop + 1; e <= top; e++) {
     const yb = layerToY(e - 1), yt = layerToY(e) - (e === top ? roll : 0);
-    if (roll && e === nTop + 1) markLanding(solid, layerToY(top), waterline ?? yb);
+    if (roll && e === nTop + 1) markLanding(solid, layerToY(top), shore?.waterline ?? yb);
     quad(solid, [[ax, yb, az], [bx, yb, bz], [bx, yt, bz], [ax, yt, az]], terrainColor(e));
   }
 }
@@ -235,7 +237,7 @@ function emitColumn(r: Region, at: CellAt, top: number): void {
     const beside = r.rounded && neighbor === top - 1 ? getCell(state.cells, x + dx, y + dy)?.terrain : null;
     const waterline = beside?.type === TerrainType.Water && beside.elevation === top &&
       !beside.patchOnly && !beside.corners?.some(c => c !== 'square') ? waterSurfaceY(top) : undefined;
-    emitStrata(solid, neighbor, top, [a[0], a[1], b[0], b[1]], r.rounded ? CAP_RADIUS : 0, waterline);
+    emitStrata(solid, neighbor, top, [a[0], a[1], b[0], b[1]], r.rounded ? { waterline } : undefined);
     emitJambs(r, at, [dx, dy], [p1, p2], top);
   }
   if (!exposed) return;
