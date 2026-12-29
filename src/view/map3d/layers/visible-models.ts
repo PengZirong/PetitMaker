@@ -107,7 +107,10 @@ export class VisibleModels {
       for (const { isModel, mesh } of groups.values()) {
         let batch = this.batches.get(mesh);
         // Per-slot colours and morph targets would require matching permutations.
-        if (!isModel || mesh.count < 12 || !mesh.visible || mesh.instanceColor || mesh.morphTexture ||
+        // A single off-screen cabin or pavilion can cost more than an
+        // entire row of flowers. Only skip short batches of cheap geometry.
+        if (!isModel || !mesh.visible || !mesh.count || mesh.instanceColor || mesh.morphTexture ||
+          (mesh.count < 12 && mesh.count * (mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0) < 3072) ||
           Array.isArray(mesh.material) || mesh.material.transparent || mesh.instanceMatrix.updateRanges.length) {
           batch?.invalidate();
           continue;

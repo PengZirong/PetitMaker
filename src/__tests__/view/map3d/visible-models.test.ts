@@ -121,3 +121,16 @@ it('drops an obsolete permutation on sparse edits, mesh growth and return to a c
   expect(replacement.count).toBe(32);
   expect(replacement.instanceMatrix.array[12]).toBe(55);
 });
+
+it('culls an isolated expensive model while retaining the slot for shadow and picking', () => {
+  const { mesh, group, draw } = fixture();
+  mesh.count = 1;
+  mesh.geometry = new THREE.SphereGeometry(2, 32, 24);
+  const original = mesh.instanceMatrix.version;
+  expect(draw()).toHaveLength(0);
+  expect(mesh.count).toBe(1);
+  expect(mesh.instanceMatrix.version).toBe(original);
+  writeMatrix(group, 0, moved(1));
+  expect(draw()).toEqual([1]);
+  mesh.geometry.dispose();
+});
