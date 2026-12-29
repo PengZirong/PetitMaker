@@ -82,13 +82,20 @@ float linearDistance(ivec2 cell, ivec2 endCell) {
 // Material variants have fixed radii and directions. Emit constant
 // offsets instead of recomputing a trigonometric spiral per fragment.
 function resolveDisc(count: number): string {
-  return Array.from({ length: count }, (_, i) => {
+  const samples = (length: number, body: (i: number) => string) => Array.from({ length }, (_, i) => {
     const a = i * 2.39996, ring = .22 + .78 * i / (count-1);
     return /* glsl */ `
-{
-  const vec2 dir = vec2(${Math.cos(a).toFixed(9)},${Math.sin(a).toFixed(9)});
-  const float ring = ${ring.toFixed(9)};
-  if (fadeAO > 0.) {
+  {
+    const vec2 dir = vec2(${Math.cos(a).toFixed(9)},${Math.sin(a).toFixed(9)});
+    const float ring = ${ring.toFixed(9)};
+    ${body(i)}
+  }`;
+  }).join('');
+  // Only one depth-dependent branch for the whole spiral. Bloom does
+  // not depend on the depth mask. Its final tap would have zero weight.
+  return /* glsl */ `
+if (fadeAO > 0.) {
+  ${samples(count, i => `
     vec2 offsetPx = floor(radiusPx * dir * ring + .5);
     // The innermost east tap often lands on the centre or its
     // immediate neighbour. Both depths were fetched with the slope.
@@ -100,16 +107,15 @@ function resolveDisc(count: number): string {
     float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
     float falloff = 1. - smoothstep(.29,1.09,ring);
     shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
-  }
-  // The last depth sample is still useful but its bloom weight
-  // is exactly zero. Avoid the colour tap and any disabled bloom.
-  if (${i} < taps-1 && uFinish.z > 0.) {
+  `)}
+}
+if (uFinish.z > 0.) {
+  ${samples(count-1, () => `
     vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
     halo += max(tap - .69, vec3(0.)) * (1.-ring);
-  }
+  `)}
 }
 `;
-  }).join('');
 }
 
 const pass = /* glsl */ `

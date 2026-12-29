@@ -317,7 +317,7 @@ export class PlantShape {
       this.vertex(p, facing, gold, bend, BLOSSOM);
       this.indices.push(c, c + 1 + i, c + 1 + (i + 1) % rays);
     }
-    if (close && radius >= .30) {
+    if (close && radius >= .331) {
       // Slender filaments end in a wider pollen tip. Omit them at map scale.
       for (let j = 0; j < 8; j++) {
         const a = angle + j * Math.PI * 0.25;
