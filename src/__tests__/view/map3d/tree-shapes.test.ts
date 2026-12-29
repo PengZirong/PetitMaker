@@ -225,6 +225,12 @@ it('keeps ripe mangoes taller than wide with amber shoulders and a green bent ti
   const color = geo.getAttribute('color');
   expect(color.getY(0)).toBeGreaterThan(color.getX(0));
   expect(color.getX(32)).toBeGreaterThan(color.getY(32));
+  // At the lower shoulder the bent tip is still broad and only a short
+  // cap remains. The silhouette must not end in a long conical point.
+  const pos = geo.getAttribute('position');
+  const point = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i);
+  expect(point(8).distanceTo(point(12))).toBeGreaterThan(.58 * Math.max(size.x, size.z));
+  expect(pos.getY(8) - pos.getY(0)).toBeLessThan(.105 * size.y);
   expect(geo.index!.count / 3).toBe(64);
   geo.dispose();
 });

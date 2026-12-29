@@ -341,6 +341,12 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const joint = new THREE.Vector3(0.046, (mango ? 1.16 : .93) + i * 0.089, 0);
       const elbow = radial(phase + (fan ? habit.twist * 1.24 : .15), offset * .59, h - .5);
       if (fan) joint.x += .065;
+      if ((mango || orchard) && detail > 1) {
+        // Open the lower fork on alternating sides while keeping the
+        // elbow tucked in the skirt and the joint embedded in the stock.
+        joint.y += .092 * Math.sin(phase + i);
+        elbow.add(radial(phase + 1.57, .15 * Math.cos(phase + i), -.064 * (1 - layer)));
+      }
       g.branch(joint, elbow, mango ? [.255, .15] : fan ? [.145, .093] : [.12, .077], wood, { sides: 5 });
       // Branch tips under dense fruiting crowns overlap the sun silhouette.
       g.castsShadow = !broad;

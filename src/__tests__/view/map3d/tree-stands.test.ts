@@ -89,3 +89,32 @@ it('tapers the bark chips without folding a ring into the foot of the fruit tree
     geo.dispose();
   }
 });
+
+it('rolls each fruit-tree toe into an arched bark plate without adding faces or gaps', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  const sides = 16;
+  for (const [id, budget] of [['tree-mango', 3095], ['tree-apple', 2911], ['tree-plum', 2908]] as const) {
+    const geometry = crown(id, box, 3)!;
+    expect(geometry.index!.count / 3).toBeLessThanOrEqual(budget);
+    const color = geometry.getAttribute('color');
+    const pos = geometry.getAttribute('position');
+    for (let i = 0; i < sides; i += 4) {
+      // Each lobe catches light above its two neighbouring creases.
+      const arch = 2 * sides + i;
+      expect(pos.getY(arch) - pos.getY(arch + 2)).toBeGreaterThan(.06);
+      expect(color.getX(arch)).toBeGreaterThan(1.5 * color.getX(arch + sides));
+    }
+    // Isolate the stock from its boughs and flexible basal grass.
+    geometry.setDrawRange(0, 9 * sides * 6);
+    const mesh = new THREE.Mesh(geometry, material);
+    for (let i = 0; i < 32; i++) {
+      const a = (i + .17) * Math.PI / 16;
+      const direction = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      for (const y of [.06, .22, .28, .35, .41, .72, .83]) {
+        expect(new THREE.Raycaster(new THREE.Vector3(0, y, 0), direction).intersectObject(mesh)).toHaveLength(1);
+      }
+    }
+    geometry.dispose();
+  }
+  material.dispose();
+});

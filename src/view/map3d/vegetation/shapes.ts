@@ -112,19 +112,22 @@ export class PlantShape {
    * longitudinal colour bands remain visible from an elevated camera. */
   mango(center: THREE.Vector3, radius: number, phase: number, sides: number): void {
     const rings = [
-      [-1.08, 0, .61, '#86b831'], [-.77, .51, .38, '#aad636'],
-      [-.21, .81, .14, '#f8dc47'], [.31, 1, 0, '#ffb335'],
-      [.77, .75, 0, '#ed862b'], [.96, 0, 0, '#ba5621'],
+      [-1.08, 0, .38, '#94c235'], [-.91, .652, .283, '#bad936'],
+      [-.36, .925, .114, '#f8da4b'], [.29, 1, 0, '#ffb335'],
+      [.787, .765, 0, '#ed862b'], [.96, 0, 0, '#ba5621'],
     ] as const;
     const first = this.flex.length;
     for (const [j, [h, width, drift, hex]] of rings.entries()) {
-      const origin = radial(phase + 1.07, radius * drift, h * radius * 1.50).add(center);
+      const origin = radial(phase + 1.07, radius * drift, h * radius * 1.46).add(center);
       const color = new THREE.Color(hex);
       for (let i = 0; i < sides; i++) {
         const a = i * 2 * Math.PI / sides;
-        const p = radial(a, width * radius * .90, 0).add(origin);
+        const p = radial(a, width * radius * .946, 0).add(origin);
         const normal = radial(a, width, h + .03).normalize();
-        const k = this.vertex(p, normal, color, .042);
+        // One cheek catches light, fading towards the stem and tip.
+        const cheek = .5 + .5 * Math.cos(a - phase + .37);
+        const glow = width * (.23 * cheek ** 3 - .09);
+        const k = this.vertex(p, normal, color.clone().multiplyScalar(1 + glow), .042);
         const next = first + j * sides + (i + 1) % sides;
         if (j > 0 && j < rings.length-1) this.indices.push(k, next, k + sides);
         if (j < rings.length-2) this.indices.push(next, next + sides, k + sides);
