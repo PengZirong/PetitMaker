@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
+import { outsideFade } from '../draw/solid-range';
 import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
@@ -17,6 +18,7 @@ const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?ur
 export class AssetLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
   private materials = new Map<Surface, THREE.Material>();
+  private solids = new Map<Surface, THREE.Material>();
   private flowerShadows = new FlowerShadows();
   private rockDepth?: THREE.MeshDepthMaterial;
   private rockCasters = new Map<THREE.InstancedMesh, THREE.Material | undefined>();
@@ -61,13 +63,14 @@ export class AssetLayer {
 
   constructor(private renderer: THREE.WebGLRenderer, private fade: ProximityFade, private invalidate: () => void) {}
 
-  private surface(key: string): THREE.Material {
+  private surface(key: string, solid: boolean): THREE.Material {
     const finish = surfaceOf(key);
-    let mat = this.materials.get(finish);
+    const pool = solid ? this.solids : this.materials;
+    let mat = pool.get(finish);
     if (!mat) {
       this.atlas ??= finishAtlas();
-      mat = finishMaterial(this.fade, this.atlas, finish, this.breeze);
-      this.materials.set(finish, mat);
+      mat = finishMaterial(solid ? undefined : this.fade, this.atlas, finish, this.breeze);
+      pool.set(finish, mat);
     }
     return mat;
   }
@@ -176,7 +179,7 @@ export class AssetLayer {
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
       group.mesh.material = flower
         ? range < 27 ? (this.petals ??= flowerMaterial(this.fade, this.breeze)) : this.originals.get(group)!
-        : replacement?.material ?? this.surface(key);
+        : replacement?.material ?? this.surface(key, geometry !== group.geo && outsideFade(group.mesh, geometry, this.fade, eye));
       if (group.mesh.geometry !== geometry) {
         recast ||= group.mesh.castShadow;
         group.mesh.geometry = geometry;
@@ -214,6 +217,8 @@ export class AssetLayer {
     }
     this.originals.clear();
     for (const geo of this.detailed.values()) geo?.dispose();
+    for (const mat of this.solids.values()) mat.dispose();
+    this.solids.clear();
     for (const mat of this.materials.values()) mat.dispose();
     for (const replacement of this.replacements.values()) replacement?.dispose();
     this.loader?.dispose();

@@ -351,6 +351,7 @@ export class VegetationLayer {
       this.meadow ??= new Meadow(this.scene, this.mat);
       this.meadowFocus.value.set(focus.x, focus.z, 1 - THREE.MathUtils.smoothstep(distance, 25, 34));
       this.meadow.update(state, focus, options.camera);
+      this.meadow.selectMaterial(this.fade, this.solid, options.camera?.position);
     } else {
       this.meadow?.dispose();
       this.meadow = undefined;

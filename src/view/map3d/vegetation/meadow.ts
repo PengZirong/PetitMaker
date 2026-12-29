@@ -4,6 +4,8 @@ import { isGrassZone } from '../../../core/game/zones';
 import { TerrainType, type GridState } from '../../../core/model/types';
 import { objectOccupancyMask } from '../../../state/objects/object-geometry';
 import { surfaceY } from '../geometry/coords';
+import { outsideFade } from '../draw/solid-range';
+import type { ProximityFade } from '../draw/proximity-fade';
 import { ensureFadeRadius } from '../draw/proximity-fade';
 import { PlantShape, radial } from './shapes';
 
@@ -241,6 +243,14 @@ export class Meadow {
     } else if (!rebuild && !this.clipped) return;
     this.clipped = !!camera;
     for (const batch of this.batches.values()) batch.select(camera ? this.frustum.planes : undefined,rebuild,focus);
+  }
+
+  // Walking and subject cameras always retain per-fragment fade.
+  // Their mode can change even if the clip matrix has not moved.
+  selectMaterial(fade: ProximityFade, solid: THREE.Material, eye?: THREE.Vector3): void {
+    for (const { mesh } of this.batches.values()) {
+      mesh.material = outsideFade(mesh, mesh.geometry, fade, eye) ? solid : this.mat;
+    }
   }
 
   private place(state: GridState, focus: THREE.Vector3): boolean {

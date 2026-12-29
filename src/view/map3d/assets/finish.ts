@@ -3,6 +3,7 @@ import { PAVILION } from './district';
 import { PORCH_HEIGHT, DOOR_STEP_HEIGHT } from './joinery';
 import { SEA_Y, GROUND_SLAB_Y } from '../geometry/coords';
 import { hashInts01 } from '../../../core/base/hash';
+import { applyDepthRank } from '../draw/depth-rank';
 import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 
 /** Channel-packed, repeating finish atlas: grain, masonry, glaze. No network resources. */
@@ -104,11 +105,12 @@ const wake = /* glsl */ `
       }
 `;
 
-export function finishMaterial(fade: ProximityFade, texture: THREE.Texture, finish: Surface, breeze = { value: new THREE.Vector2() }) {
+export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.Texture, finish: Surface, breeze = { value: new THREE.Vector2() }) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  addProximityFade(mat, fade);
+  if (fade) addProximityFade(mat, fade);
+  else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4';
+  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4');
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
