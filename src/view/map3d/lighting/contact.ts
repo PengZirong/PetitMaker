@@ -4,6 +4,36 @@ import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
 import { ROAD_DECAL_LIFT, SPAN_DECK_CLEARANCE, WATER_RECESS } from '../geometry/coords';
 
+// Width and depth include the soft shoulder outside the actual plinth.
+// All are local to the model, so rotation and placement tweens still apply.
+const fixtures = new Map<string, [shape: number, width: number, depth: number]>([
+  ['m:decoration-moonlit-crane-plum-pavilion', [15, 4.45, 4.45]],
+  ['m:decoration-sprouting-star-large-planter', [16, 1.92, 1.92]],
+  ['m:greenery-colorful-daisy-box', [17, 1.17, 1.026]],
+  ['m:furniture-afternoon-garden-table', [18, 1.1, 1.1]],
+  ['m:outdoor-rustic-wooden-fence|lone|-', [19, 1.27, .69]],
+]);
+
+// Compared with a roof box, a cabin plinth is both narrower and further
+// back. The catalog geometry stays stable as detail and pick LODs change.
+const plinths = new WeakMap<THREE.BufferGeometry, THREE.Box3>();
+
+function plinthBounds(geometry: THREE.BufferGeometry): THREE.Box3 {
+  let bounds = plinths.get(geometry);
+  if (!bounds) {
+    bounds = new THREE.Box3();
+    const point = new THREE.Vector3(), positions = geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      if (positions.getY(i) < .12 && positions.getZ(i) > -.92) {
+        bounds.expandByPoint(point.fromBufferAttribute(positions, i));
+      }
+    }
+    if (bounds.isEmpty()) bounds.copy(geometry.boundingBox!);
+    plinths.set(geometry, bounds);
+  }
+  return bounds;
+}
+
 /** Contact is a small translucent footprint, depth-tested like the actual object.
  * Reuse visible transforms, including hidden slots. No additional picking surfaces. */
 export class ContactLayer {
@@ -29,7 +59,7 @@ export class ContactLayer {
         vShape = footprint;
         vec4 world = instanceMatrix * vec4(position,1.);
         vGust = 0.;
-        if (footprint >= 11.) {
+        if (footprint == 11. || footprint == 12.) {
           // Use the same undisturbed planting position and world wind
           // as leaf tips and shoots. Only the light fringe moves.
           vec2 origin = instanceMatrix[3].xz;
@@ -38,7 +68,9 @@ export class ContactLayer {
           // normals. Opposite edges of the crown lean at different rates.
           vGust = sin(phase) + .33*sin(1.92*phase+coord.x*1.43+coord.y*2.1);
           bool tree = footprint == 11.;
-          float height = tree ? 2.48 : .53;
+          // A horizontal plane has zero local Y. Store the actual optical
+          // height on its unused Y axis without another instance attribute.
+          float height = tree ? instanceMatrix[1].y : .53;
           world.xz -= vec2(-.94,.23)*height/1.23;
           world.xz += vec2(.8,.31)*vGust*(tree ? .103 : .049);
         }
@@ -77,7 +109,7 @@ export class ContactLayer {
           deck = max(deck, .64 * (1.-smoothstep(.14,1.45,length(anchor))));
         }
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
-        float strength = shape < .5 ? .54*root : (shape < 1.5 ? .79*deck : .39*base);
+        float strength = shape < .5 ? .49*root + .29*(1.-smoothstep(.26,.54,length(coord))) : (shape < 1.5 ? .79*deck : .39*base);
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
         if (shape == 9.) {
@@ -99,7 +131,43 @@ export class ContactLayer {
           float open = shape == 5. ? 1. : 1.-smoothstep(-.72,.07,coord.x);
           strength = .32*pole*(1.-smoothstep(.68,1.,edge.x))*open;
         }
-        if (shape >= 11.) {
+        vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
+        if (shape == 4.) ink = vec3(1.,.48,.056);
+        if (shape == 13. || shape == 14.) {
+          // The low landing narrows toward the path (local -Z = +UV.y).
+          // Two distances give a tight seam and a soft ambient shoulder.
+          vec2 inset = shape == 13. ? vec2(.72,.69) : vec2(.737-.081*coord.y,.731);
+          float d = length(max(edge-inset,vec2(0.)));
+          strength = .45*(1.-smoothstep(.005,.137,d)) + .23*(1.-smoothstep(.04,.26,d));
+        }
+        if (shape == 15.) {
+          // Six faces of the pavilion floor, with a point on the Z axis.
+          float apothem = max(edge.x,dot(edge,vec2(.5,.866025)));
+          strength = .48*(1.-smoothstep(.668,.782,apothem)) + .24*(1.-smoothstep(.68,.864,apothem));
+        }
+        if (shape == 16.) {
+          // The clay foot is much narrower than the rim of the pot.
+          strength = .48*(1.-smoothstep(.499,.689,length(coord))) + .24*root;
+        }
+        if (shape == 17.) {
+          // A daisy box rests on four small feet.
+          vec2 foot = edge-vec2(.489,.475);
+          strength = .36*base + .45*(1.-smoothstep(.037,.31,length(foot)));
+        }
+        if (shape == 18.) {
+          // The garden table's three curved legs meet the lawn.
+          float toe = min(length(vec2(edge.x,coord.y)-vec2(.34,.197)),
+            length(coord+vec2(0.,.394)));
+          strength = .3*root + .53*(1.-smoothstep(.02,.246,toe));
+        }
+        if (shape == 19.) {
+          // Three short round stakes. Joined fence poses keep the common
+          // contact because elbows and diagonal runs use other centres.
+          vec2 p = coord*vec2(.635,.345);
+          float peg = min(length(p),length(vec2(abs(p.x)-.311,p.y-.025)));
+          strength = .54*(1.-smoothstep(.076,.198,peg)) + .18*(1.-smoothstep(.09,.303,peg));
+        }
+        if (shape == 11. || shape == 12.) {
           // A few broken lobes at the edge of the crown catch ground
           // that falls between texels of the static directional map.
           // Preserve the static core from the sun map. Light between
@@ -110,9 +178,14 @@ export class ContactLayer {
           float rim = 1.-smoothstep(.52,.95,radius+.15*spots);
           float gap = smoothstep(.23,.57,radius)*smoothstep(-.65,.49,spots);
           strength = rim * (shape == 11. ? .274 : .32) * (1.-.82*gap) * (.46+.54*smoothstep(.12,.48,radius));
+          if (shape == 11.) {
+            // Small, warm sun flecks are confined to gaps inside a crown.
+            // A rotation of the planting rotates the gaps, never the sun.
+            float fleck = smoothstep(.62,.97,spots) * (1.-smoothstep(.41,.73,radius));
+            ink = mix(vec3(.013,.027,.055),vec3(.92,.84,.21),fleck);
+            strength = mix(1.26*strength,.19,fleck);
+          }
         }
-        vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
-        if (shape == 4.) ink = vec3(1.,.48,.056);
         gl_FragColor = vec4(ink,strength);
         #include <colorspace_fragment>
       }`,
@@ -121,6 +194,7 @@ export class ContactLayer {
   private readonly revision = new InstanceRevision();
   private readonly local = new THREE.Matrix4();
   private readonly world = new THREE.Matrix4();
+  private readonly landing = new THREE.Matrix4().makeScale(2.38, 1, 1.88).setPosition(0, ROAD_DECAL_LIFT+.006, -1.575);
   private readonly eye = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene) {
@@ -149,17 +223,22 @@ export class ContactLayer {
       const bridge = key.startsWith('m:bridge-');
       const tree = key.startsWith('m:tree-');
       const house = /^m:(building-|facility-)/.test(key);
+      const cabin = house && key.endsWith('-cabin');
+      const fixture = fixtures.get(key);
       const stake = /fence|bench|mossy-rock/.test(key) || key.startsWith('m:flower-') || key === 'm:furniture-sunflower-lounger';
       const lamp = /lamp|streetlight/.test(key);
-      if (!group.mesh.visible || !(house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
+      if (!group.mesh.visible || !(fixture || house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
       const pole = lamp || key.includes('umbrella');
-      if (pole && !group.geo.boundingBox) group.geo.computeBoundingBox();
+      if ((pole || tree) && !group.geo.boundingBox) group.geo.computeBoundingBox();
       this.center.set(0, 0, 0);
-      if (house || stake) {
+      if (fixture) {
+        this.local.makeScale(fixture[1], 1, fixture[2]);
+      } else if (house || stake) {
         if (!group.geo.boundingBox) group.geo.computeBoundingBox();
-        group.geo.boundingBox!.getSize(this.extent);
-        group.geo.boundingBox!.getCenter(this.center);
-        const margin = key.startsWith('m:flower-') ? .12 : stake ? .47 : .81;
+        const bounds = cabin ? plinthBounds(group.geo) : group.geo.boundingBox!;
+        bounds.getSize(this.extent);
+        bounds.getCenter(this.center);
+        const margin = key.startsWith('m:flower-') ? .12 : stake ? .47 : cabin ? 1.06 : .81;
         this.local.makeScale(this.extent.x + margin, 1, this.extent.z + margin);
       } else {
         const size = tree ? 1.51 : lamp ? 1.19 : .73;
@@ -167,8 +246,17 @@ export class ContactLayer {
       }
       // The paving overlay sits above the grass plane. Keep the small
       // object contacts visible on either substrate, including at seams.
-      const lift = bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : stake || house ? ROAD_DECAL_LIFT : 0;
+      const lift = bridge ? -SPAN_DECK_CLEARANCE - WATER_RECESS + .018 : ROAD_DECAL_LIFT;
       this.local.setPosition(this.center.x, lift + .006, this.center.z);
+      const seat = key === 'm:furniture-sunflower-lounger';
+      const pad = key === 'm:furniture-park-bench' ? 9 : key.startsWith('m:flower-') ? 10 : 3;
+      const shape = fixture?.[0] ?? (cabin ? 13 : house ? 2 : bridge ? 1 : seat ? 7 : stake ? pad : pole && !lamp ? 8 : 0);
+      const fringe = wind && (tree || key.startsWith('m:flower-'));
+      if (tree && fringe) {
+        const box = group.geo.boundingBox!;
+        const spread = Math.min(4.1, 1.18*Math.max(box.max.x-box.min.x, box.max.z-box.min.z));
+        this.extent.set(spread, .654*box.max.y, spread);
+      }
       for (let i = 0; i < group.mesh.count && mesh.count < mesh.instanceMatrix.count; i++) {
         group.mesh.getMatrixAt(i, this.world);
         if (this.world.elements[5] === 0 || this.eye.setFromMatrixPosition(this.world).distanceToSquared(focus) > 2304) continue;
@@ -177,7 +265,7 @@ export class ContactLayer {
         if (lamp && night && mesh.count + 1 < mesh.instanceMatrix.count) {
           this.kind.setX(mesh.count, 4);
           this.world.scale(this.extent.set(3.75, 1, 3.75));
-          this.world.elements[13] += .004;
+          this.world.elements[13] += ROAD_DECAL_LIFT + .004;
           mesh.setMatrixAt(mesh.count++, this.world);
           group.mesh.getMatrixAt(i, this.world);
         }
@@ -196,19 +284,26 @@ export class ContactLayer {
         }
         // Keep space for contact shadows on dense maps. A near field of
         // plants shares the contact draw instead of rerendering a shadow map.
-        if (wind && (tree || key.startsWith('m:flower-')) && fringes < 256 && mesh.count+1 < mesh.instanceMatrix.count
+        if (fringe && fringes < 256 && mesh.count+1 < mesh.instanceMatrix.count
           && this.eye.distanceToSquared(focus) < 324) {
           fringes++;
           this.kind.setX(mesh.count,tree ? 11 : 12);
-          const size = tree ? 3.51 : .681;
-          this.world.makeScale(size,1,size);
+          if (tree) {
+            // Preserve the crown's actual planted orientation and aspect.
+            this.world.scale(this.extent);
+          } else this.world.makeScale(.681,1,.681);
           this.world.setPosition(this.eye.x,this.eye.y+ROAD_DECAL_LIFT+.003,this.eye.z);
           mesh.setMatrixAt(mesh.count++,this.world);
           group.mesh.getMatrixAt(i, this.world);
         }
-        const seat = key === 'm:furniture-sunflower-lounger';
-        const pad = key === 'm:furniture-park-bench' ? 9 : key.startsWith('m:flower-') ? 10 : 3;
-        this.kind.setX(mesh.count, house ? 2 : bridge ? 1 : seat ? 7 : stake ? pad : pole && !lamp ? 8 : 0);
+        if (cabin && mesh.count + 1 < mesh.instanceMatrix.count) {
+          // Project in the entrance's local frame, including after rotation.
+          this.kind.setX(mesh.count,14);
+          this.world.multiply(this.landing);
+          mesh.setMatrixAt(mesh.count++,this.world);
+          group.mesh.getMatrixAt(i, this.world);
+        }
+        this.kind.setX(mesh.count, shape);
         this.world.multiply(this.local);
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.

@@ -120,3 +120,53 @@ it('moves nearby leaf shadows without a second upload and drops them at night or
   mesh.material.dispose();
   mesh.dispose();
 });
+
+it('follows the cabin door under rotation and separates the ground plinth from the roof', () => {
+  const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([
+    -1.5,0,-.7, 1.5,0,1.7, -2.5,3,-1.2, 2.5,3,2.2, 0,0,-1.1,
+  ],3));
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 1);
+  mesh.setMatrixAt(0,new THREE.Matrix4().makeRotationY(Math.PI/2).setPosition(5,1,3));
+  const group = {mesh, geo, capacity:1, isModel:true, instances:[], boundsStale:false};
+  contacts.update(new Map([['m:building-pine-cabin',group]]),new THREE.Vector3(),true);
+  const batch = scene.children[0] as THREE.InstancedMesh;
+  expect(batch.count).toBe(2);
+  const landing = new THREE.Matrix4(), base = new THREE.Matrix4();
+  batch.getMatrixAt(0,landing);
+  batch.getMatrixAt(1,base);
+  expect(landing.elements[12]).toBeCloseTo(5-1.575);
+  expect(base.elements[12]).toBeCloseTo(5+.5);
+  expect(base.elements[13]).toBeGreaterThan(1.02);
+  expect(Math.abs(base.elements[2])).toBeCloseTo(3+1.06);
+  contacts.dispose();
+  mesh.dispose();
+  mesh.material.dispose();
+  geo.dispose();
+});
+
+it('retains the orchard aspect and packs district bases into the same contact draw', () => {
+  const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
+  const geo = new THREE.BoxGeometry(3,4,2).translate(0,2,0);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 1);
+  mesh.setMatrixAt(0, new THREE.Matrix4().makeScale(.8,.75,1));
+  const group = {mesh, geo, capacity:1, isModel:true, instances:[], boundsStale:false};
+  const keys = ['tree-mango', 'decoration-moonlit-crane-plum-pavilion', 'decoration-sprouting-star-large-planter',
+    'greenery-colorful-daisy-box', 'furniture-afternoon-garden-table', 'outdoor-rustic-wooden-fence|lone|-'];
+  const groups = new Map(keys.map(key => ['m:'+key, group] as const));
+  contacts.setBreeze(1,true);
+  contacts.update(groups,new THREE.Vector3(),true);
+  expect(scene.children).toHaveLength(1);
+  const batch = scene.children[0] as THREE.InstancedMesh;
+  expect(batch.count).toBe(7);
+  expect(Array.from(batch.geometry.getAttribute('footprint').array.slice(0,7))).toEqual([11,0,15,16,17,18,19]);
+  const fringe = new THREE.Matrix4();
+  batch.getMatrixAt(0,fringe);
+  expect(fringe.elements[0]/fringe.elements[10]).toBeCloseTo(.8);
+  expect(fringe.elements[5]).toBeCloseTo(.654*4*.75);
+  contacts.dispose();
+  mesh.dispose();
+  mesh.material.dispose();
+  geo.dispose();
+});
