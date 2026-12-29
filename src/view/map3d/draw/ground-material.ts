@@ -73,7 +73,7 @@ export function bindGround(material: Material, shader: Parameters<Material['onBe
 }
 
 // vBank.x is the summit in world units, vBank.y runs from dry (0) to the waterline (1).
-// On a raised terrace the negative Y component encodes the adjacent landing.
+// On a raised terrace the negative Y component encodes the adjacent landing or pool level.
 // World-space signals keep the same phase across buckets and fade before they undersample.
 export const ground = /* glsl */ `
 vec3 p = vGridW;
@@ -125,7 +125,23 @@ if (grass) {
   // Broad sunlit lawns account for most of the screen. Reserve mineral
   // grain, sediment veins, root fringes and inclusions for exposed edges.
   if (top < 1. && vBank.x >= .5) {
-    ${terraceFace}
+    // On a tier shared by a raised pool and a lawn the usual .30-cell
+    // sod would cover the entire exposed .25-cell wall. The roll occupies
+    // its first .18 cell. Taper the root mat only on the straight face.
+    if (vBank.y < 0. && abs(vBank.x + vBank.y - ${WATER_RECESS}) < .001) {
+      float above = p.y + vBank.y;
+      float root = .048 + .016*(grain-.5)*detail + .011*(landPatch-.5)*uLand.y
+                         + .012*(fleck-.5)*fine;
+      float blur = clamp(.58*footprint,.006,.026);
+      float strip = 1.-smoothstep(root-blur,root+blur,above);
+      strip *= smoothstep(${CAP_RADIUS},${CAP_RADIUS + .012},depth);
+      turf = (1.-strip)*uLand.x;
+      float wet = 1.-smoothstep(.0,.046,above);
+      earth = mix(vec3(.49,.215,.078),vec3(.19,.076,.031),wet);
+      earth *= 1. + .21*(grain-.5)*detail + .19*(landPatch-.5)*uLand.y;
+    } else {
+      ${terraceFace}
+    }
   } else if (top < 1.) {
     // The slab bank is only a quarter-cell high above the water. Its UV
     // summit drapes over the submerged toe, so measuring from vBank.x

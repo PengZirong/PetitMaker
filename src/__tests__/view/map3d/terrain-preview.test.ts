@@ -37,6 +37,22 @@ describe('terrain preview', () => {
     expect(mesh.uv?.every((v, i) => v === (i % 2 ? 0 : 3))).toBe(true);
   });
 
+  it('marks only the straight face above a same-tier pool with its actual waterline', () => {
+    for (const level of [1, 2, 3]) {
+      const state = terrainOf([`M${level} W${level}`]);
+      const { solid } = buildChunkTerrain(state,0,0,true);
+      const markers = vertices(solid).filter((_,i) => solid.uv![2*i+1] === .25-level);
+      expect(markers).toHaveLength(4);
+      expect(new Set(markers.map(p => p.x)).size).toBe(1);
+      expect(solid.uv!.length).toBe(solid.positions.length/3*2);
+      expect(buildChunkTerrain(state,0,0).solid.uv).toBeUndefined();
+    }
+    for (const cells of ['M2 W1', 'M2 M1', 'M2 W2[f/s/s/s]']) {
+      const { solid } = buildChunkTerrain(terrainOf([cells]),0,0,true);
+      expect(solid.uv).not.toContain(-1.75);
+    }
+  });
+
   it('limits landing grass to the lowest exposed tier at a raised step', () => {
     const state = terrainOf(['M3 M1']);
     const mesh = buildChunkTerrain(state, 0, 0, true).solid;
