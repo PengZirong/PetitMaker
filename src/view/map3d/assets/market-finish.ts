@@ -7,7 +7,7 @@ export const marketFinish = /* glsl */ `
   float lot = floor(3.*vPatina);
   if (uFinish >= 16.) {
     bool petal = uFinish == 16. ?
-      shop.y>.43 && (c.r>.55 || c.b>.52) && (c.b>.042 || c.g>.28) :
+      (shop.y>.965 || (shop.y>.46 && shop.y<.71)) && (c.r>.55 || c.b>.52) :
       shop.y>.405 && (c.r>.365 || c.b>.41) && (c.b>.12 || c.g>.32);
     if (petal) {
       // Preserve pale edges and the contrast against each flower heart.
