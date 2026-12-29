@@ -3,13 +3,16 @@ import { GROUND_SLAB_Y } from '../geometry/coords';
 // Inside the HQ ground fragment, only for banks with a raised summit. All phases
 // are in world coordinates, including where a wall turns across a bucket seam.
 export const terraceFace = /* glsl */ `
+  // A second oblique projection breaks the constant x+z phase of
+  // diagonal ledges. Both fields are continuous around a corner.
   float along = p.x + p.z;
+  float across = p.x - p.z;
   float wallDetail = (1.-smoothstep(.066,.21,footprint)) * uLand.y;
   float hairs = (1.-smoothstep(.014,.048,footprint)) * uLand.y;
   float feather = clamp(.71*footprint,.012,.106);
   // An overhanging mat with a dark underside. The larger tufts persist
   // when individual tips would be smaller than a pixel.
-  float tuft = meadowNoise(vec2(6.7*along+grain, 2.6*p.y));
+  float tuft = meadowNoise(vec2(6.7*along+grain, 2.6*p.y+4.3*across));
   // Lean the two rows in opposite growth directions. Warp their spacing
   // separately and hide tips in sparse patches of the existing lawn noise.
   float stem = 14.8*along + 1.38*tuft + .97*grain - 3.13*p.y;
@@ -19,7 +22,7 @@ export const terraceFace = /* glsl */ `
   vec2 scallop = (max(vec2(.0),1.-7.*phase*phase)-.5)*canopy*hairs;
   float blade = (fringe-.5)*hairs;
   float roots = (tuft-.5)*wallDetail;
-  float sod = .302 + .042*(landPatch-.5)*uLand.y + .057*roots + .071*blade + .038*scallop.x;
+  float sod = .302 + .094*(landPatch-.5)*uLand.y + .113*roots + .096*blade + .06*scallop.x;
   float edge = depth - sod;
   turf = max(top, (1.-smoothstep(-feather,feather,edge))*uLand.x);
   // Two staggered rows of tips above the dark mat. Match the flat lawn
@@ -38,8 +41,8 @@ export const terraceFace = /* glsl */ `
   // Low grass clusters interrupt the foot rather than following
   // the upper fringe. A few isolated tips stand above them.
   float sprig = smoothstep(.61,.88,fringe+.27*roots) * hairs;
-  float tipsY = .078 + .053*(grain-.5)*wallDetail + .033*(fleck-.5)*hairs
-               + .036*roots + .033*scallop.y + .037*sprig;
+  float tipsY = .058 + .075*(grain-.5)*wallDetail + .049*(fleck-.5)*hairs
+               + .095*roots + .043*scallop.y + .073*sprig;
   float softTip = feather + .009*sprig;
   foot = (1.-smoothstep(tipsY-softTip,tipsY+softTip,base))*uLand.x;
   float fresh = 1.-smoothstep(.004,.115,base + .043*scallop.x-.07*roots);
@@ -52,7 +55,7 @@ export const terraceFace = /* glsl */ `
   // small clay pockets. Vary the band on each tier of a tall face.
   float mineral = meadowNoise(vec2(1.1*along+landPatch,2.45*p.y));
   float offset = (.098*(landPatch-.5)+.042*(mineral-.5)+.018*(grain-.5))*wallDetail;
-  float seam = fract(depth+offset) - .524;
+  float seam = fract(depth+offset+.08*(mineral-.5)*wallDetail) - .524;
   // Fine chalk grains disappear together where warm clay cuts through.
   float vein = smoothstep(.345,.63, .57*mineral + .43*grain);
   float chalk = (1.-smoothstep(.004,.028 + .017*vein + .67*feather,abs(seam))) *

@@ -120,6 +120,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       ${barkChip}
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
+      if (vLeafPaint.z < -.31 && vLeafPaint.z > -.43) {
+        float groove = smoothstep(.70,1.17,paintLight);
+        outgoingLight *= mix(vec3(.61,.68,.74),vec3(1.16,1.18,1.09),groove);
+        outgoingLight += vec3(.039,.021,.005)*smoothstep(1.17,1.53,paintLight);
+      }
       float bloom = step(.5, -vLeafPaint.z);
       float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
       float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);

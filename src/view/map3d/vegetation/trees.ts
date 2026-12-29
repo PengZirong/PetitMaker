@@ -279,10 +279,10 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
   } else {
     const lobed = peach && detail >= 2;
     if (lobed) fruitStock(g, fork, wood, { detail, seed, mango, flowering: true });
-    else if (fan && detail >= 2) {
+    else if ((fan || pine) && detail >= 2) {
       // Bind the golden tree's former five root spikes into a single,
       // smooth stock. Four-sided inner limbs pay for the extra ring.
-      g.trunk([[new THREE.Vector3(), rootRadius], [waist.clone().multiplyScalar(.37), rootRadius * 1.08],
+      g.trunk([[new THREE.Vector3(), rootRadius], [waist.clone().multiplyScalar(.46), rootRadius * 1.16],
         [waist, .237 * girth], [fork, .185 * girth], [new THREE.Vector3(-.12, 2.65, 0), .058]], wood, true);
     } else g.trunk([[new THREE.Vector3(), rootRadius], [waist, .216 * girth], [fork, .185 * girth],
       [new THREE.Vector3(-.12, 2.65, 0), .058]], wood);
@@ -290,7 +290,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       for (let i = 0; i < 5; i++) {
         const angle = i*1.257 + .3, t = seedHash01(seed, i + 240);
         const root = radial(angle, rootRadius + (ginkgo ? .099 : .024) + .033*t, lobed ? .002 : .021);
-        if (!lobed && !fan) g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
+        if (!lobed && !fan && !pine) g.branch(radial(angle,rootRadius*.44,.265+.066*t),root,[.128,.018],wood, { sides: 4 });
         if (i%2 === 0) {
           g.leaf(root,radial(angle+.42,.123,.127+.061*t),.056,
             [new THREE.Color('#406332'),new THREE.Color('#9ac245')],[.026]);

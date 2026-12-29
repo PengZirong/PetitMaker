@@ -172,7 +172,9 @@ export class PlantShape {
         const contact = lobed && j < 2 ? (j ? .73 : .43) + .30*grain : 1;
         const color = bark.clone().multiplyScalar(ambient * contact * (1 + .25 * grain));
         color.r *= 1 + .08 * Math.cos(a + j);
-        this.vertex(point, normal, color, 0);
+        // Reuse the foliage atlas as short, vertical bark striations.
+        // A planar projection avoids a seam at the wrap of the ring.
+        this.vertex(point, normal, color, 0, [point.x*1.27+point.z*.859, point.y*.257, -.375]);
         if (j > 0) {
           const k = first + i, n = first + (i + 1) % sides;
           this.quad(k - sides, n - sides, k, n);
