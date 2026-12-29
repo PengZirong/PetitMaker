@@ -1,0 +1,104 @@
+// Build a portable, offline gallery from the editor captures, never from stand-in images.
+import {readFileSync,writeFileSync,existsSync} from 'node:fs'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+
+const last=Number(process.argv[2]), root=process.argv[3]||'artifacts'
+assert(Number.isInteger(last) && last>32)
+const path=(file)=>join(root,'visual-regression',file)
+const scenes={
+  E:['阶地住宅','P2','P2','P15'],
+  G:['果园步道','P10','P10','P18'],
+  H:['池畔聚落','P17','A','P6'],
+  F:['大型街区','P19','P16','P21'],
+  A:['河谷','A','A'],B:['庭院','B','B','R2'],C:['密林','C','P9'],D:['海岸','D','P12','D','D','P12'],
+}
+const rounds=Array.from({length:last-32},(_,i)=>last-i)
+const data={}
+const names={medium:'原中景',focus:'近景',side:'侧视',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
+for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scenes)){
+  const core='ABCD'.includes(key), dir=core?'field':'district'
+  const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side']
+  const pair=(view,ext)=>[n-1,n].map(i=>dir+i+'/'+key+'-'+view+'-hq.'+ext)
+  const clips=pair(core?'player':'focus','mp4')
+  const shots=views.map((view,i)=>{
+    const ref=sources[i]
+    const player=(ref.length===1?'players/':'extra-refs/')+ref+'.png'
+    const photos=pair(view,'png'), json=pair(view,'json')
+    const title=names[view], code=({A:'P1',B:'P7',C:'P8',D:'P11'}[ref]||ref)
+    for(const file of [player,...photos,...json,...clips])assert(existsSync(path(file)),file)
+    const metrics=json.map(file=>JSON.parse(readFileSync(path(file))))
+    for(const k of ['map','view','objects','matrix','projection','time','mode','width','height','profile'])
+      assert.deepEqual(metrics[0][k],metrics[1][k],key+' '+k)
+    const cost=metrics.map(m=>[m.calls,m.triangles])
+    return {title,code,player,photos,json,cost}
+  })
+  data[n+key]={name,shots,clips,board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
+}
+const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PetitMaker · 八景复拍</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#112522;color:#eff6e9;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1680px;margin:auto;padding:24px 3vw 64px}header,nav,.controls,.meta,footer{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+header{justify-content:space-between}h1{font-size:clamp(24px,3.4vw,48px);letter-spacing:-.04em;margin:.3em 0}h2{font-size:22px;margin:24px 0 8px}p,small{color:#becfc7}
+a{color:#f2d699;text-underline-offset:.26em}button,select{font:inherit;padding:.52em .94em;background:#203c36;border:1px solid #607769;border-radius:8px;color:inherit;cursor:pointer;max-width:100%}
+[aria-pressed=true]{color:#172b23;background:#ffe2a5;border-color:#ffe2a5;font-weight:650}nav{margin:14px 0}
+.grid,.movies{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:1.2rem;margin:16px 0}
+.movies{grid-template-columns:repeat(2,minmax(0,1fr))}img,video{display:block;width:100%;border-radius:6px}
+#source{object-fit:contain;max-height:400px}#stage{position:relative;touch-action:pan-y;cursor:ew-resize;user-select:none}
+#stage img{aspect-ratio:16/9;pointer-events:none}#before{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+#edge{position:absolute;top:0;bottom:0;left:50%;width:2px;background:white;box-shadow:0 0 4px #14221c}
+#edge:before{position:absolute;top:46%;left:-17px;content:'↔';width:36px;text-align:center;line-height:36px;background:white;color:#203c36;border-radius:50%}
+#slider{width:100%;margin:10px 0;accent-color:#ffdc92}.meta{justify-content:space-between;margin:8px 0 14px;font-size:15px}
+footer{gap:18px;border-top:1px solid #42675d;margin-top:34px;padding-top:18px}small{display:block;margin:8px 0}
+@media(max-width:780px){.grid,.movies{grid-template-columns:100%}#source{max-height:215px}button,select{font-size:14px}main{padding-top:12px}}
+</style>
+<main>
+<header><h1>PetitMaker · 八景复拍</h1><a id="board">查看多机位对照图</a></header>
+<nav>${Object.entries(scenes).map(([k,[name]])=>'<button data-scene="'+k+'">'+name+'</button>').join('')}</nav>
+<div class="controls"><select id="round" aria-label="版本">${rounds.map(i=>'<option value="'+i+'">R'+(i-1)+' → R'+i+'</option>').join('')}</select><select id="view" aria-label="机位"></select><small id="count"></small></div>
+<div class="grid">
+<section><div class="meta"><a id="ref">参考图</a></div><img id="source" alt="参考原图"><small>参考图来自不同存档。只比较相近物件、构图与材质。R2 为官方图，其余为玩家实拍。</small></section>
+<section><div class="meta"><a id="older"></a><a id="newer"></a></div>
+<div id="stage"><img id="after" alt="当前版"><img id="before" alt="上一版"><div id="edge"></div></div>
+<input type="range" min="0" max="100" id="slider" value="50" aria-label="拖动比较前后版本">
+<div class="meta"><a id="left"></a><a id="right"></a></div><small>同一存档、时钟、相机与投影。计数仅含主场景。点击上方版本查看原图，点击下方数字查看采集记录。</small></section></div>
+<h2>同轨迹转镜</h2><div class="controls"><button id="sync">从头同步播放</button><small id="hint"></small></div>
+<div class="movies"><video controls playsinline muted></video><video controls playsinline muted></video></div>
+<footer><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
+</main>
+<script>
+const db=${JSON.stringify(data)},by=id=>document.getElementById(id),root='visual-regression/'
+const movies=[...document.querySelectorAll('video')],buttons=[...document.querySelectorAll('[data-scene]')]
+let scene='E'
+function render(reset=true){
+ const n=Number(by('round').value),item=db[n+scene]
+ buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scene===scene)))
+ if(reset){by('view').replaceChildren(...item.shots.map((v,i)=>new Option(v.title,i)))}
+ const shot=item.shots[Number(by('view').value)]
+ by('count').textContent=item.objects.toLocaleString()+' 个存档对象 · HQ 完整档'
+ by('board').href=root+item.board
+ by('ref').textContent=(shot.code==='R2'?'官网':'玩家实机')+' · '+shot.code+' 参考原图'
+ by('ref').href=by('source').src=root+shot.player
+ for(const i of [0,1]){
+   const label=by(i?'newer':'older'),meter=by(i?'right':'left')
+   label.textContent=(i?'右 · R':'左 · R')+(n-1+i)
+   label.href=by(i?'after':'before').src=root+shot.photos[i]
+   meter.href=root+shot.json[i]
+   meter.textContent=shot.cost[i][0]+' 次绘制 / '+shot.cost[i][1].toLocaleString()+' 个三角形'
+   if(movies[i].getAttribute('src')!==root+item.clips[i]){movies[i].pause();movies[i].src=root+item.clips[i]}
+ }
+ by('hint').textContent=item.name+('ABCD'.includes(scene)?' · 参考构图 · 12 帧':' · 近景 · 8 帧')+' · 每秒采样 4 帧，播放速度不代表实时帧率'
+}
+buttons.forEach(b=>b.onclick=()=>{scene=b.dataset.scene;render()})
+by('view').onchange=()=>render(false)
+by('round').onchange=()=>render(false)
+by('sync').onclick=()=>{for(const m of movies){m.currentTime=0;m.play()}}
+function split(){const f=Number(by('slider').value);by('before').style.clipPath='inset(0 '+(100-f)+'% 0 0)';by('edge').style.left=f+'%'}
+by('slider').oninput=split
+function drag(e){const box=by('stage').getBoundingClientRect();by('slider').value=100*(e.clientX-box.left)/box.width;split()}
+by('stage').onpointerdown=e=>{by('stage').setPointerCapture(e.pointerId);drag(e)}
+by('stage').onpointermove=e=>{if(by('stage').hasPointerCapture(e.pointerId))drag(e)}
+render()
+</script></html>`
+writeFileSync(join(root,'district.html'),html)
