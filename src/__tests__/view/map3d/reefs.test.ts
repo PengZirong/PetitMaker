@@ -36,3 +36,20 @@ it('fades the offshore batch for a map overview or a steep shot and detaches on 
   layer.dispose();
   expect(scene.children).toHaveLength(0);
 });
+
+it('layers wooded headlands against a paler ridge within the original single-batch budget', () => {
+  const layer = reefs(168,135,'day');
+  const { geometry } = layer.mesh;
+  expect(geometry.groups).toHaveLength(0);
+  expect(geometry.getIndex()!.count / 3).toBeLessThanOrEqual(4992);
+  const pos = geometry.getAttribute('position'), tint = geometry.getAttribute('color');
+  const canopy = new Set<number>(), ridge = new Set<number>();
+  for (let i=0; i<pos.count; i++) {
+    if (pos.getY(i)<1 || Math.abs(pos.getX(i))>84 || pos.getZ(i)>-76) continue;
+    if (tint.getY(i)<.30) canopy.add(Math.round(pos.getY(i)*10));
+    if (tint.getY(i)>.40 && pos.getZ(i)<-117) ridge.add(Math.round(pos.getY(i)*10));
+  }
+  expect(canopy.size).toBeGreaterThan(8);
+  expect(ridge.size).toBeGreaterThan(4);
+  layer.dispose();
+});

@@ -14,8 +14,11 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   const tide = new THREE.Color('#549ba3');
   const glint = new THREE.Color(palette.horizon);
   const pos: number[] = [], colors: number[] = [], indices: number[] = [];
-  const count = 24;
-  for (let id = 0; id < 16; id++) {
+  const forest = new THREE.Color(environment === 'snow' ? '#92b6c8' : '#235e59');
+  const count = 16;
+  // Render through the haze from the back to the front. The distant
+  // ridge occludes neither the island shoulders nor their tree groups.
+  for (const far of [true,false]) for (let id = 0; id < 16; id++) {
     const rand = (k: number) => hashInts01(837, id, k);
     const across = id < 8;
     const edge = (across ? height : width) / 2;
@@ -28,18 +31,51 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     const ledge = id % 3 === 1;
     const length = Math.min(.31*span, (ledge ? 15 : 9)+13*rand(3));
     const breadth = 3+5*rand(4);
-    const rise = ledge ? 2.08 + 1.92*rand(5) : 1.42 + 4.18*rand(5);
+    const rise = ledge ? 1.36 + 1.17*rand(5) : 1.19 + 2.06*rand(5);
     const phase = 6.28*rand(6);
+    const facing = (across ? 1 : -1)*sign > 0;
+    const point = (u: number, v: number, y: number, tint: THREE.Color) => {
+      const along = center+u, away = sign*(distance+v);
+      pos.push(across ? along : away, y, across ? away : along);
+      colors.push(tint.r,tint.g,tint.b);
+    };
+    if (far) {
+      // Keep stretches of open horizon. Offset the crest and the smaller
+      // spur behind the foreground island, with different slope lengths.
+      if (id % 4 === 2) continue;
+      const peak = .55*(rand(7)-.5);
+      const spur = peak + (peak > 0 ? -.51 : .48);
+      const shift = .84*(rand(8)-.5);
+      const high = 2.84+1.67*rand(9);
+      for (let k=0; k<=12; k++) {
+        const x = (k-6 + (k===0 || k===12 ? 0 : .65*(rand(200+k)-.5)))/6;
+        const crest = .21+.84*Math.exp(-12*(x-peak)**2)+.55*Math.exp(-26*(x-spur)**2);
+        const y = high*crest*Math.sqrt(1-x*x)*(.85+.25*rand(220+k));
+        const u = length*(shift+1.61*x);
+        const fog = .63+.18*rand(8);
+        const base = cliff.clone().lerp(mist,.84);
+        const i = pos.length/3;
+        point(u,11,SEA_Y,base);
+        point(u,19+4*rand(240+k),SEA_Y+y,cliff.clone().lerp(mist,fog));
+        point(u,31,SEA_Y,base);
+        if (!k) continue;
+        for (const a of [i-3,i-2]) {
+          if (facing) indices.push(a,a+1,a+3,a+1,a+4,a+3);
+          else indices.push(a,a+3,a+1,a+1,a+3,a+4);
+        }
+      }
+      continue;
+    }
     const offset = pos.length/3;
     // A thin tidal shelf surrounds the shaded stone and a rolling crown.
-    const rings = [[1.34,0], [1.08,.006], [.97,.021], [.88,.23], [.81,.46], [.69,.72], [.42,.95], [0,1]] as const;
+    const rings = [[1.34,0], [1.08,.006], [.97,.021], [.83,.37], [.65,.70], [.42,.95], [0,1]] as const;
     for (const [j,[r,y]] of rings.entries()) {
       for (let k=0;k<count;k++) {
         const a = k * Math.PI*2/count;
         const u = Math.cos(a), v = Math.sin(a);
         const tooth = .88 + .11*Math.cos(3*a+phase)+.14*(rand(50+k)-.5);
-        const along = center + length*(r*u*tooth + .23*y*Math.sin(phase));
-        const away = sign*(distance + breadth*r*v*tooth);
+        const along = length*(r*u*tooth + .23*y*Math.sin(phase));
+        const away = breadth*r*v*tooth;
         // Break the skyline with a valley crossing the whole island.
         const cross = r*u*tooth;
         const valley = .61*Math.exp(-37*(cross-.24*Math.sin(phase))**2);
@@ -49,17 +85,57 @@ export function reefs(width: number, height: number, environment: RenderProfile[
           1.12+.38*cross*Math.sin(phase)-valley+.19*r*Math.cos(5*a+phase);
         const top = ridge + .24*r*(rand(91+k)-.5);
         const level = SEA_Y + .014 + rise*y*top;
-        pos.push(across ? along : away, level, across ? away : along);
-        const tint = (j===0 ? mist : j===1 ? tide : j===2 ? glint : j<5 ? cliff : turf).clone()
+        const tint = (j===0 ? mist : j===1 ? tide : j===2 ? glint : j<4 ? cliff : turf).clone()
           .multiplyScalar(.83 + .16*r*Math.sin(a+phase) + .17*y)
-          .lerp(mist, .24 + .33*rand(2) + .07*(1-y));
-        colors.push(tint.r, tint.g, tint.b);
+          .lerp(mist, .19 + .24*rand(2) + .15*(1-y));
+        point(along,away,level,tint);
         if (!j) continue;
         const p = offset + (j-1)*count+k, q = p-k+(k+1)%count;
-        const b = (across ? 1 : -1)*sign > 0 ? q : p;
+        const b = facing ? q : p;
         const c = b===q ? p : q;
         indices.push(b,c,b+count);
         if (j+1<rings.length) indices.push(c,c+count,b+count);
+      }
+    }
+    // Root compact groves on the near shoulder. Interpolate between
+    // adjacent ring vertices so the crowns follow the sloping terrain.
+    // Gaps, mixed widths and a few tall tips leave the saddle legible.
+    if (id%5 === 3) continue;
+    // Close shoals appear larger through the beach lens. Keep their
+    // scrub low and reserve the taller spires for distant headlands.
+    const scale = .58+.44*THREE.MathUtils.smoothstep(rand(2),.17,.59);
+    const groups = length > 16 ? 3 : 2;
+    for (let g=0; g<groups; g++) {
+      const anchor = 9 + (g+.08+.84*rand(300+g))*6/groups;
+      const trees = 2+Math.floor(3*rand(310+g));
+      for (let m=0; m<trees; m++) {
+        const pick = (n: number) => rand(400+100*g+10*m+n);
+        const t = THREE.MathUtils.clamp(anchor + (m-(trees-1)*.5)*(.24+.22*pick(1)),8,15);
+        const ring = rand(320+g) < .37 ? 5 : 4;
+        const a = 3*(offset+ring*count+Math.floor(t));
+        const at = (axis: number) => THREE.MathUtils.lerp(pos[a+axis]!,pos[a+axis+3]!,t-Math.floor(t));
+        const u = at(across ? 0 : 2)-center;
+        const v = sign*at(across ? 2 : 0)-distance;
+        const y = Math.max(SEA_Y+.06,at(1)-.38);
+        const spire = pick(2)<.27;
+        const radius = scale*Math.min(.16*length,(spire ? .53 : .93)+.68*pick(3));
+        const h = .31+scale*(.61+1.14*pick(4)+(spire ? .51 : 0));
+        const tone = forest.clone().lerp(turf,pick(5));
+        const start = pos.length/3;
+        for (let j=0; j<2; j++) for (let k=0; k<5; k++) {
+          const a = phase+k*2*Math.PI/5+pick(6);
+          const r = radius*(j ? (spire ? .39 : .72) : 1);
+          const tint = tone.clone().multiplyScalar(.69+.4*j+.16*Math.cos(a))
+            .lerp(mist,.14+.22*rand(2)+.08*pick(7));
+          const shoulder = (spire ? .54 : .72)+.12*Math.cos(2*a+phase);
+          point(u+r*Math.cos(a),v+.74*r*Math.sin(a),y+j*h*shoulder,tint);
+        }
+        point(u+.22*radius*Math.sin(phase),v,y+h,tone.lerp(mist,.27+.22*rand(2)));
+        for (let k=0; k<5; k++) {
+          const a = start+k, b = start+(k+1)%5;
+          const [p,q] = facing ? [b,a] : [a,b];
+          indices.push(p,q,p+5,q,q+5,p+5,p+5,q+5,start+10);
+        }
       }
     }
   }
