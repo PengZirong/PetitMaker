@@ -304,3 +304,23 @@ it('keeps a closed six-sided pavilion finial at the original cap height with few
   }
   expect(edges.size).toBe(0);
 });
+
+it('distinguishes pine keels from the twin lobes on peach eaves at the same triangle budget', async () => {
+  const ids = ['building-pine-cabin','building-peach-cabin'];
+  await loadModels(ids);
+  function tips(id: string) {
+    const parts = getSpec(id)!.parts.map(p=>({...p}));
+    leafShingles(parts,4);
+    const leaves = parts.filter(p=>p.mesh?.triangles===parts.at(-1)!.mesh!.triangles);
+    return leaves.map(p=>{
+      const {vertices,triangles} = p.mesh!;
+      expect(triangles.length).toBe(30);
+      return vertices[15]![1] - (vertices[13]![1]+vertices[14]![1])/2;
+    });
+  }
+  const pine = tips(ids[0]!), peach = tips(ids[1]!);
+  expect(pine.length).toBeGreaterThan(20);
+  expect(Math.min(...pine)).toBeGreaterThan(.23);
+  expect(peach.filter(d=>d<-.06).length).toBeGreaterThanOrEqual(6);
+  expect(Math.max(...peach)).toBeLessThan(.14);
+});

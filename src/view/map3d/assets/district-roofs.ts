@@ -148,14 +148,16 @@ const bladeLight = [
 ];
 const warmth = [0,0,0,.043,.043,.043,.043,.043,.097,.097,.097,.097,.097,.154,.154,.144];
 
-function roofLeaf(turn: number, eave: boolean, lift: number): Mesh {
+type Tip = 'spear' | 'split' | 'round';
+
+function roofLeaf(turn: number, eave: boolean, lift: number, tip: Tip): Mesh {
   const root = eave ? .446 : .273;
   const base = eave ? .028 : -.31;
   const vertices: Point[] = [[-root,-.035*turn,base],[0,0,.265],[root,.035*turn,base]];
   for (const [y,w,bend] of [[.395,eave ? .563 : .514,.71],[.675,eave ? .513 : .462,.638]] as const) {
     const x = turn*(y*y-.4*y)*.14;
     const twist = turn*y*(eave ? .114 : .203);
-    const spine = bend+lift;
+    const spine = bend+lift+(tip==='spear' ? .135 : 0);
     const edge = spine-(eave ? .385 : .572);
     const vein = .061*w;
     vertices.push([x-w,y-.038*turn,edge+twist],
@@ -164,11 +166,16 @@ function roofLeaf(turn: number, eave: boolean, lift: number): Mesh {
   }
   // Curl the tip below the shoulders. Shorten the straight edges on
   // opposing sides differently so the fan does not end in a row of V's.
-  const x = .076*turn, w = (eave ? .319 : .285)-.024*turn*turn;
+  // Pine scales taper to a long keel. Peach eaves have twin lobes
+  // separated by a shallow notch. Both reuse the closed blade topology.
+  const width = tip==='spear' ? .223 : tip==='split' ? .287 : eave ? .319 : .285;
+  const shoulder = tip==='spear' ? .837 : tip==='split' ? .988 : .912;
+  const end = tip==='spear' ? 1.104 : tip==='split' ? .915 : 1;
+  const x = .076*turn, w = width-.024*turn*turn;
   const roll = lift+(eave ? .294 : .039);
-  vertices.push([x-w,.912-.043*turn,roll+.113*turn],
-    [x+w,.912+.043*turn,roll-.113*turn],
-    [.14*turn,1,lift+.124+.157*turn],[0,.48,lift-.391]);
+  vertices.push([x-w,shoulder-.043*turn,roll+.113*turn],
+    [x+w,shoulder+.043*turn,roll-.113*turn],
+    [.14*turn,end,lift+.124+.157*turn],[0,.48,lift-.391]);
   return {vertices,triangles:faces};
 }
 
@@ -238,6 +245,7 @@ function insetVault(part: ModelPart): void {
 export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGeometry) => void {
   const leaves: ModelPart[] = [], tiles: ModelPart[] = [];
   const finish = cabinFrame(parts)?.color;
+  const pine = finish==='#391615', peach = finish==='#833213';
   const phase = (parseInt(finish?.slice(1) ?? '0',16)%127)*2*Math.PI/127;
   const vault = parts.find(p=>p.mesh?.vertices.length===198 && p.size[0]===4.07 && p.size[2]===4.03);
   if (vault) {
@@ -263,12 +271,20 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
     // The crown laps over the two sloping neighbours. Stand it clear
     // of both shoulders without pulling its root out of the vault.
     const turn = leafFold(p,phase,clearance);
-    const mesh = roofLeaf(turn,eave,.86*clearance*clearance);
+    const split = peach && eave && Math.abs(p.pos[0])>.5;
+    const mesh = roofLeaf(turn,eave,.86*clearance*clearance,pine ? 'spear' : split ? 'split' : 'round');
     // Short upper leaves bridge the seam across the springing of
     // the arch. Keep their roots fixed while the tips overlap it.
     const overhang = setback>.95 && !eave && p.pos[1]>3.15 && p.size[1]<.8 ? .164 : 0;
     const length = 1.013+overhang-clearance*(p.pos[2]<0 ? .151 : .08);
     const tint = new Color(p.color).multiplyScalar(.99+.146*turn);
+    if (pine) {
+      // Keep the original sunlit crown and cool the shaded lower courses.
+      tint.r *= .71;
+      tint.b *= 1.48;
+      tint.lerp(new Color('#277758'),Math.max(.05,(2.94-p.pos[1])*.26));
+    }
+    if (split) tint.lerp(new Color('#ea934e'),.29+.12*turn);
     const color = '#'+tint.getHexString();
     leaves.push({...p,color,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
     parts.splice(i,1);
