@@ -81,3 +81,64 @@ it('keeps wind-bent meadow edges, clipped roots, and stable slots across lens ch
   grass.dispose();
   mat.dispose();
 });
+
+it('keeps clustered wildflowers inside their tile in a full gust and clears edited ground', () => {
+  const state = makeState(144,144);
+  const scene = new THREE.Scene(), mat = new THREE.MeshLambertMaterial();
+  const grass = new Meadow(scene,mat);
+  const focus = new THREE.Vector3();
+  grass.update(state,focus);
+  const matrix = new THREE.Matrix4(), tip = new THREE.Vector3();
+  const flowers = scene.getObjectByName('meadow:flowers') as THREE.InstancedMesh;
+  const sedge = scene.getObjectByName('meadow:sedge') as THREE.InstancedMesh;
+  // Four flower heads fit in the old three-flower budget, with room
+  // for more patches beyond the short grass fade.
+  expect(flowers.geometry.index!.count/3).toBeLessThanOrEqual(36);
+  expect(sedge.geometry.index!.count/3).toBeLessThanOrEqual(14);
+  const tiles = () => {
+    const roots = new Set<number>();
+    for (let i = 0; i < flowers.count; i++) {
+      flowers.getMatrixAt(i,matrix);
+      roots.add(72 + Math.round(matrix.elements[12]) + 144*(72 + Math.round(matrix.elements[14])));
+    }
+    return roots;
+  };
+  const neighbours = tiles();
+  const roots = [...neighbours];
+  const grouped = roots.filter(id => [1,-1,144,-144].some(offset => neighbours.has(id+offset)));
+  expect(grouped.length).toBeGreaterThan(.85*roots.length);
+  expect(roots.some(id => Math.hypot(id%144-72,Math.floor(id/144)-72) > 27)).toBe(true);
+  for (const mesh of [flowers,sedge]) {
+    const pos = mesh.geometry.getAttribute('position'), flex = mesh.geometry.getAttribute('aFlex');
+    const paint = mesh.geometry.getAttribute('aLeafPaint');
+    expect(paint.getZ(0)).toBe(-3);
+    let extent = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i,matrix);
+      const x = Math.round(matrix.elements[12]), z = Math.round(matrix.elements[14]);
+      const scale = Math.hypot(matrix.elements[0],matrix.elements[2]);
+      for (let j = 0; j < pos.count; j++) {
+        tip.fromBufferAttribute(pos,j).applyMatrix4(matrix);
+        // Wind stays in world space even when the patch is rotated.
+        const gust = 1.33*scale*flex.getX(j);
+        extent = Math.max(extent,Math.abs(tip.x-x)+.8*gust,Math.abs(tip.z-z)+.31*gust);
+      }
+    }
+    expect(extent).toBeLessThan(.47);
+  }
+
+  const a = roots[0]!, b = roots[1]!, c = roots[2]!;
+  setTerrain(state,a % 144,Math.floor(a / 144),TerrainType.Water,0);
+  setTerrain(state,b % 144,Math.floor(b / 144),TerrainType.Mountain,1);
+  state.cells[Math.floor(b / 144)]![b % 144]!.terrain!.corners = ['fan','square','square','square'];
+  state.cellsVersion++;
+  state.objects.set('path', { id:'path', catalogId:'path-garden-stone',
+    position:{ x:c % 144, y:Math.floor(c / 144) }, rotation:0, elevation:0 });
+  state.objectsVersion++;
+  grass.update(state,focus);
+  const updated = tiles();
+  expect(updated.size).toBeGreaterThan(0);
+  for (const id of [a,b,c]) expect(updated.has(id)).toBe(false);
+  grass.dispose();
+  mat.dispose();
+});

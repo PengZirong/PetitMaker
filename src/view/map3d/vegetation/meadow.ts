@@ -18,21 +18,50 @@ export const SEDGE_REACH = 39;
 const radius = SEDGE_REACH + tile / 2 + 1;
 const edges = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 
+const longGrass = (kind: Kind) => kind === 'sedge' || kind === 'flowers';
+
+/** Four overlapping, cupped corollas rise out of one tussock. Each pair
+ * of adjacent petals shares a spoke and the pollen centre. Paint.x stores
+ * the tip gradient for the cool-coloured colonies in the foliage shader. */
+function wildflowers(g: PlantShape, deep: THREE.Color, light: THREE.Color): void {
+  const pollen = new THREE.Color('#efa129'), lemon = new THREE.Color('#fff389');
+  for (let i = 0; i < 4; i++) {
+    const yaw = 1.57 * i + .24 * Math.sin(i*4);
+    const head = radial(yaw, .146 + i*.014, [.28, .19, .245, .155][i]!);
+    const bend = .16 * head.y;
+    const root = radial(yaw,.044,0);
+    g.leaf(root, head.clone().sub(root), .092, [deep,light], [bend]);
+    const hub = g.vertex(head, new THREE.Vector3(0,1,0), pollen, bend, [.13,0,0]);
+    const sides = i % 2 ? 6 : 8;
+    for (let j = 0; j < sides; j++) {
+      const angle = 2 * Math.PI * j / sides + i;
+      const t = hashInts01(seed,i,j);
+      const r = (j % 2 ? .159 : .228) * (.91 + .09*t);
+      const point = radial(angle,r,.052*t + .022*Math.sin(angle + yaw)).add(head);
+      g.vertex(point, radial(angle,.33,1).normalize(), pollen.clone().lerp(lemon,.54 + .46*t),
+        bend + .004, [.54 + .46*t,0,0]);
+    }
+    for (let j = 0; j < sides; j += 2) {
+      g.quad(hub+1+j,hub+2+j,hub,hub+1+(j+2)%sides);
+    }
+  }
+}
+
 function groundShape(kind: Kind): THREE.BufferGeometry {
   const g = new PlantShape();
   const deep = new THREE.Color('#4e9638'), light = new THREE.Color('#d5e876');
-  if (kind === 'sedge') {
-    // A folded spray of long blades and an arched seed stalk, rooted in one
-    // buildable grass tile. Kept low enough to see the ground underneath.
-    const olive = new THREE.Color('#487a33'), straw = new THREE.Color('#f1d875');
-    for (let i = 0; i < 9; i++) {
-      const angle = i * 2.4, reach = .18 + .11 * hashInts01(seed, i);
-      g.leaf(radial(angle,.037,0), radial(angle,reach,.31 + .129*Math.sin(i*2)),
-        .071, [olive, i%3 ? light : new THREE.Color('#85bd4a')], [.068]);
+  if (kind === 'flowers') {
+    wildflowers(g,deep,light);
+  } else if (kind === 'sedge') {
+    // An off-centre tuft beside a low fan. Outer blades are shorter and
+    // stiffer, so the long tips lean past them as the wind passes.
+    const olive = new THREE.Color('#487a33'), jade = new THREE.Color('#85bd4a');
+    for (let i = 0; i < 7; i++) {
+      const angle = i * 2.4, height = .33 + .19 * Math.sin(i*2);
+      const root = new THREE.Vector3(i < 4 ? .077 : -.091, 0, .044*Math.sin(angle));
+      g.leaf(root, radial(angle,.21 + .044*Math.sin(i),height),
+        .089, [olive, i%3 ? light : jade], [.142 * height]);
     }
-    const tip = new THREE.Vector3(.121,.472,.07);
-    g.leaf(new THREE.Vector3(), tip, .022, [olive, light], [.065]);
-    g.leaf(tip, new THREE.Vector3(.063,.116,.047),.038,[straw,light],[.084,.065]);
   } else if (kind === 'rim') {
     // Gaps between clusters keep the grass from drawing a second contour
     // around each summit. Root into the roll, slightly below its crest.
@@ -64,22 +93,15 @@ function groundShape(kind: Kind): THREE.BufferGeometry {
       g.oval(radial(a, 0.025, 0), radial(a, 0.09 + i * 0.022, 0.19 - i * 0.031),
         0.047, [deep, light], 0.042);
     }
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 4; i++) {
       const a = i * 2.4 + 0.82;
       g.leaf(radial(a, 0.105, 0), radial(a, 0.083, 0.146 - i * 0.012), 0.051, [deep, light], [0.025]);
-    }
-    if (kind === 'flowers') for (let i = 0; i < 3; i++) {
-      const head = radial(i * 2.09, 0.113, 0.19 + i * 0.054);
-      const petal = new THREE.Color(i === 0 ? '#ffe032' : i === 1 ? '#ffbb97' : '#fffce6');
-      g.leaf(new THREE.Vector3(), head, 0.021, [deep, deep], [0.038]);
-      for (let j = 0; j < 5; j++) g.leaf(head, radial(1.257 * j, 0.096, 0.032), 0.054,
-        [new THREE.Color('#ffbb2e'), petal], [0.045, 0.036]);
     }
   }
   const geometry = g.geometry();
   // -3 denotes longer-lived sprays, -2 short grass and -1 tree blossoms.
   const paint = geometry.getAttribute('aLeafPaint');
-  for (let i = 0; i < paint.count; i++) paint.setZ(i, kind === 'sedge' ? -3 : -2);
+  for (let i = 0; i < paint.count; i++) paint.setZ(i, longGrass(kind) ? -3 : -2);
   ensureFadeRadius(geometry);
   return geometry;
 }
@@ -103,12 +125,14 @@ class MeadowBatch {
   readonly mesh: THREE.InstancedMesh;
   private placements = new Float32Array(128 * 16);
   private readonly visible: Uint16Array;
+  private readonly margin: number;
   count = 0;
 
   constructor(kind: Kind, mat: THREE.Material) {
-    const span = kind === 'sedge' ? radius : MEADOW_REACH + tile/2 + 1;
+    const span = longGrass(kind) ? radius : MEADOW_REACH + tile/2 + 1;
     const capacity = (span * 2) ** 2;
     this.visible = new Uint16Array(capacity);
+    this.margin = kind === 'sedge' ? .76 : kind === 'flowers' || kind === 'rim' ? .65 : .43;
     const mesh = this.mesh = new THREE.InstancedMesh(groundShape(kind), mat, capacity);
     mesh.name = 'meadow:' + kind;
     mesh.count = 0;
@@ -137,13 +161,13 @@ class MeadowBatch {
       const offset = 16 * i;
       if (planes) {
         const x = placements[offset + 12]!, y = placements[offset + 13]!, z = placements[offset + 14]!;
-        // The whole blade, with scale, shear and maximum gust, fits inside
-        // 1.25 cells around the root. Sloping frusta need root Y as well.
+        // Include the scale, lean and maximum gust of the whole blade.
+        // Sloping frusta need root Y as well.
         // Only test the four side planes: fitNear runs later in the frame.
         let outside = false;
         for (let j = 0; j < 4; j++) {
           const { normal, constant } = planes[j]!;
-          if (x*normal.x + y*normal.y + z*normal.z + constant < -1.25) {
+          if (x*normal.x + y*normal.y + z*normal.z + constant < -this.margin) {
             outside = true;
             break;
           }
@@ -219,7 +243,7 @@ export class Meadow {
     this.cells = state.cellsVersion;
     this.window = key;
     for (const batch of this.batches.values()) batch.count = 0;
-    const m = new THREE.Matrix4();
+    const m = new THREE.Matrix4(), scale3 = new THREE.Vector3();
     for (let z = Math.max(1, cz - radius); z < Math.min(height, cz + radius); z++) {
       for (let x = Math.max(1, cx - radius); x < Math.min(width, cx + radius); x++) {
         // A snapped centre can be at most half a tile away on each axis.
@@ -227,25 +251,29 @@ export class Meadow {
         const dz = Math.max(0, Math.abs(z - cz) - tile / 2);
         const span2 = dx * dx + dz * dz;
         if (span2 > (SEDGE_REACH + 1) ** 2) continue;
-        // Bent strips of tall grass fill negative space beyond the short
-        // meadow window. The same strips remain when the focus moves.
-        const sweep = Math.sin(x*.51+z*.22+1.4*Math.sin(.27*z))
-          + .73*Math.cos(z*.54-x*.29) + .46*Math.sin(.28*x-.19*z);
-        const spray = sweep + .82*hashInts01(seed+12,x,z) > 1.83;
+        // Put flowers in the cores of irregular patches and soft sedge
+        // on their margins. Perturb only the boundary, not the full field.
+        const wx = x - width/2, wz = z - height/2;
+        const sweep = Math.sin(wx*.51+wz*.22+1.4*Math.sin(.27*wz))
+          + .73*Math.cos(wz*.54-wx*.29) + .46*Math.sin(.28*wx-.19*wz);
+        const density = sweep + .36*(hashInts01(seed+12,x,z)-.5);
+        const spray = density > 1.02;
         if (spray) {
           const y = grassHeight(state, this.blocked, x, z);
-          if (y !== null) {
-            const patch = this.batch('sedge');
-            const size = .64 + .46*hashInts01(seed+14,x,z);
-            m.makeRotationY(6.28*hashInts01(seed+13,x,z));
-            m.scale(new THREE.Vector3(size, size*(.52+.22*sweep+.39*(hashInts01(seed+18,x,z)-.5)), size));
-            // Shear above the root only. Avoid identical paired tips.
-            const lean = .27*(hashInts01(seed+21,x,z)-.5);
-            m.elements[4] += lean;
-            m.elements[6] += .53*lean;
-            m.setPosition(x-width/2+.14*(hashInts01(seed+16,x,z)-.5),y,z-height/2+.14*(hashInts01(seed+17,x,z)-.5));
-            patch.add(m);
-          }
+          if (y === null) continue;
+          const flowers = density > 1.53;
+          const patch = this.batch(flowers ? 'flowers' : 'sedge');
+          const size = flowers ? .79 + .20*Math.min(1,(density-1.53)*2.7)
+            : .73 + .26*hashInts01(seed+14,x,z);
+          const rise = size*(.65+.20*sweep+.35*(hashInts01(seed+18,x,z)-.5));
+          m.makeRotationY(6.28*hashInts01(seed+13,x,z));
+          m.scale(scale3.set(size,rise,size));
+          const lean = (flowers ? .048 : .134)*(hashInts01(seed+21,x,z)-.5);
+          m.elements[4] += lean;
+          m.elements[6] += .53*lean;
+          const jitter = flowers ? .036 : .072;
+          m.setPosition(wx+jitter*(hashInts01(seed+16,x,z)-.5),y,wz+jitter*(hashInts01(seed+17,x,z)-.5));
+          patch.add(m);
         }
         if (span2 > (MEADOW_REACH + 1) ** 2) continue;
         const t = state.cells[z]?.[x]?.terrain;
@@ -257,7 +285,7 @@ export class Meadow {
             const rim = this.batch('rim');
             m.makeRotationY(i * Math.PI / 2);
             const variation = hashInts01(seed + i, x, z);
-            m.scale(new THREE.Vector3(.64 + variation * .5, .56 + .79 * variation, 1));
+            m.scale(scale3.set(.64 + variation * .5, .56 + .79 * variation, 1));
             m.setPosition(x - width / 2, surfaceY(t.elevation), z - height / 2);
             rim.add(m);
           }
@@ -269,8 +297,7 @@ export class Meadow {
         const y = grassHeight(state, this.blocked, x, z);
         if (y === null) continue;
         const p = hashInts01(seed + 2, x, z);
-        const flowers = hashInts01(seed + 8, x >> 1, z >> 1) > 0.74 ? 0.43 : 0.096;
-        const kind = p < 0.032 ? 'shrub' : p < flowers ? 'flowers' : p > 0.962 ? 'litter' : 'grass';
+        const kind = p < 0.032 ? 'shrub' : p > 0.962 ? 'litter' : 'grass';
         const batch = this.batch(kind);
         const scale = 0.63 + 0.47 * hashInts01(seed + 3, x, z);
         m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);

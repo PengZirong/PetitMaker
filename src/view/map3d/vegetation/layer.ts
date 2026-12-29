@@ -23,7 +23,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v9';
+  mat.customProgramCacheKey = () => 'vegetation-v10';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -61,11 +61,18 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
           objectNormal += vec3(slope.x*objectNormal.y,-dot(slope,objectNormal.xz),slope.y*objectNormal.y);
         }
         drift = windToLocal * drift;
+        // Roll the low flower heads with the same wave as the tall grass.
+        if (aLeafPaint.z < -2.5) objectNormal.xz += drift * objectNormal.y;
       }
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>
       transformed.xz += drift;
       if (aLeafPaint.z < -1.5) {
+        // Use one hue across neighbouring flowers. The palette is tied
+        // to world position and survives instance compaction and panning.
+        if (aLeafPaint.z < -2.5 && aLeafPaint.x > 0.0 && sin(dot(plant,vec2(.123,-.19))) < -.68) {
+          vColor.rgb = mix(vec3(.072,.116,.59),vec3(.55,.85,1.),aLeafPaint.x);
+        }
         vLeafPaint.z = 0.0;
         float reach = distance(plant, uMeadowFocus.xy);
         float fadeOut = aLeafPaint.z < -2.5 ? smoothstep(27., ${SEDGE_REACH}.0, reach)
