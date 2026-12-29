@@ -49,6 +49,14 @@ describe('water preview', () => {
       expect(f.getX(i)+f.getY(i)).toBeCloseTo(sheets[0]!.top-sheets[0]!.landing);
       expect(f.getW(i)).toBe(1);
     }
+    // The top is a strip, not a line. Sky reflection must be able to
+    // taper along it before the water begins to fall.
+    const pulse = geometry.getAttribute('aPulse');
+    const acrossTop = Array.from({ length: f.count }, (_, i) => i)
+      .filter(i => Math.abs(f.getY(i)) < 1e-5)
+      .map(i => pulse.getY(i));
+    expect(Math.min(...acrossTop)).toBeCloseTo(0);
+    expect(Math.max(...acrossTop)).toBeGreaterThan(.06);
     const water = toGeometry(enhanced.water,'water');
     waterField(water,state);
     const flow = water.getAttribute('aFlow');

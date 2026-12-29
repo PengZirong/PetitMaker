@@ -1,3 +1,6 @@
+/** Minimum separation from the cliff at the upper edge of the curtain. */
+export const FALL_PROUD = .04;
+
 /** One transverse discharge profile per lip. Its width and bias depend on the
  * ledge, not the cell or bucket, so stacked drops can have different rhythms. */
 export function fallPulse(across: number, lip: number, top: number): number {

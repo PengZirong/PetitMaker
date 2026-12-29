@@ -18,10 +18,9 @@ import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, stillSide } from './terrain-water-faces';
 import { emitStrata, neighborsOf, pushBevelQuads, pushRevealBacking } from './terrain-mountain';
-import { fallPulse, landingOffset } from './fall-profile';
+import { FALL_PROUD, fallPulse, landingOffset } from './fall-profile';
 import { fallRecess, fallSides, massTop } from './ground-top';
 
-const FALL_PROUD = 0.04;    // a cascade stands this far out from the wall under its lip, never in its plane
 const LANDING_REACH = 0.25; // how far past its lip a fall is asked what it lands on
 
 /** Optional preview metadata. The visible sheet, end caps and lip all share this drop. */
@@ -63,10 +62,12 @@ function cascade(
       return Array.from({ length: steps + 1 }, (_, j) => {
         const t = j / steps;
         const y = j === steps ? landing : top - (top - landing) * t * t;
-        // Broader curls on active jets. Total reach at the lip is
-        // [.124,.235], keeping the half-fan triangulation monotone.
-        const crown = (.084+.111*jet*jet)*(1-t*t)*(1-t);
-        const d = FALL_PROUD + crown + advance * (1. - .45 * Math.abs(end)) * t * (1.7 - .7 * t);
+        // With quadratic drop the initial velocity is horizontal. Keep
+        // advancing to the contact point even on a slow stream, where a
+        // wide shelf would otherwise curl back under itself.
+        const reach = advance * (1 - .45 * Math.abs(end));
+        const crown = Math.min(.054 + .052*jet*jet, reach * .85);
+        const d = FALL_PROUD + crown + (reach - crown) * t * (1.28 - .28*t);
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
         q[0] += (b2[0] - b1[0]) * tuck;

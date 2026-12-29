@@ -63,12 +63,14 @@ function tuft(mesh: MeshData, at: Along, s: number, seed: number): void {
 
 // One faceted cap emerges from the slope, without a separate material or
 // instance list. The lip of the cap is buried below the local waterline.
-function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number): void {
+function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number, sea = false): void {
   const base = mesh.positions.length / 3;
   // A flattened, offset shoulder instead of the point of a cone. Use
   // five shared wall vertices and a small tilted crown, sunk into the bed.
-  const tint = .34 + seed * .23;
-  const cap = (.083 + .081*seed) * size;
+  // Keep river pebbles on the cool side of the sand/grass classifier in
+  // ground-material. A warm grey would be overwritten with ochre sand.
+  const tint = sea ? .34 + seed * .23 : .127 + seed * .165;
+  const cap = (sea ? .083 + .081*seed : .053 + .049*seed) * size;
   for (let i = 0; i < 5; i++) {
     const a = Math.PI * .4 * i + seed;
     const radius = (.79 + .21 * sample(i, seed)) * size;
@@ -76,7 +78,8 @@ function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number
     mesh.positions.push(...at(s + x, .148 + z, SEA_Y - .032),
       ...at(s + x * .68 + .014, .143 + z * .59, SEA_Y + cap * (.68 + .25*Math.sin(a+seed))));
     const c = tint*(.87+.16*Math.cos(a-.21)), rim = tint*(1.02+.12*Math.sin(a));
-    mesh.colors.push(c, c*.965, c*.82, rim, rim*.989, rim*(.81+.16*seed));
+    if (sea) mesh.colors.push(c, c*.965, c*.82, rim, rim*.989, rim*(.81+.16*seed));
+    else mesh.colors.push(c*.54, c*.71, c*.77, rim*.90, rim, rim*(1.01+.09*seed));
     const k = base+2*i, next = base+2*((i+1)%5);
     mesh.index.push(k,next+1,next, k,k+1,next+1);
     if (i >= 2) mesh.index.push(base+1,k+1,k-1);
@@ -226,8 +229,8 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     if (seed > .24) pebble(mesh, at, .19 + .094*seed, .83 + .32*seed, seed);
     if (seed > .63) pebble(mesh, at, .132, .62, sample(seed, 3));
   } else if (seed < .42) {
-    pebble(mesh, at, length * .43, .64 + seed * .84, sample(seed, 1));
-    if (length > .47 && seed < .21) pebble(mesh, at, length * .77, .42 + seed * .86, sample(seed, 2));
+    pebble(mesh, at, length * .43, .64 + seed * .84, sample(seed, 1), sea);
+    if (length > .47 && seed < .21) pebble(mesh, at, length * .77, .42 + seed * .86, sample(seed, 2), sea);
   }
   if (!sea && !inlet && seed > .51) tuft(mesh, at, length * .52, seed);
 }

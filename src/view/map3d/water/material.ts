@@ -32,10 +32,10 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
       #endif
       #include <opaque_fragment>
     `);
-  const flow = falling ? 'varying float vPulse;' : 'varying vec2 vFlow; varying float vLip;';
+  const flow = falling ? 'varying vec2 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      ((falling ? 'attribute float aPulse; ' : 'attribute vec3 aFlow; ') + flow))
+      ((falling ? 'attribute vec2 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow);
@@ -149,7 +149,10 @@ if (uWaterFlags.x > .5) {
       vec2 bottom = p + warp*.21 + vec2(meadowNoise(p*.84),meadowNoise(p*.91+31.))*.48;
       float bed = gravel(bottom*3.48,footprint);
       float shoals = smoothstep(.14,.76,meadowNoise(p*.74+4.11));
-      pool += pool * bed * resolve * (1.-sea) * (.24+1.67*shoals)*(1.-.18*depth);
+      // In still pools, sunlight reaches the shallows in irregular
+      // broad patches. Use the shoal mask already sampled for the gravel.
+      pool += vec3(.029,.096,.026) * resolve * (1.-sea) * shoals * (.38+.62*shore);
+      pool += pool * bed * resolve * (1.-sea) * (.38+1.29*shoals)*(1.-.18*depth);
     }
     // A varying world-space scale stretches cells at river mouths.
     // Fade the caustics at the crossing and take only one sample.
@@ -191,8 +194,8 @@ if (uWaterFlags.x > .5) {
   float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
   float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
   float curlShadow = smoothstep(.58,1.,arcLine);
-  pool = mix(pool,vec3(.019,.145,.052),.61*curlShadow);
-  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.32+.37*swell));
+  pool = mix(pool,vec3(.024,.167,.087),.53*curlShadow);
+  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.22+.29*swell));
   pool += vec3(.032,.058,.025)*approaching*streak*fine;
   // A narrow warm reflection against the exposed earth. The changing
   // width follows the water normals rather than the grid tessellation.
@@ -323,13 +326,22 @@ if (uWaterFlags.z > .5) {
   float h = vWaterField.y;
   // Use the lip height and downstream position to de-correlate successive drops.
   // Neighbouring sheets at the same drop still meet without a phase seam.
-  float offset = (vGridW.y+h)*1.71 + dot(vGridW.xz,vWaterField.zw)*.61;
-  float stream = sqrt(max(0.,h)+.065) * 4.8 - t*3.9 + offset;
+  float past = vPulse.y;
+  float lip = dot(vGridW.xz,vWaterField.zw) - past;
+  float offset = (vGridW.y+h)*1.71 + lip*.61;
+  // Each streamline carries a distinct discharge. Fix its phase to
+  // the lip so the forward arc cannot stretch a streak across a seam.
+  float surge = smoothstep(.14,.88,vPulse.x);
+  float stream = sqrt(max(0.,h)+.041) * 4.8 + past*.81 - t*3.9 + offset;
   float ribbon = meadowNoise(vec2(along*1.28 + offset*2.54, offset*1.4));
-  float shear = .27*sin(2.7*along+offset*5.) * min(1.,h);
+  float shear = .14*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
-  float thread = meadowNoise(vec2((along+shear)*16. + 1.4*curtain + offset*4.,stream*1.35));
-  float surge = smoothstep(.17,.86,vPulse+.12*(ribbon-.5));
+  // Blend two advection speeds, avoiding a transverse phase gradient
+  // that grows unbounded with time. Thin highlights elongate as they fall.
+  float strand = (along+.36*shear)*15. + .69*curtain + offset*4.;
+  float thread = meadowNoise(vec2(strand,(stream+.82*t)*.86));
+  float rapid = meadowNoise(vec2(strand*1.53+.43*thread,(stream-.92*t)*1.13));
+  thread = mix(thread,rapid,surge*.68);
   float foot = 1.-smoothstep(.018,.084+.259*surge,vWaterField.x-(.024+.102*surge)*thread);
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
   foot *= (.37+.63*surge)*(.71+.29*pocket);
@@ -338,22 +350,29 @@ if (uWaterFlags.z > .5) {
   float crest = 1.-smoothstep(.007,.053,abs(ridge));
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
-  float veins = smoothstep(.61,.91,thread+.19*curtain) * fine;
-  float white = veins * (.026+.187*jet) * smoothstep(.0,.53,h);
+  float veins = smoothstep(.53,.87,thread+.19*curtain) * fine;
+  float white = veins * (.080+.176*jet) * smoothstep(.0,.37,h);
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
   vec3 sheet = mix(vec3(.021,.183,.073),vec3(.038,.281,.124),jet);
   // The lip reflects the pool above it. Let fast ribbons curl over
   // the edge before their neighbours instead of drawing a black rule.
-  float bend = smoothstep(.015,.14+.093*surge,h);
-  sheet = mix(vec3(.028,.155,.071)*(.93+.24*ribbon),sheet,bend);
+  float bend = smoothstep(.01,.14+.097*surge,h+.29*past);
+  vec3 crown = vec3(.033,.192,.101)*(.92+.25*ribbon);
+  sheet = mix(crown,sheet,bend);
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
-  sheet *= .81+.22*folds+.16*surge;
+  sheet *= .77+.29*folds+.19*surge;
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
-  float froth = min(1.,white+.99*foot+(.011+.094*curl*curl)*crest+.065*jet*folds);
+  float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
+  float froth = min(1.,white+.99*foot+(.015+.117*curl*curl)*crest+.052*jet*folds
+    + silk*(.028+.068*surge)*bend);
   sheet *= .82+.23*sheetSeed+.17*curtain;
+  // Round off the visible turn with the same blue skylight as the
+  // elevated pool. Fade it out before reaching the aerated curtain.
+  float glare = 1.-smoothstep(.0,.117+.078*surge,past+.89*h);
+  sheet = mix(sheet,vec3(.063,.206,.156)*(.89+.23*curtain),glare*uWaterFlags.w);
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);
 }
