@@ -2,6 +2,7 @@
  * Pure road surface mesher: every connected road region as flat feathered decals batched by
  * material and finish, plus the per-cell surface prints. No three.js; the scene wraps the arrays.
  */
+import { vergeCluster } from './verge';
 import { trailOutline } from './trail';
 import { RoadLandings } from './landings';
 import earcut from 'earcut';
@@ -33,7 +34,8 @@ import type { MeshData } from '../types';
  *  over the real terrain beneath rather than over a guessed ground tint (two fades meeting at a
  *  seam must show the ground, and only alpha can show the ground as it is actually shaded).
  *  Coincident pairs (an edge that does not fade) emit zero-area quads, which draw nothing. */
-function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, { col, landings }: { col: Rgb; landings?: RoadLandings }): void {
+function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number,
+  { col, landings, verge }: { col: Rgb; landings?: RoadLandings; verge?: (a: Pt, b: Pt) => void }): void {
   if (landings) {
     const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const rim: Pt[] = [], inset: Pt[] = [];
@@ -62,6 +64,7 @@ function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, { col
     }
     if (t1) m.index.push(base, base + 1, base + 2);
     if (t2) m.index.push(base, base + 2, base + 3);
+    if (verge && !m.alpha![base] && !m.alpha![base+1]) verge(o1,o2);
     const tread = landings?.tread(o1,o2,i1,y);
     if (tread) pushRegionCore(m,[tread],y,col);
   }
@@ -231,6 +234,19 @@ export function buildRoadTrimMeshes(
     }
   };
 
+  const trim = emptyMesh();
+  // A single set for all dirt rings. Other materials never need the lookup.
+  let printed: Set<string> | undefined;
+  function printCells() {
+    if (printed) return printed;
+    printed = new Set<string>();
+    for (const o of state.objects.values()) {
+      if (!getCatalogItem(o.catalogId)?.surfacePrint) continue;
+      const x = o.position.x + origin.x, z = o.position.y + origin.z;
+      for (let i=Math.floor(x); i<x+1; i++) for (let j=Math.floor(z); j<z+1; j++) printed.add(i+','+j);
+    }
+    return printed;
+  }
   let landings: RoadLandings | undefined;
   const drawSurface = (region: RoadRegion, y: number, off?: { dx: number; dz: number }): void => {
     const item = getCatalogItem(region.material);
@@ -256,7 +272,8 @@ export function buildRoadTrimMeshes(
       if (trail) {
         const rounded = trailOutline(place(ring.points(0)), p => landings!.coverage(p, y) > 0, paved);
         if (rounded) {
-          pushFeatherRing(m, rounded.outer, rounded.core, y, { col, landings });
+          const verge = paved ? undefined : (a: Pt, b: Pt) => vergeCluster(trim,a,b,y,printCells());
+          pushFeatherRing(m, rounded.outer, rounded.core, y, { col, landings, verge });
           cores.push(rounded.core);
           continue;
         }
@@ -335,6 +352,7 @@ export function buildRoadTrimMeshes(
     }
     m.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
+  if (trim.index.length) out.push({ material: 'path-rustic-dirt', mound: true, mesh: trim });
   // The stone cap has real risers. Batch all of them as one opaque
   // road solid, separate from decals whose normals are always +Y.
   const caps = (landings as RoadLandings | undefined)?.caps;
