@@ -4,6 +4,7 @@ import { makeState, setTerrain } from '../../_support/map-state';
 import { terrainOf } from '../../_support/terrain-walls';
 import { TerrainType } from '../../../core/model/types';
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
+import { previewMaterial } from '../../../view/map3d/draw/preview-material';
 import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
@@ -33,6 +34,27 @@ describe('water preview', () => {
     expect(first).toHaveLength(2);
     expect(first.map(p => p[1]).sort()).toEqual([-1,1]);
     expect(sample(1)).toEqual(first);
+  });
+
+  it('turns only the curtain normal before Lambert shading and shares the existing water texture', () => {
+    const clock = { value: 0 };
+    const compile = (kind: 'water' | 'fall') => {
+      const material = new THREE.MeshLambertMaterial({flatShading:true});
+      const undo = previewMaterial(material,kind,clock);
+      const shader = {...THREE.ShaderLib.lambert,uniforms:{}} as Parameters<typeof material.onBeforeCompile>[0];
+      material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+      return {shader,undo};
+    };
+    const pool = compile('water'), drop = compile('fall');
+    expect(pool.shader.uniforms.uLattice!.value).toBe(drop.shader.uniforms.uLattice!.value);
+    const body = drop.shader.fragmentShader;
+    const turn = body.indexOf('normal = normalize(mix(normal,roll');
+    expect(turn).toBeGreaterThan(body.indexOf('#include <normal_fragment_maps>'));
+    expect(turn).toBeLessThan(body.indexOf('#include <lights_lambert_fragment>'));
+    expect(pool.shader.fragmentShader).not.toContain('vPulse');
+    expect(body).not.toContain('riverCells');
+    pool.undo();
+    drop.undo();
   });
 
   it('uses the real drop height and flow and retains the classic water footprint', () => {

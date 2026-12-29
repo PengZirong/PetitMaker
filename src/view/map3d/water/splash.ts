@@ -117,7 +117,7 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
       void main() {
         float t = uStreamTime * uWaterFlags.y;
         float opacity;
-        vec3 whitewater = vec3(.78,.98,.97);
+        vec3 whitewater = vec3(.765,.975,1.);
         float radius = length(vDrop.xy-.5);
         float aa = min(.17,fwidth(radius));
         float detail = 1.-smoothstep(.045,.22,fwidth(vCross));
@@ -138,18 +138,24 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           // and the trailing rings, leaving quiet gaps between plumes.
           float travel = (u-vDrop.z)/(1.-vDrop.z);
           float fold = sin(along*6.2+t*1.8) + .63*cos(along*14.-t*3.1);
-          float crest = .18+.22*power+.065*fold;
+          float crest = .227+.137*power+.052*fold;
           float ring = travel-crest;
           float curl = sin(ring*25.-t*4.7+1.8*fold);
           float churn = .5+.5*sin(u*21.+along*4.+sin(vCross*12.)-t*5.);
           float eddy = sin(along*8.1 + .86*sin(t*1.7+impact)) * cos(14.*u-t*3.3);
           float bubbles = smoothstep(.59,.85,eddy)*detail;
-          float foam = (1.-smoothstep(-.094,.048,ring))*(.71+.26*churn);
+          // Anchor the core at the physical impact, not at the leading
+          // wave. Keep it joined under weaker jets even when that wave
+          // rolls back. The outer lace can still split into free eddies.
+          float contact = 1.-smoothstep(.0,.16+.055*churn,travel);
+          float foam = (1.-smoothstep(-.085,.053,ring))*(.79+.19*churn);
           float lace = smoothstep(.53,.98,curl)*smoothstep(-.06,.08,ring)
             * (1.-smoothstep(.09,.47,ring))*(.18+.78*churn);
-          opacity = max(foam*(.6+.4*power), max(lace*detail,bubbles*.64)*(.39+.61*power));
+          float core = max(contact*(.84+.12*churn),foam*(.82+.18*power));
+          opacity = max(core,max(lace*detail,bubbles*.64)*(.39+.61*power));
           opacity *= 1.-smoothstep(.72,1.,travel);
           whitewater *= mix(vec3(1.),vec3(.53,.84,.79),smoothstep(-.06,.24,ring));
+          whitewater *= mix(vec3(1.07,1.02,1.),vec3(.77,.932,1.),contact);
         }
         #ifdef USE_FOG
           whitewater *= mix(vec3(.16,.29,.52),vec3(1.),smoothstep(.05,.55,fogColor.g));

@@ -37,6 +37,8 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
       #endif
       #include <opaque_fragment>
     `);
+  if (falling) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
+    '#include <normal_fragment_maps>\n'+rollNormal);
   const flow = falling ? 'varying vec2 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
@@ -45,6 +47,22 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow + spillColour);
 }
+
+// Replace the flat lighting break where the fan at the lip meets its
+// first descending quad. Turn the lighting normal from skyward to the
+// flow direction over a longer distance for a faster stream. Preserve
+// the face normal on side caps, back views and below the bend.
+const rollNormal = /* glsl */ `
+if (uWaterFlags.z > .5 && vWaterField.y < .38) {
+  float advance = vPulse.y+.87*vWaterField.y;
+  float bend = smoothstep(.054,.184+.198*vPulse.x,advance);
+  vec3 face = vec3(vWaterField.z,0.,vWaterField.w);
+  vec3 roll = normalize(mat3(viewMatrix)*mix(vec3(0.,1.,0.),face,bend));
+  float aligned = smoothstep(.14,.81,dot(normal,roll));
+  float influence = 1.-smoothstep(.067,.38,vWaterField.y);
+  normal = normalize(mix(normal,roll,.86*aligned*influence));
+}
+`;
 
 // The pool and curtain are separate meshes. Evaluate the same moving
 // reflection on both sides of their common edge, in world coordinates.
@@ -406,34 +424,42 @@ if (uWaterFlags.z > .5) {
   float thread = meadowNoise(vec2(strand,(stream+.82*t)*.86));
   float rapid = meadowNoise(vec2(strand*1.53+.43*thread,(stream-.92*t)*1.13));
   thread = mix(thread,rapid,surge*.68);
-  float foot = 1.-smoothstep(.018,.084+.259*surge,vWaterField.x-(.024+.102*surge)*thread);
+  // Entrained air climbs into each jet in rounded, uneven pockets.
+  // Even the thinner jets have a short blue return at the contact.
+  // Use a world distance from the bed so tall drops do not stretch it.
   float pocket = .5+.5*sin(along*3.52+offset*1.73+.62*sin(t*2.22+offset));
-  foot *= (.37+.63*surge)*(.71+.29*pocket);
-  // A narrow aerated line sits just below the dark, rounded top.
-  float ridge = h-(.043+.092*ribbon+.032*(thread-.5));
-  float crest = 1.-smoothstep(.007,.053,abs(ridge));
+  float scallop = .5+.5*cos(along*20.3+offset+.83*curtain+2.15*pocket);
+  float rise = .083+.102*surge+.061*scallop*fine+.039*thread;
+  float foot = 1.-smoothstep(.0,rise+.082,vWaterField.x);
+  float air = 1.-smoothstep(.018,rise+.172*surge,vWaterField.x);
+  // A reflection breaks into small glints on the rounded shoulder.
+  float ridge = h-(.017+.056*ribbon+.027*(thread-.5));
+  float crest = 1.-smoothstep(.009,.042,abs(ridge));
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
   float veins = smoothstep(.53,.87,thread+.19*curtain) * fine;
-  float white = veins * (.080+.176*jet) * smoothstep(.0,.37,h);
+  float white = veins * (.044+.117*jet) * smoothstep(.0,.37,h);
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
-  vec3 sheet = mix(vec3(.014,.136,.114),vec3(.025,.245,.178),jet);
+  vec3 sheet = mix(vec3(.012,.122,.137),vec3(.025,.233,.23),jet);
   // The lip reflects the pool above it. Let fast ribbons curl over
   // the edge before their neighbours instead of drawing a black rule.
   float bend = smoothstep(.01,.14+.097*surge,h+.29*past);
-  vec3 crown = vec3(.023,.174,.136)*(.92+.25*ribbon);
+  vec3 crown = vec3(.023,.187,.168)*(.88+.34*ribbon);
   sheet = mix(crown,sheet,bend);
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
-  sheet *= .77+.29*folds+.19*surge;
+  sheet *= .73+.26*folds+.21*surge;
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
   float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
-  float froth = min(1.,white+.91*foot+(.009+.129*curl*silk)*crest+.052*jet*folds
-    + silk*(.028+.068*surge)*bend);
+  float froth = white+.034*jet*folds+silk*(.018+.056*surge)*bend;
   sheet *= .82+.23*sheetSeed+.17*curtain;
-  diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
+  sheet = mix(sheet,vec3(.63,.928,1.08),froth);
+  // A translucent backing lies behind the brighter, scalloped fronts.
+  sheet = mix(sheet,vec3(.134,.562,.727),air*(.36+.29*pocket));
+  float bubbles = foot*(.55+.24*scallop*fine+.21*surge);
+  diffuseColor.rgb = mix(sheet,vec3(.625,.988,1.22),bubbles);
   diffuseColor.a = .985 + .015*max(jet,foot);
   // Match the pool tint at the seam. Fast ribbons carry its tint
   // farther downstream before breaking into the vertical strands.
@@ -442,5 +468,7 @@ if (uWaterFlags.z > .5) {
     float turn = smoothstep(.0,.125+.087*surge+.063*curl,span);
     diffuseColor = mix(vec4(spillTint(vGridW.xz,t,uWaterFlags.w),.985),diffuseColor,turn);
   }
+  float glint = smoothstep(.51,.8,.39*rapid+.41*curtain+.2*thread);
+  diffuseColor.rgb += vec3(.153,.312,.37)*crest*glint*fine*uWaterFlags.w*smoothstep(.0,.112,span);
 }
 `;
