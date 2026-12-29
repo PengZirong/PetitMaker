@@ -1,5 +1,5 @@
 // Serve a clean checkout of each renderer with its own Vite process.
-// node scripts/rendering/interleave.mjs 42 /path/to/R32 /path/to/R40 [ABCDEH]
+// node scripts/rendering/interleave.mjs 43 /path/to/R32 /path/to/R42 [ABCDEH]
 import {fork,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -17,7 +17,7 @@ while(existsSync(join(root,'.hold'))){
   if(Date.now()-start>900000)throw Error('Timing host still busy after 15 minutes')
   await delay(2000)
 }
-const rounds=[32,40,Number(version)]
+const rounds=[32,Number(version)>=43?42:40,Number(version)]
 const work=[first,second,process.cwd()]
 const ports=[5194,5193,5173]
 const files=rounds.map(n=>join(root,'R'+n))
