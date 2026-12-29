@@ -227,7 +227,7 @@ function emitColumn(r: Region, at: CellAt, top: number, patchOnly = false): void
   const wallEnd = ([px, pz]: Pt, [qx, qz]: Pt, dx: number, dy: number, bank: boolean): Pt => {
     const i = px === x0 ? (pz === z0 ? 0 : 1) : (pz === z0 ? 3 : 2);
     if (bank && solid.uv && !patchOnly) {
-      if (poolTurn(r,x,y,px===x0 ? -1 : 1,pz===z0 ? -1 : 1,top)) {
+      if (poolTurn(r,x,y,[px===x0 ? -1 : 1,pz===z0 ? -1 : 1],top)) {
         (turns ??= [])[i] = true;
         return [px + POOL_TURN*(qx-px), pz + POOL_TURN*(qz-pz)];
       }

@@ -97,7 +97,7 @@ export const POOL_TURN = .44;
 
 /** The same four samples decide where each adjacent water cell stops
  * its straight basin liner, including across bucket boundaries. */
-export function poolTurn(r: Region, x: number, z: number, dx: number, dz: number, tier: number): boolean {
+export function poolTurn(r: Region, x: number, z: number, [dx,dz]: readonly [number, number], tier: number): boolean {
   if (!r.rounded || !r.solid.uv || !r.beds) return false;
   const full = (i: number, j: number, type: TerrainType) => {
     const t = getCell(r.state.cells,i,j)?.terrain;

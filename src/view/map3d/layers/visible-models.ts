@@ -96,7 +96,8 @@ class ModelBatch {
     const edited = this.length !== count || this.version !== instanceMatrix.version || this.source !== instanceMatrix.array;
     // Wind and moving water can request a frame while the camera and
     // every slot stand still. Their animation fits inside these bounds.
-    if (edited || this.crown !== crown || changedBox || trees !== this.trees || this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
+    if (edited || this.crown !== crown || changedBox || trees !== this.trees ||
+        this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
       this.trees = trees;
       this.crown = crown;
       this.view = view;

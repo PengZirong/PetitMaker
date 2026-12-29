@@ -298,7 +298,7 @@ function emitCellSide(
       const tip = (p: Pt): Pt => {
         const tx = dx ? 0 : (p[0]-centre[0])*2;
         const tz = dy ? 0 : (p[1]-centre[1])*2;
-        if (Math.abs(tx+tz) !== 1 || !poolTurn(r,nx,ny,tx-dx,tz-dy,tier)) return p;
+        if (Math.abs(tx+tz) !== 1 || !poolTurn(r,nx,ny,[tx-dx,tz-dy],tier)) return p;
         return [p[0]-tx*POOL_TURN,p[1]-tz*POOL_TURN];
       };
       basinWall(r,[tip(side.edge[0]),tip(side.edge[1])],centre,tier);
