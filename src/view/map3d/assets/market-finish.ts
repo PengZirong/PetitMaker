@@ -41,10 +41,43 @@ export const marketFinish = /* glsl */ `
       float shelf = smoothstep(.56,.74,shop.y)*(1.-smoothstep(.74,.79,shop.y));
       float under = smoothstep(-.38,.33,shop.z)*smoothstep(.81,.89,shop.y);
       diffuseColor.rgb *= 1.-.31*shelf-.26*under;
-      if (shop.y>.846 && shop.y<1.41 && abs(shop.x)<.735 && c.g>.16) {
-        if (lot>.5 && c.r<.91) diffuseColor.rgb = mix(c,lot>1.5?c.brg:c.gbr,.62);
-        grain = .04*detail.g;
-        diffuseColor.rgb *= 1.07+.14*vFacing.y;
+      if (shop.y>.835 && shop.y<1.46 && abs(shop.x)<.793) {
+        // The ceramic neck and ear share one glaze. The horizontal
+        // decoration runs only on the body, never across the aperture.
+        bool ceramic = c.b>.4 && c.g>.33 && c.r<.07;
+        bool apple = c.b<.068 && c.r>.48 && shop.x<.30 && shop.y>.88;
+        if (ceramic) {
+          glaze = true;
+          grain = .024*detail.g;
+          vec3 pigment = lot<.5 ? c : lot<1.5 ? vec3(.051,.297,.56) : vec3(.058,.43,.26);
+          float foot = smoothstep(.837,.969,shop.y);
+          float neck = smoothstep(1.09,1.202,shop.y);
+          diffuseColor.rgb = pigment*(.67+.51*foot-.33*neck);
+          if (shop.x<.646) {
+            float band = 1.-smoothstep(.012,.018+aaShop,abs(shop.y-.921));
+            float gloss = length((shop.xy-vec2(.555,1.057))*vec2(1.,.49));
+            float highlight = (1.-smoothstep(.012,.029+aaShop,gloss))*step(shop.z,.03);
+            diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.94,.63,.24),.84*band);
+            diffuseColor.rgb += vec3(.47,.63,.64)*highlight;
+          }
+        } else if (apple) {
+          // Keep each fruit recognisable, letting only the ripeness vary.
+          float blush = smoothstep(.93,1.15,shop.y);
+          diffuseColor.rgb *= mix(vec3(.72,.57,.43),vec3(1.22,1.14,1.01),blush);
+          diffuseColor.rgb += vec3(.14,.04,.006)*blush*vPatina;
+          grain = .035*detail.g;
+        } else if (c.b>.145 && c.g>.15) {
+          // Dyed paper and the shadow of the lid. The tray remains timber.
+          if (lot>.5 && c.r<.91) diffuseColor.rgb = mix(c,lot>1.5?c.brg:c.gbr,.55);
+          float edge = min(abs(shop.y-.965),abs(shop.y-1.21));
+          float recess = 1.-smoothstep(.005,.019+aaShop,edge);
+          diffuseColor.rgb *= 1.11+.14*vFacing.y-.39*recess;
+          if (shop.y>1.285) {
+            // Highlight the upper folds, leaving the inner loops amber.
+            diffuseColor.rgb *= mix(vec3(.74,.43,.22),vec3(1.18,1.07,.91),vFacing.y);
+          }
+          grain = .04*detail.g;
+        }
       }
     }
   } else {

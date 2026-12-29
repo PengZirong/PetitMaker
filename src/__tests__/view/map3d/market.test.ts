@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { finishMaterial, surfaceOf } from '../../../view/map3d/assets/finish';
+import { detailedModel } from '../../../view/map3d/assets/craft';
 import { cabin } from '../../../view/map3d/assets/district';
 import { stall } from '../../../view/map3d/assets/market';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
@@ -38,7 +39,7 @@ it('rests the vase on the display and joins the awning to the front seam', async
   });
   const vase = food!.find(p=>p.color==='#41a9af')!;
   expect(vase.pos[1]).toBeCloseTo(.8333);
-  expect(vase.mesh!.triangles.length).toBe(90);
+  expect(vase.mesh!.triangles.length).toBe(120);
   const stripe = cloth!.filter(p=>p.color==='#9ce2c5' || p.color==='#449ea2');
   expect(stripe).toHaveLength(8);
   for (const panel of stripe) {
@@ -46,6 +47,40 @@ it('rests the vase on the display and joins the awning to the front seam', async
     expect(z*panel.size[2]).toBeCloseTo(-.48335);
     expect(panel.size[1]+panel.pos[1]).toBeLessThan(2.1667);
   }
+});
+
+it('rounds fruit and pottery normals while leaving an open handle and a sharp lip', async () => {
+  const id = 'furniture-food-stall';
+  await loadModels([id]);
+  const geo = detailedModel('m:'+id)!;
+  const mat = new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+  const mesh = new THREE.Mesh(geo,mat);
+  const ray = (x: number)=>new THREE.Raycaster(
+    new THREE.Vector3(x,1.057,-.5),new THREE.Vector3(0,0,1),0,.7).intersectObject(mesh,false);
+  expect(ray(.677)).toHaveLength(0);
+  expect(ray(.75).length).toBeGreaterThan(0);
+  const positions = geo.getAttribute('position'), normals = geo.getAttribute('normal');
+  const parts = getSpec(id)!.parts.map(p=>({...p}));
+  stall(parts,false);
+  let end = positions.count;
+  for (const part of parts.slice(-8).reverse()) {
+    const start = end-3*part.mesh!.triangles.length;
+    const splits = new Map<string,THREE.Vector3>();
+    for (let i=start;i<end;i++) {
+      const position = new THREE.Vector3().fromBufferAttribute(positions,i).toArray().join(',');
+      const normal = new THREE.Vector3().fromBufferAttribute(normals,i);
+      expect(normal.length()).toBeCloseTo(1,5);
+      const other = splits.get(position);
+      if (other) expect(other.equals(normal)).toBe(true);
+      splits.set(position,normal);
+    }
+    end = start;
+  }
+  // The flat top of the gold-rimmed opening must not inherit the
+  // adjacent smooth normals from the shoulder or the fruit.
+  expect(Math.abs(normals.getY(end-1))).toBeCloseTo(1);
+  mat.dispose();
+  geo.dispose();
 });
 
 it('caps each stone with six upward triangles above the mortar', async () => {

@@ -1,3 +1,4 @@
+import { smoothProduce } from './market';
 import { DAISY_STAND, daisyStand } from './daisy-stand';
 import * as THREE from 'three';
 import { DAISIES, STAKES, TEA_TABLE, benchEdges, daisyBox, gardenCraft, gardenTable, stakeCaps } from './garden-craft';
@@ -141,6 +142,7 @@ export function detailedModel(key: string): THREE.BufferGeometry | null {
   if (isCabin) cabinShade(geo);
   if (id==='furniture-park-bench') benchEdges(geo);
   if (id === PLANTER) glazePlanter(geo);
+  if (id === 'furniture-food-stall') smoothProduce(geo,parts);
   ensureFadeRadius(geo);
   return geo;
 }

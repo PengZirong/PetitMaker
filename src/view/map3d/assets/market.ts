@@ -1,3 +1,4 @@
+import { Vector3, type BufferGeometry } from 'three';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 
 type Point = ModelPart['pos'];
@@ -46,53 +47,112 @@ function turned(pos: Point, size: Point, color: string,
       mesh.vertices.push([Math.sin(t)*r/diameter,(y-base)/height,Math.cos(t)*r/diameter]);
       if (!start) continue;
       const a = start+i, b = start+(i+1)%sides;
-      mesh.triangles.push([a-sides,b-sides,a]);
+      mesh.triangles.push([a-sides,b-sides,r ? a : start]);
       if (r) mesh.triangles.push([a,b-sides,b]);
     }
   }
   return {shape:'mesh',mesh,pos,size,color};
 }
 
+// Six curved spans around a four-sided tube. The first and last
+// sections sink into the pot, leaving a real aperture beside the neck.
+function handle(top: number): ModelPart {
+  const mesh: Mesh = {vertices:[],triangles:[]};
+  for (let i=0;i<=6;i++) {
+    const t = Math.PI*i/6;
+    const x = .075+.185*Math.sin(t), y = .224+.118*Math.cos(t);
+    for (let j=0;j<4;j++) {
+      const w = .027*Math.cos(j*Math.PI/2);
+      mesh.vertices.push([x+w*Math.sin(t),y+w*Math.cos(t),.032*Math.sin(j*Math.PI/2)]);
+      if (!i) continue;
+      const a = 4*i+j, b = 4*i+(j+1)%4;
+      mesh.triangles.push([a-4,b-4,a],[a,b-4,b]);
+    }
+  }
+  return {shape:'mesh',mesh,pos:[.49,top,.042],size:[1,1,1],color:'#41a9af'};
+}
+
 function produce(parts: ModelPart[]): void {
   const top = .8333;
+  const rounded: ModelPart[] = [];
   parts.push(box([-.205,top,0],[.992,.073,.56],'#b5743c'),
     box([-.205,top+.063,-.258],[1.02,.092,.064],'#ecac60'));
   for (let i=0;i<3;i++) {
     const x = -.522+.302*i;
     const size = .262+i*.018;
-    parts.push({shape:'sphere',size:[size,.266,size],pos:[x+.042,top+.063,.133],
-      color:['#d8d545','#de4424','#f9be37'][i]!});
-    // Food Apple 01, Oliver Harries (CC0). Two visible shoulders and
-    // a slightly recessed core where the leaf attaches.
-    parts.push(turned([x,top+.068,-.107],[size,.236,size],['#f04b29','#ffb12b','#bed941'][i]!,
-      [[2,14.47],[16,40.9],[39,48.4],[69,35.34],[78,17.72],[74,0]],6));
-    parts.push({shape:'leaf',size:[.103,.155,.046],pos:[x,top+.29,-.107],
+    // Food Apple 01, Oliver Harries (CC0). The raised back row only
+    // exposes the shoulders. Preserve the dimple on each front fruit.
+    rounded.push(turned([x+.042,top+.069,.149],[size,.264,size],['#d8d545','#de4424','#f9be37'][i]!,
+      [[2,14.47],[39,48.4],[69,35.34],[78,0]],6));
+    rounded.push(turned([x,top+.068,-.107],[size,.236,size],['#f04b29','#ffb12b','#bed941'][i]!,
+      [[2,14.47],[16,40.9],[39,48.4],[69,35.34],[78,17.72],[74,0]],9));
+    parts.push({shape:'leaf',size:[.096,.132,.037],pos:[x,top+.29,-.107],
       color:i===1?'#438535':'#829e34',rotZ:i===1?55:-56,rotY:32});
   }
-  // Ceramic Vase 02, James Ray Cock (CC0), with a contrasting foot,
-  // a rounded shoulder, a flared lip and a dark recess. See catalog-r43.
-  parts.push(turned([.49,top,.042],[.307,.408,.307],'#41a9af',
-    [[2,79.26],[48,93.54],[188,108.99],[236,94.97],[275,68.23],[307,79.07]],9));
+  // Ceramic Vase 02, James Ray Cock (CC0). Keep the gold rim sharply
+  // distinct from the rounded shoulder and glaze. See catalog-r43.
+  rounded.push(turned([.49,top,.042],[.307,.408,.307],'#41a9af',
+    [[2,79.26],[48,93.54],[188,108.99],[236,94.97],[275,68.23],[307,79.07]],12));
   parts.push({shape:'cylinder',seg:9,pos:[.49,top+.385,.042],size:[.248,.041,.248],taper:1.1,color:'#ffc960'},
     {shape:'cylinder',seg:9,pos:[.49,top+.426,.042],size:[.194,.004,.194],color:'#5f4134'});
+  parts.push(...rounded,handle(top));
+}
+
+// buildModel expands faces before calculating flat normals. Rejoin only
+// the eight smooth meshes appended after the last sharp-edged cylinder.
+// Never merge the handle into the vessel or adjacent apples into each other.
+export function smoothProduce(geo: BufferGeometry, parts: ModelPart[]): void {
+  const normal = geo.getAttribute('normal');
+  const face = new Vector3();
+  let start = normal.count;
+  for (let i=parts.length-1;i>=0;i--) {
+    const mesh = parts[i]!.mesh;
+    if (!mesh) break;
+    start -= 3*mesh.triangles.length;
+    const sums = mesh.vertices.map(()=>new Vector3());
+    let n = start;
+    for (const tri of mesh.triangles) {
+      face.fromBufferAttribute(normal,n);
+      for (const index of tri) sums[index]!.add(face);
+      n += 3;
+    }
+    for (const sum of sums) sum.normalize();
+    n = start;
+    for (const tri of mesh.triangles) for (const index of tri) {
+      const v = sums[index]!;
+      normal.setXYZ(n++,v.x,v.y,v.z);
+    }
+  }
+}
+
+// A folded ribbon seen through from the side. The first and last
+// edges meet under the knot. A two-sided strip needs no caps.
+const bow: Mesh = {
+  vertices:[],triangles:[],
+};
+for (const [x,y] of [[0,0],[-.31,.41],[-.34,.81],[-.18,.98],[.22,.94],[.36,.68],[.28,.31],[0,0]] as const) {
+  const i = bow.vertices.length;
+  bow.vertices.push([x,y,-.5],[x,y,.5]);
+  if (i) bow.triangles.push([i-2,i-1,i],[i,i-1,i+1]);
 }
 
 function parcels(parts: ModelPart[]): void {
   for (const sign of [-1,1]) {
     const x = sign*.39;
-    const colors = sign>0 ? ['#dc7351','#f7ad59'] : ['#417689','#63c8bb'];
+    const colors = sign>0 ? ['#de796d','#f3ac72'] : ['#417689','#63c8bb'];
     let y = .835;
     for (let i=0;i<2;i++) {
       const w = .641-i*.209, h = .191+i*.053, z = .026*sign;
       const lid = sign>0?'#ffe990':'#b7ecb6';
-      parts.push(box([x,y,z],[w,h,w*.76],colors[i]!),
-        box([x,y+h-.058,z],[w+.035,.058,w*.76+.034],lid),
-        box([x-.038,y,z],[.09,h+.008,w*.76+.045],'#ffde92'));
+      const yaw = sign*i*9;
+      parts.push(box([x,y,z],[w,h,w*.76],colors[i]!,yaw),
+        box([x,y+h-.058,z],[w+.035,.058,w*.76+.034],lid,yaw),
+        box([x-.038,y,z],[.09,h+.008,w*.76+.045],'#ffde92',yaw));
       y += h+.005;
     }
     for (const angle of [-54,54]) {
-      parts.push({shape:'leaf',pos:[x-.038,y-.012,.026*sign],size:[.128,.19,.116],
-        color:'#fff1bd',rotZ:angle,rotY:17});
+      parts.push({shape:'mesh',mesh:bow,pos:[x-.038,y-.012,.026*sign],size:[.155,.213,.077],
+        color:'#fff1bd',rotZ:angle,rotY:17+sign*9});
     }
   }
 }
@@ -111,9 +171,36 @@ function canopy(parts: ModelPart[]): void {
   parts.push(box([0,1.915,.45585],[1.99,.055,.055],'#db9b56'));
 }
 
+// Reuse the four rounded slab courses, simplifying their twelve
+// corners to eight. The two end faces are fans without a centre pole.
+function counter(source: Mesh): Mesh {
+  const mesh: Mesh = {vertices:[],triangles:[]};
+  for (let row=0;row<4;row++) {
+    const base = row*8;
+    for (const i of [0,2,3,5,6,8,9,11]) mesh.vertices.push(source.vertices[12*row+i]!);
+    for (let i=0;i<8;i++) {
+      const a = base+i, b = base+(i+1)%8;
+      if (row) mesh.triangles.push([a-8,b,b-8],[a-8,a,b]);
+      if (i>0 && i<7) {
+        if (row===0) mesh.triangles.push([base,a,b]);
+        if (row===3) mesh.triangles.push([base,b,a]);
+      }
+    }
+  }
+  return mesh;
+}
+
 export function stall(parts: ModelPart[], cloth: boolean): void {
   const trim: ModelPart[] = [];
   for (const p of parts) {
+    if (p.pos[1]===.75 && p.mesh?.vertices.length===50) p.mesh = counter(p.mesh);
+    // Shared boundaries between adjacent food stripes are interior
+    // caps. Keep all curved top faces and only the two outer ends.
+    if (!cloth && p.rotY===90 && p.mesh?.vertices.length===14 && p.pos[1]>1.95) {
+      const {vertices,triangles} = p.mesh;
+      p.mesh = {vertices,triangles:triangles.filter((_,i)=>i>=10 ||
+        (i%2===0 ? p.pos[0]<-.7 : p.pos[0]>.7))};
+    }
     if (p.mesh && (cloth ? p.color==='#6cb0ad' && p.mesh.vertices.length===10 :
       p.pos[2]<-.47 && p.mesh.vertices.length===14)) {
       // Deepen the scallops, keeping the seam fixed to the awning.
