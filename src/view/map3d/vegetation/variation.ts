@@ -4,7 +4,21 @@ import { composeInstance, writeMatrix, type InstanceGroup } from '../layers/obje
 
 const narrow = new THREE.Vector3(.78, 1, .92);
 const spreading = new THREE.Vector3(1, .84, .84);
-const floweringSpread = new THREE.Vector3(1, .94, .84);
+// Pair narrow upright leaders with broad, lower sprays and oval forms.
+// At two or three cells per planting along either axis the phase advances
+// by more than one fifth of a turn, even with jitter. A neighbouring tree
+// gets a different profile without inspecting the row or its slot order.
+const flowerHabits = [
+  new THREE.Vector3(1, 1, 1),
+  new THREE.Vector3(.84, .935, .74),
+  new THREE.Vector3(1, .94, .84),
+  narrow,
+  new THREE.Vector3(.87, .985, .93),
+];
+function flowerHabit(x: number, z: number): THREE.Vector3 {
+  const phase = (x * .209823 + z * .179483) / 8 + .06 * hashInts01(89, x, z);
+  return flowerHabits[Math.floor((phase - Math.floor(phase)) * flowerHabits.length)]!;
+}
 
 // A jittered two-dimensional irrational sequence keeps successive
 // planting sites at different stages of growth, even in straight rows.
@@ -68,12 +82,13 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     const width = (minWidth + hashInts01(137, x, z) * (1 - minWidth)) * (flowering ? .914 + .086 * age : 1);
     const height = flowering ? .68 + .32 * age : mango || umbrella ? .81 + .19 * age : .86 + .14 * age;
     composeInstance(individual, inst, angle + inst.rotationY, width, height);
-    // Three stable aspect ratios change the outline from one flowering or
-    // golden tree to the next, using the same transforms for picking and shadows.
-    if (flowering || umbrella || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame' || mesh.name === 'm:tree-fir') {
+    // Use the same transforms for the colour pass, picking and shadows.
+    if (flowering) {
+      individual.scale(flowerHabit(x, z));
+    } else if (umbrella || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame' || mesh.name === 'm:tree-fir') {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
-      else if (shape === 1) individual.scale(flowering ? floweringSpread : spreading);
+      else if (shape === 1) individual.scale(spreading);
     } else if (orchard || mango || mesh.name === 'm:tree-avocado') {
       individual.scale(orchardHabit(x, z, mesh.name === 'm:tree-apple'));
     }
