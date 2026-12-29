@@ -315,7 +315,11 @@ if (uWaterFlags.x > .5) {
   }
   #endif
   pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
-  pool += vec3(.94,.915,.74) * (glint*.11*fine + .39*sun*uWaterFlags.w*swellDetail);
+  // An inland channel is often viewed along the sun. Preserve the bed
+  // instead of painting a broad white patch over the near half. Light
+  // breaks into small travelling crests while the sea keeps its long path.
+  float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
+  pool += vec3(.94,.915,.74) * (glint*(.16-.05*sea)*fine + glitter*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
   diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth, .81) + .17*foam)*toeCover;
 }
