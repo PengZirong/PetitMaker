@@ -265,9 +265,9 @@ export class Meadow {
         if (spray) {
           const y = grassHeight(state, this.blocked, x, z);
           if (y === null) continue;
-          const flowers = density > 1.53 && hashInts01(seed+24,x,z) > .14;
+          const flowers = density > 1.53 && hashInts01(seed+24,x,z) > .23;
           const patch = this.batch(flowers ? 'flowers' : 'sedge');
-          const size = flowers ? .48 + .32*hashInts01(seed+23,x,z) + .077*Math.min(1,(density-1.53)*2.7)
+          const size = flowers ? .38 + .33*hashInts01(seed+23,x,z) + .06*Math.min(1,(density-1.53)*2.7)
             : .73 + .26*hashInts01(seed+14,x,z);
           const rise = size*(.65+.20*sweep+.35*(hashInts01(seed+18,x,z)-.5));
           m.makeRotationY(6.28*hashInts01(seed+13,x,z));
@@ -276,8 +276,8 @@ export class Meadow {
           m.elements[4] += lean;
           m.elements[6] += .53*lean;
           // Smaller sprays have more room to move off the grid. Reserve
-          // the outer .42 radii for a leaning stem in a full gust.
-          const jitter = flowers ? .92 - .84*size : .072;
+          // the outer .385 radii for a leaning stem in a full gust.
+          const jitter = flowers ? .92 - .77*size : .072;
           m.setPosition(wx+jitter*(hashInts01(seed+16,x,z)-.5),y,wz+jitter*(hashInts01(seed+17,x,z)-.5));
           patch.add(m);
         }

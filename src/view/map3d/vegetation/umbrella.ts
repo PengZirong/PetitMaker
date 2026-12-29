@@ -68,17 +68,18 @@ export function umbrellaCrown(id: UmbrellaTree, bounds: THREE.Box3, detail: Tree
   const waist = new THREE.Vector3(pine ? -.14 : .046, .51, -.05);
   const leader = new THREE.Vector3(pine ? -.08 : .12, 3.19, 0);
   const { root, neck } = profile;
+  const bottle = detail > 1 && id === 'tree-baobab';
   const shoulder = waist.clone().lerp(fork, .72);
   shoulder.x += pine ? .14 : -.06;
-  const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), root]];
-  if (detail > 1) base.push([waist.clone().multiplyScalar(.32), root * 1.135]);
-  g.trunk([...base, [waist, root * .79], [shoulder, neck * .92],
+  const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), bottle ? .53 : root]];
+  if (detail > 1) base.push([waist.clone().multiplyScalar(bottle ? .47 : .32), root * (bottle ? 1.04 : 1.135)]);
+  g.trunk([...base, [waist, root * (bottle ? .69 : .79)], [shoulder, neck * .92],
     [fork, neck * 1.11], [leader, .11]], wood, detail > 1);
-  if (detail > 1 && id === 'tree-baobab') {
+  if (bottle) {
     g.castsShadow = false;
     const green = new THREE.Color('#41672a'), lime = new THREE.Color('#c3d65a');
     for (const a of [.93, 3.21, 5.24]) {
-      g.leaf(radial(a,.652,0), radial(a+.64,.159,.174+.067*Math.cos(a)), .074, [green,lime], [.018]);
+      g.leaf(radial(a,.699,0), radial(a+.64,.192,.257+.073*Math.cos(a)), .097, [green,lime], [.018]);
     }
     g.castsShadow = true;
   }

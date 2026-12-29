@@ -27,7 +27,7 @@ function fringe(mesh: MeshData, at: Along, length: number, seed: number,
   const span = length / count;
   for (let i = 0; i < count; i++) {
     const v = sample(seed, i + .13);
-    if (v < .07 || (insetA && i*span < .21) || (insetB && (count-1-i)*span < .21)) continue;
+    if (v < .07 || (insetA && i*span < .39) || (insetB && (count-1-i)*span < .39)) continue;
     const start = mesh.positions.length / 3;
     const mid = (i+.36+.28*v)*span;
     const [x,,z] = at(mid,0,0);
@@ -125,7 +125,7 @@ function bend(r: Region, at: Along, seed: number, color: Rgb): void {
     mesh.positions.push(...root, ...prev[0], ...next[0]);
     mesh.colors.push(...color, ...color, ...color);
     mesh.index.push(k,k+1,k+2);
-    quad(mesh, [prev[0], next[0], next[1], prev[1]], color);
+    quad(mesh, [prev[0], prev[1], next[1], next[0]], color);
     prev = next;
   }
   // Carry the same broken turf edge around the curve so it does not
@@ -224,7 +224,10 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     return !wet(x,z);
   };
   const inlet = !sea && inside(-.02);
-  if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: inside(length+.02)});
+  // The neighbouring arc already carries a turf skirt for most of
+  // the last half-cell. Do not push a straight spike through its rim.
+  const outlet = !sea && inside(length+.02);
+  if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: outlet});
   // Do not scatter on fine manually trimmed slivers or over their ends.
   if (length < .36) return;
   if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);
@@ -236,5 +239,5 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
     pebble(mesh, at, length * .43, { size: .64 + seed * .84, seed: sample(seed, 1), sea });
     if (length > .47 && seed < (sea ? .21 : .083)) pebble(mesh, at, length * .77, { size: .42 + seed * .86, seed: sample(seed, 2), sea });
   }
-  if (!sea && !inlet && seed > .51) tuft(mesh, at, length * .52, seed);
+  if (!sea && !inlet && !outlet && seed > .51) tuft(mesh, at, length * .52, seed);
 }

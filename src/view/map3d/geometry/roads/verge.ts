@@ -11,17 +11,21 @@ export function vergeCluster(mesh: MeshData, a: Pt, b: Pt, y: number, printed: R
   const length = Math.abs(dx)+Math.abs(dz);
   if ((dx && dz) || length < .27) return;
   const seed = hashInts01(Math.round(a[0]*64), Math.round(a[1]*64));
-  if (seed < .47) return;
+  if (seed < .74) return;
   const tx = Math.sign(dx), tz = Math.sign(dz);
-  const chip = seed > .84;
-  const reach = chip ? .19 : .085;
-  const x = a[0] + dx*.5 - tz*reach, z = a[1] + dz*.5 + tx*reach;
+  const chip = seed > .912;
+  // Separate distribution, height and distance from the grid.
+  // Keep the short axis inside the feather even at the smallest cut.
+  const variation = hashInts01(Math.round(b[1]*83),Math.round(b[0]*83));
+  const reach = chip ? .167 + .059*variation : .044 + .108*variation;
+  const along = .5 + (length-.266)*(seed-.87)*3.4/length;
+  const x = a[0] + dx*along - tz*reach, z = a[1] + dz*along + tx*reach;
   // Allow for a print crossing a cell boundary at half-grid placement.
   for (const u of [-.125,.125]) for (const v of [-.125,.125]) {
     if (printed.has(Math.floor(x+u)+','+Math.floor(z+v))) return;
   }
-  const scale = .72 + .28 * hashInts01(Math.round(z*31), Math.round(x*31));
-  for (let j = -1; j <= 1; j++) {
+  const scale = .49 + .52 * hashInts01(Math.round(z*31), Math.round(x*31));
+  for (let j = variation < .28 ? -1 : 0; j <= 1; j++) {
     const k = mesh.positions.length/3;
     const h = scale * (chip ? j ? .024 : .052 : j ? .083 + j*.019 : .143);
     const r = scale * (chip ? j ? .023 : .048 : .026);

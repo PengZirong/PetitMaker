@@ -13,7 +13,7 @@ function fixture() {
   const renderer = {} as THREE.WebGLRenderer;
   const geo = new THREE.BoxGeometry();
   const material = new THREE.MeshLambertMaterial();
-  const mesh: THREE.InstancedMesh = new THREE.InstancedMesh(geo, material, 16);
+  const mesh = new THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>(geo, material, 16);
   scene.add(mesh);
   for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, moved(i % 4 === 2 ? i/4 - 2 : 50 + i));
   const group: InstanceGroup = { geo, mesh, isModel: true, capacity: 16, instances: [], boundsStale: false };
