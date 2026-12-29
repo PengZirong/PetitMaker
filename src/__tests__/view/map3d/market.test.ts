@@ -89,7 +89,10 @@ it('caps each stone with six upward triangles above the mortar', async () => {
   const parts = getSpec(id)!.parts.map(p=>({...p}));
   cabin(parts);
   const stones = parts.filter(p=>p.mesh && p.size[1]===.015 && p.pos[2]<-.8);
-  expect(stones).toHaveLength(8);
+  // The pine landing uses the alternating short-long-short bond.
+  expect(stones).toHaveLength(7);
+  expect([.104,.080,.056].map(y => stones.filter(p => Math.abs(p.pos[1]+.015-y)<.001).length))
+    .toEqual([2,3,2]);
   for (const p of stones) {
     const {vertices,triangles} = p.mesh!;
     expect(triangles.length).toBe(22);

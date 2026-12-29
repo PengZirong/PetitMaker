@@ -105,8 +105,16 @@ it('rolls each fruit-tree toe into an arched bark plate without adding faces or 
       expect(pos.getY(arch) - pos.getY(arch + 2)).toBeGreaterThan(.06);
       expect(color.getX(arch)).toBeGreaterThan(1.5 * color.getX(arch + sides));
     }
-    // Isolate the stock from its boughs and flexible basal grass.
-    geometry.setDrawRange(0, 9 * sides * 6);
+    // Packet order depends on the height of the crown. The ten stock
+    // rings still own the same vertices, wherever the triangles land.
+    const bark: number[] = [];
+    const index = geometry.index!;
+    for (let i = 0; i < index.count; i += 3) {
+      const face = [index.getX(i), index.getX(i+1), index.getX(i+2)];
+      if (face.every(v => v < 10*sides)) bark.push(...face);
+    }
+    expect(bark).toHaveLength(9 * sides * 6);
+    geometry.setIndex(bark);
     const mesh = new THREE.Mesh(geometry, material);
     for (let i = 0; i < 32; i++) {
       const a = (i + .17) * Math.PI / 16;
