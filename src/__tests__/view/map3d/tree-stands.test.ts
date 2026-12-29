@@ -150,10 +150,11 @@ it('reserves the bark and fruit surface coordinates for the orchard', () => {
   }
 });
 
-it('separates adjacent fruit and flower crown profiles in dense rows and six-cell mango and peach avenues', () => {
+it('separates adjacent fruit and flower crown profiles in dense rows and wide avenues and staggered peach rows', () => {
   const geo = new THREE.BoxGeometry();
   const material = new THREE.MeshLambertMaterial();
-  for (const [dx, dz] of [[2, 0], [3, 0], [0, 2], [0, 3], [6, 0], [0, 6]] as const) {
+  for (const [dx, dz] of [[2, 0], [3, 0], [0, 2], [0, 3], [6, 0], [0, 6],
+    [7, 0], [0, 7], [10, 0], [0, 10], [10, 2], [10, -2], [1, 4], [3, 1]] as const) {
     const instances = Array.from({ length: 48 }, (_, i) => ({
       x: dx * i - 42, y: 0, z: dz * i - 55.5, rotationY: Math.PI,
       scaleX: 1, scaleY: 1, scaleZ: 1, color: [1, 1, 1] as const,
@@ -164,6 +165,7 @@ it('separates adjacent fruit and flower crown profiles in dense rows and six-cel
     instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(m, inst)));
     const original = mesh.instanceMatrix.array.slice();
     for (const name of ['m:tree-avocado', 'm:tree-mango', 'm:tree-plum', 'm:tree-peach']) {
+      if ((dx + dz > 6 || (dx && dz)) && name !== 'm:tree-peach') continue;
       if (dx + dz === 6 && name !== 'm:tree-mango' && name !== 'm:tree-peach') continue;
       mesh.name = name;
       varyTrees(group);

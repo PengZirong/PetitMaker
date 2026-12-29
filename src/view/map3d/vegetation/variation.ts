@@ -5,9 +5,10 @@ import { composeInstance, writeMatrix, type InstanceGroup } from '../layers/obje
 const narrow = new THREE.Vector3(.78, 1, .92);
 const spreading = new THREE.Vector3(1, .84, .84);
 // Pair narrow upright leaders with broad, lower sprays and oval forms.
-// At two, three or six cells per planting along either axis the phase advances
-// by more than one fifth of a turn, even with jitter. A neighbouring tree
-// gets a different profile without inspecting the row or its slot order.
+// At strides of two, three, six, seven and ten cells on either axis,
+// and for staggered rows (10,±2), the nearest integer stays over
+// .238 turns away. Jitter leaves a full fifth between neighbours
+// without inspecting the row or its slot order.
 const flowerHabits = [
   new THREE.Vector3(1, 1, 1),
   new THREE.Vector3(.84, .99, .69),
@@ -16,7 +17,7 @@ const flowerHabits = [
   new THREE.Vector3(.91, .97, 1),
 ];
 function flowerHabit(x: number, z: number): THREE.Vector3 {
-  const phase = (x * .122993 + z * .235781) / 8 + .038 * hashInts01(89, x, z);
+  const phase = (x * .22431 - z * .242176) / 8 + .034 * hashInts01(89, x, z);
   return flowerHabits[Math.floor((phase - Math.floor(phase)) * flowerHabits.length)]!;
 }
 
