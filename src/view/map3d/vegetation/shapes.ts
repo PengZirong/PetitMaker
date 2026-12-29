@@ -14,6 +14,7 @@ const FAN_EDGES = [
 
 const SMALL_FAN = [[-.85, .36], [-1, .66], [-.69, .92], [.03, 1],
   [.71, .90], [1, .67], [.82, .36]] as const;
+const SHELTERED_FAN = [[-.94,.41],[-.93,.82],[-.19,1],[.78,.91],[.96,.45]] as const;
 const BUD_EDGE = [[-.83, .54], [-.76, .89], [0, 1], [.8, .92], [.9, .55]] as const;
 // On smaller blossoms the two shoulder points project together. Keep
 // the full five-tip outline and spend those faces on the receptacle.
@@ -364,9 +365,9 @@ export class PlantShape {
 
   /** A ginkgo blade bends over the edge of the bough, leaving a broad lit lip. */
   fan(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
-    { bend, kind, tilt }: { bend: number; kind: number; tilt: number }): void {
+    { bend, kind, tilt, sheltered }: { bend: number; kind: number; tilt: number; sheltered?: boolean }): void {
     // Short, sheltered fans need fewer edge samples than exposed blades.
-    const edge = axis.lengthSq() < .14 ? SMALL_FAN : FAN_EDGES[kind]!;
+    const edge = sheltered ? SHELTERED_FAN : axis.lengthSq() < .14 ? SMALL_FAN : FAN_EDGES[kind]!;
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     // Steeper lower fans catch less sky than the flat blades on the crown.
     const up = axis.length() * 1.8 + Math.min(0, axis.y + .16);

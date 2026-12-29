@@ -37,8 +37,8 @@ it('orders the leader first without exchanging shadow and colour triangles or ch
 it('keeps the R45 caster count while pruning interior blades from the medium colour mesh', () => {
   const bounds = new THREE.Box3(new THREE.Vector3(-1,0,-1), new THREE.Vector3(1,4,1));
   for (const [id, limit, casters] of [
-    ['tree-apple', 1900, 884], ['tree-plum', 1900, 884], ['tree-mango', 2040, 938],
-    ['tree-ginkgo', 1400, 717], ['tree-peach', 2000, 506],
+    ['tree-apple', 1750, 884], ['tree-plum', 1750, 884], ['tree-mango', 1850, 938],
+    ['tree-ginkgo', 1200, 717], ['tree-peach', 1850, 506],
   ] as const) {
     const mesh = crown(id, bounds, 2)!;
     expect(mesh.index!.count / 3, id).toBeLessThan(limit);

@@ -34,10 +34,13 @@ const SKIRTS = [[0.68, 0.12, 1.02, -0.59], [0.39, 0.58, 1, -0.09],
 // the neighbouring cores. Leave that space to the solid boughs, keeping
 // the outer skirt, base, exposed leader and every shadow caster intact.
 // Test the broad part of the blade, not its buried point of attachment.
-function innerShoot(root: THREE.Vector3, axis: THREE.Vector3): boolean {
+function innerShoot(root: THREE.Vector3, axis: THREE.Vector3, detail: TreeDetail): boolean {
   const y = root.y + .65 * axis.y;
   const x = root.x + .65 * axis.x, z = root.z + .65 * axis.z;
-  return y > 1.72 && y < 2.91 && x*x + z*z < .74*.74;
+  // At medium distance the broad middle ring is hidden by the next
+  // branch. Never remove a blade in the sun silhouette or the leader.
+  const radius = detail === 2 && y > 1.93 && y < 2.78 ? 1.06 : .74;
+  return y > 1.72 && y < 2.91 && x*x + z*z < radius*radius;
 }
 
 function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [number, number],
@@ -80,7 +83,7 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
         : .32 * (seedHash01(seed, m + 50) - .5);
       const round = !short && (j === 0 || hashInts01(seed, m, 401) < (fine ? .68 : .47));
       const axis = radial(a + sweep, reach, slope * (round && j === 0 ? 1.12 : round ? .88 : 1));
-      if (!silhouette && innerShoot(root, axis)) continue;
+      if (!silhouette && innerShoot(root, axis, detail)) continue;
       // A few narrow blades leave staggered openings between the skirts.
       const gap = fine && j > 0 && seedHash01(seed, m + 408) < .19;
       const half = width * end * step * (.49 + .13 * seedHash01(seed, m + 67)) * (gap ? .69 : 1);
@@ -94,7 +97,10 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
         tip.lerp(high, .10);
       }
       const roll = (round ? .28 : .40) * (seedHash01(seed, m + 130) - .5) + .33 * sweep;
-      g.drape(root, axis, round ? half * 1.18 : half, [base, tip], { roll, bend, short, round });
+      // Preserve the detailed notched outer fringe and the paired
+      // young shoots. Five points suffice for the supporting upper lip.
+      const spoon = detail === 2 && !silhouette && j > 0 && !short;
+      g.drape(root, axis, round ? half * 1.18 : half, [base, tip], { roll, bend, short, round, spoon });
     }
   }
   g.castsShadow = true;
@@ -193,7 +199,8 @@ function ginkgoLeaves(g: PlantShape, center: THREE.Vector3, [spread, height]: [n
     const lift = .14 + .87 * tier;
     const drop = .67 - .80 * tier;
     for (let k = 0; k < count; k++) {
-      g.castsShadow = row === 0 && (detail === 1 || (k + branch) % 2 === 0);
+      const silhouette = row === 0 && (detail === 1 || (k + branch) % 2 === 0);
+      g.castsShadow = silhouette;
       const n = 107 * branch + 23 * row + k;
       const age = hashInts01(seed, n, 61);
       const step = 2 * Math.PI / count;
@@ -205,7 +212,7 @@ function ginkgoLeaves(g: PlantShape, center: THREE.Vector3, [spread, height]: [n
       const slope = height * Math.min(-.096, -drop + .32 * wave + .13 * (seedHash01(seed, n + 7) - .5));
       const tilt = (.47 - .28 * tier) * (hashInts01(seed, n, 73) - .5);
       const axis = radial(a + .54 * tilt + .21 * Math.sin(phase - a), reach, slope);
-      if (row > 0 && innerShoot(anchor, axis)) continue;
+      if (row > 0 && innerShoot(anchor, axis, detail)) continue;
       const width = spread * Math.min(.31, outer * step * (.49 + .21 * seedHash01(seed, n + 72)));
       // A sheltered half of a spray stays ochre. The tips at the low
       // forks are pale yellow and the centre of the top spray is amber.
@@ -213,7 +220,10 @@ function ginkgoLeaves(g: PlantShape, center: THREE.Vector3, [spread, height]: [n
       tip.g *= top ? 1.04 - .47 * tier : 1.15 + .11 * flank;
       tip.multiplyScalar(.91 + .11 * flank + .14 * tier);
       const base = shade.clone().lerp(tip, .32 + .13 * tier);
-      g.fan(anchor, axis, width, [base, tip], { bend: d, kind: Math.floor(seedHash01(seed, n + 55) * 3), tilt });
+      const sheltered = detail === 2 && !silhouette && !top && (row > 0 || flank < .3);
+      g.fan(anchor, axis, width, [base, tip], {
+        bend: d, kind: Math.floor(seedHash01(seed, n + 55) * 3), tilt, sheltered,
+      });
     }
   }
 }
@@ -229,7 +239,7 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
     const rise = .16 + .28 * Math.sin(2 * a + phase);
     const base = radial(a, spread * .79, height * rise).add(center);
     const axis = radial(a + .49 * (size - .5), spread * (.38 - .12 * size), -height * (.47 + .29 * size));
-    if (innerShoot(base, axis)) continue;
+    if (innerShoot(base, axis, detail)) continue;
     const tip = shade.clone().lerp(sun, .29 + .53 * size);
     g.drape(base, axis, spread * 4.2 / blades, [shade, tip],
       { roll: .4 * (size - .5), bend: .023 * center.y, round: size < .58, spoon: detail >= 2 && size >= .51 });
