@@ -5,26 +5,27 @@ import { GROUND_SLAB_Y } from '../geometry/coords';
 export const terraceFace = /* glsl */ `
   float along = p.x + p.z;
   float wallDetail = (1.-smoothstep(.066,.21,footprint)) * uLand.y;
-  float hairs = (1.-smoothstep(.018,.062,footprint)) * uLand.y;
+  float hairs = (1.-smoothstep(.014,.048,footprint)) * uLand.y;
   float feather = clamp(.81*footprint,.017,.106);
   // An overhanging mat with a dark underside. The larger tufts persist
   // when individual tips would be smaller than a pixel.
   float tuft = meadowNoise(vec2(6.7*along+grain, 2.6*p.y));
-  float stem = 17.3*along + .81*tuft;
+  // Lean the two rows in opposite growth directions. Warp their spacing
+  // separately and hide tips in sparse patches of the existing lawn noise.
+  float stem = 14.8*along + 1.38*tuft + .97*grain - 3.13*p.y;
   float fringe = meadowNoise(vec2(stem, 3.3*p.y));
-  // Rounded leaves overlap at two scales. Filter the smaller scallops
-  // independently of the slow clumps so they dissolve before shimmering.
-  vec2 local = fract(vec2(stem,stem*.69 + .74*grain))-.5;
-  vec2 scallop = (.33 - 4.*local*local) * hairs;
+  vec2 phase = fract(vec2(stem,13.9*along + 1.36*grain + .87*tuft - 2.71*p.y))-.5;
+  vec2 canopy = smoothstep(.23,.79,vec2(fleck,fringe));
+  vec2 scallop = (max(vec2(.0),1.-7.*phase*phase)-.5)*canopy*hairs;
   float blade = (fringe-.5)*hairs;
   float roots = (tuft-.5)*wallDetail;
-  float sod = .302 + .042*(landPatch-.5)*uLand.y + .058*roots + .054*blade + .044*scallop.x;
+  float sod = .302 + .042*(landPatch-.5)*uLand.y + .057*roots + .071*blade + .038*scallop.x;
   float edge = depth - sod;
   turf = max(top, (1.-smoothstep(-feather,feather,edge))*uLand.x);
   // Two staggered rows of tips above the dark mat. Match the flat lawn
   // at the crest, where the rolled surface still receives overhead light.
-  float fold = smoothstep(-.151,-.042,edge + .083*roots - .076*blade);
-  float fringeLight = 1.-smoothstep(-.07,.01,edge + .063*scallop.y - .061*roots);
+  float fold = smoothstep(-.136-.5*feather,-.086+.5*feather,edge + .081*roots - .064*blade + .067*scallop.y);
+  float fringeLight = 1.-smoothstep(-.075-.5*feather,-.03+.5*feather,edge + .062*scallop.x - .061*roots);
   float shoulder = smoothstep(.03,.196,depth)*uLand.x;
   lawn *= 1. + shoulder*(.59-.59*fold+.21*roots+.27*blade);
   lawn += vec3(.067,.222,.014)*fringeLight*shoulder;
@@ -32,7 +33,7 @@ export const terraceFace = /* glsl */ `
   // own height through bends and leave internal tiers of tall walls bare.
   float landing = vBank.y < 0. ? -vBank.y : ${GROUND_SLAB_Y};
   float base = p.y - landing;
-  float tipsY = .109 + .043*(grain-.5)*wallDetail + .036*blade + .051*roots + .055*scallop.y;
+  float tipsY = .109 + .043*(grain-.5)*wallDetail + .061*(fleck-.5)*hairs + .049*roots + .039*scallop.y;
   foot = (1.-smoothstep(tipsY-feather,tipsY+feather,base))*uLand.x;
   float fresh = 1.-smoothstep(.004,.115,base + .043*scallop.x-.07*roots);
   vec3 toe = mix(vec3(.456,1.56,.085),vec3(.642,2.071,.148),fresh);
@@ -44,7 +45,7 @@ export const terraceFace = /* glsl */ `
   // small clay pockets. Vary the band on each tier of a tall face.
   float mineral = meadowNoise(vec2(1.1*along+landPatch,2.45*p.y));
   float offset = (.102*(landPatch-.5)+.059*(mineral-.5)+.01*(grain-.5))*wallDetail;
-  float seam = fract(depth+offset) - .514;
+  float seam = fract(depth+offset) - .524;
   // Fine chalk grains disappear together where warm clay cuts through.
   float vein = smoothstep(.23,.65, .67*mineral + .33*grain);
   float chalk = (1.-smoothstep(.004,.032 + .026*vein + .71*feather,abs(seam))) *
@@ -52,8 +53,8 @@ export const terraceFace = /* glsl */ `
   float clay = 1.-smoothstep(.038,.106+feather,abs(seam-.077));
   float crest = smoothstep(-.021,.087,edge);
   earth = mix(vec3(1.78,1.332,.423),vec3(2.17,1.718,.581),crest);
-  earth *= 1. + (.137*(mineral-.5) + .079*(grain-.5))*wallDetail;
-  earth += vec3(.421,.418,.248)*chalk - vec3(.08,.111,.04)*clay;
+  earth *= 1. + (.17*(mineral-.5) + .094*(grain-.5))*wallDetail;
+  earth += vec3(.563,.548,.331)*chalk - vec3(.092,.131,.054)*clay;
   earth *= 1. - .126*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
   earth *= mix(.913,1.,smoothstep(.0,.244,base));
   // Sparse ochre and pale chips. One hash, no trigonometric functions,
