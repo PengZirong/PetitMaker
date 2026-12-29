@@ -1,3 +1,4 @@
+import { indexCorners } from './corner-index';
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
 import { outsideFade } from '../draw/solid-range';
@@ -173,7 +174,11 @@ export class AssetLayer {
       // Keep the three- to four-cell village facades and the 20-cell
       // pier readable after single-cell furniture drops its fine trim.
       else if (range < (key === 'm:facility-station' ? 86 : districtLandmark(key) ? 49 : 27)) {
-        if (!this.detailed.has(key)) this.detailed.set(key, flower ? flowerGeometry(key) : detailedModel(key));
+        if (!this.detailed.has(key)) {
+          const model = flower ? flowerGeometry(key) : detailedModel(key);
+          if (model && key.startsWith('m:building-')) indexCorners(model);
+          this.detailed.set(key, model);
+        }
         geometry = this.detailed.get(key) ?? group.geo;
       } else if (range > 64 && key.startsWith('m:')) {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
