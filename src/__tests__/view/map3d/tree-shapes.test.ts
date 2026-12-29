@@ -68,7 +68,8 @@ it('varies flowering, golden and fruit tree habits without new batches, then res
   const matrix = new THREE.Matrix4();
   instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(matrix, inst)));
   const before = mesh.instanceMatrix.array.slice();
-  for (const name of ['m:tree-peach', 'm:tree-ginkgo', 'm:tree-apple', 'm:tree-mango']) {
+  const profiles = { 'm:tree-peach': 5, 'm:tree-ginkgo': 3, 'm:tree-apple': 4, 'm:tree-mango': 4 };
+  for (const [name, count] of Object.entries(profiles)) {
     mesh.name = name;
     varyTrees(group);
     const aspects = new Set<string>();
@@ -79,7 +80,7 @@ it('varies flowering, golden and fruit tree habits without new batches, then res
       aspects.add((scale.x / scale.z).toFixed(2));
       expect(matrix.elements[12]).toBe(i);
     }
-    expect(aspects.size).toBe(name.endsWith('apple') || name.endsWith('mango') ? 4 : 3);
+    expect(aspects.size, name).toBe(count);
     varyTrees(group, true);
     expect(mesh.instanceMatrix.array).toEqual(before);
   }
