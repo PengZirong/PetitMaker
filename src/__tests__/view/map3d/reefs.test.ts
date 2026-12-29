@@ -68,3 +68,33 @@ it('resolves only the closest offshore surface before blending the haze', () => 
   layer.dispose();
   expect(released).toBe(1);
 });
+
+it('keeps islands and their ridges in one trimmed interval on opposing shore views', () => {
+  const layer = reefs(169,140,'day');
+  const { mesh } = layer;
+  const depth = mesh.children[0] as typeof mesh;
+  const index = mesh.geometry.index!;
+  expect(index.count/3).toBeLessThan(4500);
+  const camera = new THREE.PerspectiveCamera(55,16/9,.5,300);
+  const draw = (pass: typeof mesh) => {
+    const args: Parameters<typeof pass.onBeforeRender> = [
+      {} as THREE.WebGLRenderer, new THREE.Scene(), camera, pass.geometry, pass.material, new THREE.Group(),
+    ];
+    pass.onBeforeRender(...args);
+    const interval = { ...pass.geometry.drawRange };
+    pass.onAfterRender(...args);
+    expect(pass.geometry.drawRange).toEqual({start:0,count:Infinity});
+    return interval;
+  };
+  for (const sign of [-1,1]) {
+    camera.position.set(0,10,sign*40);
+    camera.lookAt(0,0,sign*58);
+    camera.updateMatrixWorld();
+    const range = draw(depth);
+    expect(range.count).toBeGreaterThan(0);
+    expect(range.count).toBeLessThan(index.count/2);
+    expect(draw(mesh)).toEqual(range);
+  }
+  expect(index.version).toBe(0);
+  layer.dispose();
+});
