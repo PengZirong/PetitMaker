@@ -47,8 +47,8 @@ const browser = await chromium.launch({executablePath: process.env.CHROME || '/u
 try {
 const targetSize={width:Number(process.env.WIDTH||1920),height:Number(process.env.HEIGHT||1080)}
 const warm=!!process.env.WARM_SMALL
-if(warm && (process.env.VIDEO_SECONDS || process.env.UI || process.env.LIVE || process.env.REGRESSION ||
-   targetSize.width*9 !== targetSize.height*16))throw Error('Small warmup is for 16:9 stills only')
+if(warm && (process.env.UI || process.env.LIVE || process.env.REGRESSION ||
+   targetSize.width*9 !== targetSize.height*16))throw Error('Small warmup is for 16:9 captures only')
 const page = await browser.newPage({viewport:warm?{width:960,height:540}:targetSize, reducedMotion:'reduce',locale:'en-US'})
 const errors=[]
 page.on('pageerror',e=>{ errors.push(e.message); console.error(e) })
@@ -160,7 +160,7 @@ for(const map of maps){
  // Archive warmup can use a smaller window. Resize the renderer and its
  // render targets before drawing, never stretch or resample a capture.
  if(warm)await page.evaluate(({width,height})=>liveScene().presenter.resize(width,height,1),targetSize)
- const data=await page.evaluate(async samples=>{
+ const snapshot=async count=>page.evaluate(async samples=>{
  const s=liveScene(),r=s.renderer,g=r.getContext(),ext=g.getExtension('WEBGL_debug_renderer_info')
  const draw=()=>{s.renderFrame();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))}
  s.stopWater()
@@ -180,7 +180,8 @@ for(const map of maps){
  calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles,memory:r.info.memory,
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
- },Number(process.env.SAMPLES||3))
+ },count)
+ const data=await snapshot(Number(process.env.SAMPLES||3))
  const {png,...metrics}=data
  const base=out+'/'+map+'-'+view+'-'+mode
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
@@ -208,6 +209,20 @@ for(const map of maps){
  const pose=JSON.stringify([metrics.matrix,metrics.projection])
  if(matrix&&matrix!==pose)throw Error('Camera moved')
  matrix=pose
+ // Native HD review and a historical 720p measurement can share a loaded
+ // map. Draw both buffers independently, never upscale the smaller frame.
+ if(process.env.EXTRA_HD){
+   if(metrics.width!==1280||metrics.height!==720||metrics.times.length!==1)throw Error('HD replay requires a 720p still')
+   await page.evaluate(()=>liveScene().presenter.resize(1920,1080,1))
+   const {png:image,...replay}=await snapshot(1)
+   if(replay.width!==1920 || replay.height!==1080 || JSON.stringify([replay.matrix,replay.projection])!==pose)throw Error('HD camera mismatch')
+   const folder=process.env.EXTRA_HD
+   mkdirSync(folder,{recursive:true})
+   const archive=folder+'/'+map+'-'+view+'-'+mode
+   writeFileSync(archive+'.png',Buffer.from(image.split(',')[1],'base64'))
+   writeFileSync(archive+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...replay},null,2))
+   await page.evaluate(()=>liveScene().presenter.resize(1280,720,1))
+ }
  if(process.env.VIDEO_SECONDS && (!process.env.MOVIE_VIEW || (view===process.env.MOVIE_VIEW && mode==='hq')) && (!process.env.MOVIE || process.env.MOVIE===map+'-'+view+'-'+mode)){
    await page.evaluate(async()=>{
      const s=liveScene()

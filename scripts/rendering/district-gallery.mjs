@@ -7,28 +7,32 @@ const last=Number(process.argv[2]), root=process.argv[3]||'artifacts'
 assert(Number.isInteger(last) && last>32)
 const path=(file)=>join(root,'visual-regression',file)
 const scenes={
+  I:['林间营地','C','P18','P17'], J:['花市广场','P15','B','P6'],
   E:['阶地住宅','P2','P2','P15','P2'],
   G:['果园步道','P10','P10','P18','P18'],
   H:['池畔聚落','P17','A','P6','P17'],
   F:['大型街区','P19','P16','P21','P19'],
   A:['河谷','A','A'],B:['庭院','B','B','R2'],C:['密林','C','P9'],D:['海岸','D','P12','D','D','P12'],
 }
-const rounds=Array.from({length:last-32},(_,i)=>last-i)
+const first=last>=41?40:32
+if(first===32){delete scenes.I;delete scenes.J}
+const title=first===40?'十景复拍':'八景复拍'
+const rounds=Array.from({length:last-first},(_,i)=>last-i)
 const pairs=rounds.map(n=>[n-1,n,String(n)])
-if(last>33)pairs.splice(1,0,[32,last,'base'])
+if(last>first+1)pairs.splice(1,0,[first,last,'base'])
 const data={},scores={}
-for(const review of ['district-review','four-scene-review']){
+for(const review of ['district-review','four-scene-review',...(first===40?['outing-review']:[])]){
   let current
   for(const line of readFileSync('docs/rendering/'+review+'.md','utf8').split('\n')){
     if(line.startsWith('## '))current=line.match(/^## (?:field|R)(\d+)\b/)?.[1]
-    const row=line.match(/^\| ([A-H])\b.*?\*\*(\d+\.\d+)\*\*/)
+    const row=line.match(/^\| ([A-J])\b.*?\*\*(\d+\.\d+)\*\*/)
     if(current&&row)scores[current+row[1]]=row[2]
   }
 }
 const names={medium:'原中景',focus:'近景',side:'侧视',probe:'局部复测',player:'参考构图',house:'屋前',shore:'滩面',surf:'碎浪',pier:'栈桥'}
 for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.entries(scenes)){
-  const core='ABCD'.includes(key), dir=core?'field':'district'
-  const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side',...(prev>=35?['probe']:[])]
+  const core='ABCD'.includes(key), outing='IJ'.includes(key), dir=core?'field':outing?'outing':'district'
+  const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:['medium','focus','side',...(prev>=35 && !outing?['probe']:[])]
   const pair=(view,ext)=>[prev,n].map(i=>dir+i+'/'+key+'-'+view+'-hq.'+ext)
   const clips=pair(core?'player':'focus','mp4')
   const wind=core?clips.map(file=>file.replace('.mp4','-wind.mp4')):null
@@ -40,7 +44,7 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
     const hd=photos.map(file=>file.replace(/^district/,'hd'))
     // High resolution replays and the original scoring set must agree
     // about the view and the preset before either can stand in a pair.
-    const full=!core && process.env.REVIEW_HD==='1' && hd.every(file=>existsSync(path(file))) && existsSync(path('hd32/'+key+'-medium-classic.json'))
+    const full=!core && !outing && process.env.REVIEW_HD==='1' && hd.every(file=>existsSync(path(file))) && existsSync(path('hd32/'+key+'-medium-classic.json'))
     if(full) {
       const replay=hd.map(file=>file.replace(/\.png$/,'.json'))
       for(const [i,file] of replay.entries()){
@@ -60,7 +64,7 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
     const cost=metrics.map(m=>[m.calls,m.triangles])
     let classic
     if(i===0){
-      const base=(core?'field16/':full?'hd32/':'extra32/')+key+'-'+view+'-classic'
+      const base=(core?'field16/':outing?'outing41/':full?'hd32/':'extra32/')+key+'-'+view+'-classic'
       const stock=JSON.parse(readFileSync(path(base+'.json')))
       assert(existsSync(path(base+'.png')))
       for(const k of ['map','view','objects','matrix','projection','time','width','height'])
@@ -72,7 +76,7 @@ for (const [prev,n,id] of pairs) for(const [key,[name,...sources]] of Object.ent
   data[id+key]={name,prev,n,shots,clips,wind,scores:[scores[prev+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PetitMaker · 八景复拍</title>
+<title>PetitMaker · ${title}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#112522;color:#eff6e9;font:16px/1.55 system-ui,sans-serif}
 main{max-width:1680px;margin:auto;padding:24px 3vw 64px}header,nav,.controls,.meta,footer{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
@@ -94,7 +98,7 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 @media(max-width:780px){.grid,.movies{grid-template-columns:100%}#source{max-height:215px}button,select{font-size:14px}main{padding-top:12px}}
 </style>
 <main>
-<header><h1>PetitMaker · 八景复拍</h1><a id="board">查看多机位对照图</a></header>
+<header><h1>PetitMaker · ${title}</h1><a id="board">查看多机位对照图</a></header>
 <nav>${Object.entries(scenes).map(([k,[name]])=>'<button data-scene="'+k+'">'+name+'</button>').join('')}</nav>
 <div class="controls"><select id="round" aria-label="版本">${pairs.map(([prev,n,id])=>'<option value="'+id+'">R'+prev+' → R'+n+(id==='base'?' · 全程':'')+'</option>').join('')}</select><select id="view" aria-label="机位"></select><label id="toggle"><input type="checkbox" id="stock"> 左侧换为 Classic</label><small id="count"></small></div>
 <div class="grid">
@@ -107,8 +111,8 @@ td button[aria-current=true]{border-color:#ffe2a5;color:#ffe2a5}
 <div class="movies"><video controls playsinline muted></video><video controls playsinline muted></video></div>
 <h2>逐景评分</h2><small>选分数可查看该轮对照。评分只覆盖有参考依据的项目，不同场景的分母有差异。分值为独立智能体按量表评估，不能解释为像素相似度。</small>
 <div class="scroll"><table><thead><tr><th>版本</th>${Object.values(scenes).map(([name])=>'<th>'+name+'</th>').join('')}</tr></thead>
-<tbody>${[...rounds,32].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===32?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
-<footer>${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
+<tbody>${[...rounds,first].map(n=>'<tr><th>R'+n+'</th>'+Object.keys(scenes).map(k=>'<td>'+(n===first?scores[n+k]:'<button data-score="'+n+k+'">'+(scores[n+k]??'待评')+'</button>')+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
+<footer>${first===40?'<a href="docs/rendering/ten-scenes.md">十景实测</a><a href="docs/rendering/outing-review.md">探索两景评分</a><a href="docs/rendering/catalog-r41.md">陶盆与门闩</a>':''}${existsSync(join(root,'PetitMaker-R'+last+'-quality.html'))?'<a href="PetitMaker-R'+last+'-quality.html">完整档与轻量档</a>':''}<a href="docs/rendering/eight-scenes.md">八景汇总与性能</a><a href="docs/rendering/district-review.md">扩展四景评分</a><a href="docs/rendering/four-scene-review.md">原四景复评</a><a href="docs/rendering/district-views.md">机位与参考</a><a href="docs/rendering/catalog-r33.md">模型试装</a><a href="docs/rendering/benchmarks.md">性能记录</a></footer>
 </main>
 <script>
 const db=${JSON.stringify(data)},by=id=>document.getElementById(id),root='visual-regression/'

@@ -5,6 +5,7 @@ import {join} from 'node:path'
 const [version,base='artifacts/visual-regression',previous='32']=process.argv.slice(2)
 assert(Number(version)>Number(previous))
 const maps={A:'河谷',B:'庭院',C:'密林',D:'海岸',E:'阶地住宅',G:'果园步道',H:'池畔聚落',F:'大型街区'}
+if(Number(previous)>=40)Object.assign(maps,{I:'林间营地',J:'花市广场'})
 const median=times=>[...times].sort((a,b)=>a-b)[2]
 const change=(a,b)=>((b/a-1)*100).toFixed(1)+'%'
 const read=(version,key)=>JSON.parse(readFileSync(join(base,'eight'+version,key+'-medium-hq.json')))
@@ -43,14 +44,15 @@ for(const [key,name] of Object.entries(maps)){
 }
 
 console.log('\n## 与上轮和 Classic 的同机位开销\n')
-console.log('下表每格为主场景绘制调用 / 三角形。原四景取 1080p 参考构图，扩展四景取 720p 评分中景。与上面的独立计时属于不同批次。\n')
+console.log('下表每格为主场景绘制调用 / 三角形。原四景取 1080p 参考构图，扩展四景取 720p 评分中景，探索场景取 1080p 中景。与上面的独立计时属于不同批次。\n')
 console.log('| 场景 | Classic | R'+(Number(version)-1)+' | R'+version+' |')
 console.log('|---|---:|---:|---:|')
 for (const [key,name] of Object.entries(maps)){
  const core='ABCD'.includes(key)
- const dir=core?'field':'district',view=core?'player':'medium'
+ const outing='IJ'.includes(key)
+ const dir=core?'field':outing?'outing':'district',view=core?'player':'medium'
  const get=(folder,mode)=>JSON.parse(readFileSync(join(base,folder,key+'-'+view+'-'+mode+'.json')))
- const stock=get(core?'field16':'extra32','classic')
+ const stock=get(core?'field16':outing?'outing41':'extra32','classic')
  const hq=[Number(version)-1,version].map(n=>get(dir+n,'hq'))
  for(const b of hq){
   for(const k of ['map','view','objects','matrix','projection','time','width','height'])assert.deepEqual(b[k],stock[k])
