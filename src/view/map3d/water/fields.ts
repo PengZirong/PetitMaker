@@ -7,6 +7,7 @@ import { waterfallFacesAt } from '../../../core/domain/terrain/waterfall-geometr
 import { cellSurfacePieces, pieceYAt, type SurfacePiece } from '../geometry/terrain/surface-pieces';
 import { TERRAIN_GRID } from '../../../core/game/profile';
 import { cellCornerWorld, waterSurfaceY, zoneSurface } from '../geometry/coords';
+import { POOL_TURN } from '../geometry/terrain/rounded-cap';
 import { FALL_PROUD, fallPulse } from '../geometry/terrain/fall-profile';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
 
@@ -67,6 +68,19 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
         // downstream, or a quarter cell for a recessed pool-to-pool lip.
         if (Math.abs(level-waterSurfaceY(block.elevation)) < .001 &&
           (u-t.x)*dx + (v-t.y)*dy >= .249) lip = 1;
+      }
+    }
+    if (wet === 0 && level >= waterSurfaceY(1)) {
+      // A convex roll places its intermediate waterline vertices inside
+      // the original dry square. Use the arc normal and the same shallow
+      // edge depth as its two tangents instead of a dark open-water fleck.
+      const t = terrainCellAt(u,v);
+      const x = u - t.x, z = v - t.y;
+      const dx = Math.sign(x)*(.5-POOL_TURN)-x, dz = Math.sign(z)*(.5-POOL_TURN)-z;
+      if (Math.abs(Math.hypot(dx,dz)-POOL_TURN) < 1e-4) {
+        wet = 2;
+        bx = 2*dx/POOL_TURN;
+        bz = 2*dz/POOL_TURN;
       }
     }
     const strength = Math.max(1, Math.hypot(fx, fz));

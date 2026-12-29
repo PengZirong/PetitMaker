@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { TerrainType } from '../../../core/model/types';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
+import { waterField } from '../../../view/map3d/water/fields';
+import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
 import { surfaceAt } from '../../../view/map3d/geometry/terrain/pick';
 import { makeState, setTerrain } from '../../_support/map-state';
 import { terrainOf } from '../../_support/terrain-walls';
@@ -25,6 +27,9 @@ it('wraps four adjacent raised pools around a dry square, even across a four-way
     expect(fall).toEqual(before.fall);
     expect(solid.uv!.length).toBe(2*solid.positions.length/3);
     expect(water.alpha!.length).toBe(water.positions.length/3);
+    const pool = toGeometry(water,'water');
+    waterField(pool,state);
+    const field = pool.getAttribute('aWaterField');
     for (const mesh of [solid,under,water]) {
       for (let i=0;i<mesh.index.length;i+=3) {
         const tri = mesh.index.slice(i,i+3).map(k=>mesh.positions.slice(k*3,k*3+3) as Point);
@@ -43,6 +48,13 @@ it('wraps four adjacent raised pools around a dry square, even across a four-way
         expect(up).toBeGreaterThanOrEqual(-1e-8);
         if (mesh===water) {
           area+=up/2;
+          for (const k of mesh.index.slice(i,i+3)) {
+            const x = water.positions[k*3]!, z = water.positions[k*3+2]!;
+            if (Math.abs(x)===.5 && Math.abs(z)===.5) continue;
+            expect(field.getW(k)).toBe(.5);
+            expect(Math.hypot(field.getX(k), field.getY(k))).toBeCloseTo(1);
+            expect(x*field.getX(k)+z*field.getY(k)).toBeLessThan(0);
+          }
           for (const p of tri) {
             expect(p[1]).toBe(1.75);
             if (Math.min(Math.abs(p[0]),Math.abs(p[2]))===.5) corners.add(key(p));
