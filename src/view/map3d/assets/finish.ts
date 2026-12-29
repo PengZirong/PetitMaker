@@ -154,6 +154,16 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         float stain = vPatina-.5;
         float coat = smoothstep(.65,1.95,position.y)*step(color.b,color.g*1.16);
         vColor.rgb *= vec3(1.)+vec3(.39,.13,-.31)*stain*coat;
+        // Keep a cool, mossy patch on one flank of the folded leaves.
+        // Seed its position separately from the timber stain, so adjacent
+        // plots do not echo the same stripe. Exclude glass and door frames.
+        float foliage = smoothstep(.04,.18,color.g-color.b)
+                        * smoothstep(-.12,.045,color.g-color.r)
+                        * smoothstep(1.48,2.42,position.y);
+        float patch = fract(dot(instanceMatrix[3].xz,vec2(.271,.181)));
+        vec2 bank = position.xz * vec2(.38,.33) - vec2(1.25*patch-.625,stain);
+        float moss = 1. - smoothstep(.05,.92,dot(bank,bank));
+        vColor.rgb *= 1. + foliage * mix(vec3(.15,.07,-.09),vec3(-.34,-.09,.38),moss);
       #endif
       ` : ''}
       if (uFinish == 4. && abs(position.z) > .45 && abs(normal.z) > .98 && color.r > .98) {
