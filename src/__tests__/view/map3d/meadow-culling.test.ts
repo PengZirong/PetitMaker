@@ -91,8 +91,7 @@ it('keeps clustered wildflowers inside their tile in a full gust and clears edit
   const matrix = new THREE.Matrix4(), tip = new THREE.Vector3();
   const flowers = scene.getObjectByName('meadow:flowers') as THREE.InstancedMesh;
   const sedge = scene.getObjectByName('meadow:sedge') as THREE.InstancedMesh;
-  // Four flower heads fit in the old three-flower budget, with room
-  // for more patches beyond the short grass fade.
+  // Resolve five folded petals per head within the original patch budget.
   expect(flowers.geometry.index!.count/3).toBeLessThanOrEqual(36);
   expect(sedge.geometry.index!.count/3).toBeLessThanOrEqual(14);
   const tiles = () => {

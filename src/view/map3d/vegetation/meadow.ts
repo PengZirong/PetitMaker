@@ -20,26 +20,30 @@ const edges = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 
 const longGrass = (kind: Kind) => kind === 'sedge' || kind === 'flowers';
 
-/** Four overlapping, cupped corollas rise out of one tussock. Each pair
+/** Three offset, cupped corollas rise out of one tussock. Each pair
  * of adjacent petals shares a spoke and the pollen centre. Paint.x stores
  * the tip gradient for the cool-coloured colonies in the foliage shader. */
 function wildflowers(g: PlantShape, deep: THREE.Color, light: THREE.Color): void {
-  const pollen = new THREE.Color('#efa129'), lemon = new THREE.Color('#fff389');
-  for (let i = 0; i < 4; i++) {
-    const yaw = 1.57 * i + .24 * Math.sin(i*4);
-    const head = radial(yaw, .146 + i*.014, [.28, .19, .245, .155][i]!);
+  const pollen = new THREE.Color('#d68d21'), lemon = new THREE.Color('#ffed97');
+  const shade = deep.clone().multiplyScalar(.42);
+  for (let i = 0; i < 3; i++) {
+    const yaw = 2.094 * i + .21 * Math.sin(i*4);
+    const head = radial(yaw, .134 + i*.014, [.27, .15, .21][i]!);
     const bend = .16 * head.y;
     const root = radial(yaw,.015,0);
-    g.leaf(root, head.clone().sub(root), .118, [deep.clone().multiplyScalar(.42),light], [bend]);
+    g.leaf(root, head.clone().sub(root), .118, [shade,light], [bend]);
     const hub = g.vertex(head, new THREE.Vector3(0,1,0), pollen, bend, [.13,0,0]);
-    const sides = i % 2 ? 6 : 8;
+    const sides = 10;
     for (let j = 0; j < sides; j++) {
       const angle = 2 * Math.PI * j / sides + i;
       const t = hashInts01(seed,i,j);
-      const r = (j % 2 ? .119 : .174) * (.77 + .23*t);
-      const point = radial(angle,r,.052*t + .022*Math.sin(angle + yaw)).add(head);
-      g.vertex(point, radial(angle,.33,1).normalize(), pollen.clone().lerp(lemon,.54 + .46*t),
-        bend + .004, [.54 + .46*t,0,0]);
+      const tip = j % 2 === 1;
+      const r = (tip ? .156 : .078) * (.85 + .15*t);
+      const fold = tip ? .051 + .022*t : .014;
+      const tint = tip ? .69 + .2*t : .36 + .18*t;
+      const point = radial(angle,r,fold + .034*Math.sin(angle + yaw)).add(head);
+      g.vertex(point, radial(angle,tip ? -.39 : .24,1).normalize(), pollen.clone().lerp(lemon,tint),
+        bend + .004, [tint,0,0]);
     }
     for (let j = 0; j < sides; j += 2) {
       g.quad(hub+1+j,hub+2+j,hub,hub+1+(j+2)%sides);
