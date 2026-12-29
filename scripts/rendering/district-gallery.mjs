@@ -28,7 +28,7 @@ for(const review of ['district-review','four-scene-review',...(first>=40?['outin
   let current
   for(const line of readFileSync('docs/rendering/'+review+'.md','utf8').split('\n')){
     if(line.startsWith('## '))current=line.match(/^## (?:field|R)(\d+)\b/)?.[1]
-    const row=line.match(/^\| ([A-J])\b.*?\*\*(\d+\.\d+)\*\*/)
+    const row=line.match(/^\| ([A-L])\b.*?\*\*(\d+\.\d+)\*\*/)
     if(current&&row)scores[current+row[1]]=row[2]
   }
 }

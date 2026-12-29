@@ -26,7 +26,7 @@ const clients=[]
 try{
   for(const [i,cwd] of work.entries()){
     execFileSync('git',['diff','--quiet','HEAD','--','src'],{cwd})
-    const env={...process.env,EDITOR_URL:'http://127.0.0.1:'+ports[i],SCENES:resolve('artifacts/ten'),
+    const env={...process.env,EDITOR_URL:'http://127.0.0.1:'+ports[i],SCENES:resolve(Number(version)>=46?'artifacts/twelve':'artifacts/ten'),
       WIDTH:'1280',HEIGHT:'720',MODES:'hq',QUALITY:'full',SAMPLES:'1',INTERLEAVE:'1'}
     const child=fork(resolve('scripts/rendering/capture.mjs'),[files[i],maps,'medium'],{cwd,env})
     const done=once(child,'exit')

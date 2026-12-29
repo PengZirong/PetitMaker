@@ -50,10 +50,10 @@ console.log('| 场景 | Classic | R'+(Number(version)-1)+' | R'+version+' |')
 console.log('|---|---:|---:|---:|')
 for (const [key,name] of Object.entries(maps)){
  const core='ABCD'.includes(key)
- const outing='IJ'.includes(key)
- const dir=core?'field':outing?'outing':'district',view=core?'player':'medium'
+ const outing='IJ'.includes(key), excursion='KL'.includes(key)
+ const dir=core?'field':excursion?'excursion':outing?'outing':'district',view=core?'player':'medium'
  const get=(folder,mode)=>JSON.parse(readFileSync(join(base,folder,key+'-'+view+'-'+mode+'.json')))
- const stock=get(core?'field16':outing?'outing41':'extra32','classic')
+ const stock=get(core?'field16':excursion?'excursion45':outing?'outing41':'extra32','classic')
  const hq=[Number(version)-1,version].map(n=>get(dir+n,'hq'))
  for(const b of hq){
   for(const k of ['map','view','objects','matrix','projection','time','width','height'])assert.deepEqual(b[k],stock[k])
