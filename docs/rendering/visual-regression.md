@@ -176,3 +176,7 @@ EXTRA_SCENES=1 node scripts/rendering/field-board.mjs "$root" 32 31
 ## 十景录制
 
 [十景复测](ten-scenes.md)列出相机、存档和计时路径。新图使用 OUTINGS=1 生成，E/G/H/F 同一姿态下绘制两个不同分辨率的缓冲。脚本会拒绝相机矩阵、投影或分辨率不匹配的结果。视频与静帧分开计数。SHOW_CLASSIC=1 可在汇总图中并排查看玩家参照、原版和两代 HQ。
+
+## R43 起的相邻轮次复算
+
+使用评审包的 ten 目录与历史机位，按[十景复拍说明](ten-scenes.md)运行 `scripts/rendering/replay-ten.sh`。用 `verify-ten.mjs` 核对当前版本来自同一个提交，验证相邻两轮图片尺寸、机位、投影、时钟、渲染档，解码 15 对 MP4 并核对逐帧姿态和帧数。另检验编辑、切换和上下文恢复记录。无需 R16 至 R41 的整套复拍历史。
