@@ -18,7 +18,7 @@ import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, stillSide } from './terrain-water-faces';
 import { emitStrata, neighborsOf, pushBevelQuads, pushRevealBacking } from './terrain-mountain';
-import { FALL_PROUD, fallPulse, landingOffset } from './fall-profile';
+import { FALL_PROUD, crownOffset, fallPulse, landingOffset } from './fall-profile';
 import { fallRecess, fallSides, massTop } from './ground-top';
 
 const LANDING_REACH = 0.25; // how far past its lip a fall is asked what it lands on
@@ -57,16 +57,16 @@ function cascade(
       const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
       const seed = top * 4.18 + lip * 1.82;
       const jet = fallPulse(across, lip, top);
-      const advance = landingOffset(top - landing, jet);
       const end = (drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0);
+      const width = 1 - .45 * Math.abs(end);
+      const reach = landingOffset(top - landing, jet) * width;
+      const crown = crownOffset(top - landing, jet) * width;
       return Array.from({ length: steps + 1 }, (_, j) => {
         const t = j / steps;
-        const y = j === steps ? landing : top - (top - landing) * t * t;
-        // With quadratic drop the initial velocity is horizontal. Keep
-        // advancing to the contact point even on a slow stream, where a
-        // wide shelf would otherwise curl back under itself.
-        const reach = advance * (1 - .45 * Math.abs(end));
-        const crown = Math.min(.054 + .052*jet*jet, reach * .85);
+        // Start horizontal. Keep a fuller shoulder under the strongest
+        // jets, easing back to the original landing height and slope.
+        const descent = t*t * (1 + .87*(.5-jet)*(1-t)*(1-t));
+        const y = j === steps ? landing : top - (top - landing) * descent;
         const d = FALL_PROUD + crown + (reach - crown) * t * (1.28 - .28*t);
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
@@ -75,9 +75,9 @@ function cascade(
         return q;
       });
     });
-    // Keep the pool side of the lip a single unsplit edge. With four
-    // columns and max reach < twice min reach each half fans out from its
-    // own corner without overlap, even between the fastest and slowest jet.
+    // Keep the pool edge unsplit. The pulse varies by at most .587 over
+    // a quarter cell. Twice either quarter's reach exceeds the midpoint
+    // by at least .04 + .49*(.11*.55 - .204*.587), keeping both fans open.
     const start = m.positions.length/3;
     for (const q of [at(b1,0,top),at(b2,0,top),...rows.map(row=>row[0]!)]) {
       m.positions.push(...q);

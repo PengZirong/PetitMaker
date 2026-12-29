@@ -432,9 +432,10 @@ if (uWaterFlags.z > .5) {
   float rise = .083+.102*surge+.061*scallop*fine+.039*thread;
   float foot = 1.-smoothstep(.0,rise+.082,vWaterField.x);
   float air = 1.-smoothstep(.018,rise+.172*surge,vWaterField.x);
-  // A reflection breaks into small glints on the rounded shoulder.
-  float ridge = h-(.017+.056*ribbon+.027*(thread-.5));
-  float crest = 1.-smoothstep(.009,.042,abs(ridge));
+  // Follow the rolling shoulder, not a line at constant drop. Strong
+  // jets carry the sky glint farther out before it turns down the sheet.
+  float ridge = h+.29*past-(.036+.08*surge+.041*ribbon+.021*(thread-.5));
+  float crest = 1.-smoothstep(.009,.045,abs(ridge));
   float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
   float veins = smoothstep(.53,.87,thread+.19*curtain) * fine;
@@ -468,7 +469,7 @@ if (uWaterFlags.z > .5) {
     float turn = smoothstep(.0,.125+.087*surge+.063*curl,span);
     diffuseColor = mix(vec4(spillTint(vGridW.xz,t,uWaterFlags.w),.985),diffuseColor,turn);
   }
-  float glint = smoothstep(.51,.8,.39*rapid+.41*curtain+.2*thread);
+  float glint = smoothstep(.42,.79,.36*rapid+.31*curtain+.24*thread+.09*surge);
   diffuseColor.rgb += vec3(.153,.312,.37)*crest*glint*fine*uWaterFlags.w*smoothstep(.0,.112,span);
 }
 `;

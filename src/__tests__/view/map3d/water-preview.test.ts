@@ -9,6 +9,7 @@ import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
+import { FALL_PROUD, crownOffset, fallPulse, landingOffset } from '../../../view/map3d/geometry/terrain/fall-profile';
 import { waterControls } from '../../../view/map3d/water/material';
 import { fallField, waterField } from '../../../view/map3d/water/fields';
 import { splashGeometry } from '../../../view/map3d/water/splash';
@@ -138,6 +139,26 @@ describe('water preview', () => {
       expect(flow.getY(i)).toBe(0);
     }
     wet.dispose();
+  });
+
+  it('rolls the strongest jets forward without folding the lip or crossing the landing', () => {
+    for (const height of [.67, .92, 1, 2, 7]) {
+      expect(crownOffset(height,1) - crownOffset(height,0)).toBeGreaterThan(.075);
+      let gap = Infinity;
+      for (let x=-40; x<=40; x++) {
+        for (const [start, end] of [[0,0],[1,0],[0,1],[1,1]] as const) {
+          const depths = [.25,.5,.75].map(u => {
+            const jet = fallPulse(x+u, -13.5, height+.75);
+            const side = 1 - .45*Math.abs(start*(1-u)-end*u);
+            const crown = crownOffset(height,jet) * side;
+            gap = Math.min(gap,landingOffset(height,jet)*side-crown);
+            return FALL_PROUD+crown;
+          });
+          gap = Math.min(gap,2*Math.min(depths[0]!,depths[2]!)-depths[1]!);
+        }
+      }
+      expect(gap).toBeGreaterThan(.01);
+    }
   });
 
   it('shares curved edges between jets and gives the landing a broken silhouette', () => {

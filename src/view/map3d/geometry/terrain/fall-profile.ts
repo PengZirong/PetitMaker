@@ -12,8 +12,20 @@ export function fallPulse(across: number, lip: number, top: number): number {
   return Math.min(1, Math.max(0, wave));
 }
 
+// Horizontal throw scales with flight time. Use the same speed scale
+// at the crown and foot so even short end jets never fold back.
+function throwScale(height: number): number {
+  return Math.min(.49, .46 * Math.sqrt(height));
+}
+
+/** The broadest ribbons roll past the quieter water. The crown advances
+ * less than the foot for every discharge, including the tucked ends. */
+export function crownOffset(height: number, pulse: number): number {
+  return throwScale(height) * (.11 + .204 * pulse);
+}
+
 /** Unconstrained forward throw shared by sheet and foam. The outermost
  * columns of a sheet tuck inward where a bank closes the flow. */
 export function landingOffset(height: number, pulse: number): number {
-  return Math.min(.49, .46 * Math.sqrt(height)) * (.17 + .83 * pulse);
+  return throwScale(height) * (.17 + .83 * pulse);
 }
