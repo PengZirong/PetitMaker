@@ -63,7 +63,8 @@ function tuft(mesh: MeshData, at: Along, s: number, seed: number): void {
 
 // One faceted cap emerges from the slope, without a separate material or
 // instance list. The lip of the cap is buried below the local waterline.
-function pebble(mesh: MeshData, at: Along, s: number, size: number, seed: number, sea = false): void {
+function pebble(mesh: MeshData, at: Along, s: number,
+  { size, seed, sea }: { size: number; seed: number; sea: boolean }): void {
   const base = mesh.positions.length / 3;
   // A flattened, offset shoulder instead of the point of a cone. Use
   // five shared wall vertices and a small tilted crown, sunk into the bed.
@@ -226,11 +227,11 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
   if (!sea && (dx === 0 || dz === 0)) bend(r, at, seed, color);
   if (inlet) {
     // Nest an asymmetric group of stones against the toe of each inward turn.
-    if (seed > .24) pebble(mesh, at, .19 + .094*seed, .83 + .32*seed, seed);
-    if (seed > .63) pebble(mesh, at, .132, .62, sample(seed, 3));
+    if (seed > .24) pebble(mesh, at, .19 + .094*seed, { size: .83 + .32*seed, seed, sea });
+    if (seed > .63) pebble(mesh, at, .132, { size: .62, seed: sample(seed, 3), sea });
   } else if (seed < .42) {
-    pebble(mesh, at, length * .43, .64 + seed * .84, sample(seed, 1), sea);
-    if (length > .47 && seed < .21) pebble(mesh, at, length * .77, .42 + seed * .86, sample(seed, 2), sea);
+    pebble(mesh, at, length * .43, { size: .64 + seed * .84, seed: sample(seed, 1), sea });
+    if (length > .47 && seed < .21) pebble(mesh, at, length * .77, { size: .42 + seed * .86, seed: sample(seed, 2), sea });
   }
   if (!sea && !inlet && seed > .51) tuft(mesh, at, length * .52, seed);
 }
