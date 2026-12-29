@@ -37,7 +37,7 @@ it('fades the offshore batch for a map overview or a steep shot and detaches on 
   expect(scene.children).toHaveLength(0);
 });
 
-it('layers wooded headlands against a paler ridge within the original single-batch budget', () => {
+it('layers wooded headlands against a paler ridge within the original geometry budget', () => {
   const layer = reefs(168,135,'day');
   const { geometry } = layer.mesh;
   expect(geometry.groups).toHaveLength(0);
@@ -52,4 +52,19 @@ it('layers wooded headlands against a paler ridge within the original single-bat
   expect(canopy.size).toBeGreaterThan(8);
   expect(ridge.size).toBeGreaterThan(4);
   layer.dispose();
+});
+
+it('resolves only the closest offshore surface before blending the haze', () => {
+  const layer = reefs(168,135,'day');
+  const { mesh } = layer;
+  const depth = mesh.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+  expect(depth.geometry).toBe(mesh.geometry);
+  expect(depth.material.colorWrite).toBe(false);
+  expect(depth.material.depthWrite).toBe(true);
+  expect(depth.material.transparent).toBe(true);
+  expect(depth.renderOrder).toBeLessThan(mesh.renderOrder);
+  let released = 0;
+  depth.material.addEventListener('dispose', () => released++);
+  layer.dispose();
+  expect(released).toBe(1);
 });

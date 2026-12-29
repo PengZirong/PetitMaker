@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { hashInts01 } from '../../../core/base/hash';
 import { SEA_Y } from '../geometry/coords';
 import type { RenderProfile } from '../../../state/display/render-profile';
+import { trimTerrain } from '../draw/terrain-range';
 import { weather } from './weather';
 
-// Low outcrops beyond the editable coast. One indexed batch, no lighting,
+// Low outcrops beyond the editable coast. One shared geometry, no lighting,
 // shadow maps, object slots, ray hits or time-dependent sky coordinates.
 export function reefs(width: number, height: number, environment: RenderProfile['environment']) {
   const palette = weather[environment];
@@ -16,8 +17,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   const pos: number[] = [], colors: number[] = [], indices: number[] = [];
   const forest = new THREE.Color(environment === 'snow' ? '#92b6c8' : '#235e59');
   const count = 16;
-  // Render through the haze from the back to the front. The distant
-  // ridge occludes neither the island shoulders nor their tree groups.
+  // The ridge and shrubbery share front-surface depth before fog blending.
   for (const far of [true,false]) for (let id = 0; id < 16; id++) {
     const rand = (k: number) => hashInts01(837, id, k);
     const across = id < 8;
@@ -103,7 +103,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     if (id%5 === 3) continue;
     // Close shoals appear larger through the beach lens. Keep their
     // scrub low and reserve the taller spires for distant headlands.
-    const scale = .58+.44*THREE.MathUtils.smoothstep(rand(2),.17,.59);
+    const scale = .38+.65*THREE.MathUtils.smoothstep(rand(2),.17,.59);
     const groups = length > 16 ? 3 : 2;
     for (let g=0; g<groups; g++) {
       const anchor = 9 + (g+.08+.84*rand(300+g))*6/groups;
@@ -116,10 +116,10 @@ export function reefs(width: number, height: number, environment: RenderProfile[
         const at = (axis: number) => THREE.MathUtils.lerp(pos[a+axis]!,pos[a+axis+3]!,t-Math.floor(t));
         const u = at(across ? 0 : 2)-center;
         const v = sign*at(across ? 2 : 0)-distance;
-        const y = Math.max(SEA_Y+.06,at(1)-.38);
-        const spire = pick(2)<.27;
+        const y = Math.max(SEA_Y+.02,at(1)-.57);
+        const spire = scale > .72 && pick(2)<.27;
         const radius = scale*Math.min(.16*length,(spire ? .53 : .93)+.68*pick(3));
-        const h = .31+scale*(.61+1.14*pick(4)+(spire ? .51 : 0));
+        const h = .24+scale*(.62+.94*pick(4)+(spire ? .51 : 0));
         const tone = forest.clone().lerp(turf,pick(5));
         const start = pos.length/3;
         for (let j=0; j<2; j++) for (let k=0; k<5; k++) {
@@ -127,7 +127,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
           const r = radius*(j ? (spire ? .39 : .72) : 1);
           const tint = tone.clone().multiplyScalar(.69+.4*j+.16*Math.cos(a))
             .lerp(mist,.14+.22*rand(2)+.08*pick(7));
-          const shoulder = (spire ? .54 : .72)+.12*Math.cos(2*a+phase);
+          const shoulder = (spire ? .55 : .82)+.075*Math.cos(2*a+phase);
           point(u+r*Math.cos(a),v+.74*r*Math.sin(a),y+j*h*shoulder,tint);
         }
         point(u+.22*radius*Math.sin(phase),v,y+h,tone.lerp(mist,.27+.22*rand(2)));
@@ -148,6 +148,17 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   mesh.name = 'offshore-reefs';
   mesh.raycast = () => {};
   mesh.renderOrder = -2;
+  // Fog must blend only once along each ray, even where two ridges or
+  // three treetops overlap. Both passes precede the transparent sea.
+  // Reuse the same positions and indices, clipping outside the lens.
+  const depth = new THREE.MeshBasicMaterial({ colorWrite:false, transparent:true, fog:false });
+  const surface = new THREE.Mesh(geometry,depth);
+  surface.name = 'offshore-depth';
+  surface.renderOrder = -3;
+  surface.raycast = () => {};
+  mesh.add(surface);
+  trimTerrain(surface);
+  trimTerrain(mesh);
   return {
     mesh,
     update(camera: THREE.PerspectiveCamera, distance: number) {
@@ -159,6 +170,8 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     },
     dispose() {
       mesh.removeFromParent();
+      surface.removeFromParent();
+      depth.dispose();
       geometry.dispose();
       material.dispose();
     },

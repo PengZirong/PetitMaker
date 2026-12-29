@@ -69,12 +69,14 @@ export const terraceFace = /* glsl */ `
   earth *= mix(.94,1.,smoothstep(.0,.244,base));
   // Sparse ochre and pale chips. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.
-  vec2 face = vec2(along*4.74,p.y*6.52);
-  face.x += floor(face.y)*.53;
-  float seed = meadowHash(floor(face));
-  vec2 chip = fract(face)-.5 + .396*(fract(seed*vec2(29.,67.))-.5);
-  float stone = (1.-smoothstep(.055,.214+feather*1.6,length(chip))) *
-    (1.-smoothstep(.032,.112,footprint))*uLand.y;
-  earth += stone*(vec3(.556,.528,.305)*smoothstep(.67,.87,seed)
-                  - vec3(.598,.472,.212)*(1.-smoothstep(.113,.32,seed)));
+  if (footprint < .112) {
+    vec2 face = vec2(along*4.74,p.y*6.52);
+    face.x += floor(face.y)*.53;
+    float seed = meadowHash(floor(face));
+    vec2 chip = fract(face)-.5 + .396*(fract(seed*vec2(29.,67.))-.5);
+    float stone = (1.-smoothstep(.055,.214+feather*1.6,length(chip))) *
+      (1.-smoothstep(.032,.112,footprint))*uLand.y;
+    earth += stone*(vec3(.556,.528,.305)*smoothstep(.67,.87,seed)
+                    - vec3(.598,.472,.212)*(1.-smoothstep(.113,.32,seed)));
+  }
 `;

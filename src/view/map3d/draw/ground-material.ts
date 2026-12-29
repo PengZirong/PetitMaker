@@ -92,13 +92,14 @@ if (dot(vRoll,vRoll) > .5) up = normalize(vRoll).y;
 vec2 soil = mat2(.819,.574,-.574,.819) * p.xz;
 // The blue floor under the translucent water and the cool pebbles
 // use their own vertex colours. Skip the three land samples there.
+float top = smoothstep(.36, .88, up);
 bool grass = diffuseColor.g > max(diffuseColor.r, diffuseColor.b);
 float landPatch = .5, grain = .5, fleck = .5;
 if (grass || diffuseColor.r > diffuseColor.b) {
   landPatch = meadowNoise(soil * .58);
   grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
   // Only raised walls keep hair detail beyond the lawn's fine cutoff.
-  if (fine > 0. || vBank.x >= .5) {
+  if (fine > 0. || (vBank.x >= .5 && top < 1. && footprint < .048)) {
     fleck = meadowNoise(soil * vec2(23.0,12.5) + vec2(grain * 1.7,landPatch));
   }
 }
@@ -124,7 +125,6 @@ if (grass) {
   lawn += vec3(.053,.023,.007) * rush * detail * (.37+.63*grain);
   float depth = max(0., vBank.x - p.y);
   vec3 earth = lawn;
-  float top = smoothstep(.36, .88, up);
   float turf = top;
   float foot = 0.;
   // Broad sunlit lawns account for most of the screen. Reserve mineral
@@ -205,46 +205,53 @@ if (grass) {
     lawn = mix(lawn,lawn*vec3(.54,.81,1.44)+vec3(.022,.028,.025),cool);
     // Coarser pasture tones carry the warm flower beds past the geometry
     // window. The hollow field breaks them into groups several cells across.
-    float farField = smoothstep(.044,.157,footprint) * fieldScale;
-    float bloom = smoothstep(.61,.84,meadow+.37*(landPatch-.5)-.26*(hollow-.5));
-    vec3 spring = mix(vec3(.155,.104,.012),vec3(.039,.092,.064),hollow);
-    lawn += farField * (spring*bloom - vec3(.025,.051,.002)*ribbon*(1.-clover));
+    if (footprint > .044) {
+      float farField = smoothstep(.044,.157,footprint) * fieldScale;
+      float bloom = smoothstep(.61,.84,meadow+.37*(landPatch-.5)-.26*(hollow-.5));
+      vec3 spring = mix(vec3(.155,.104,.012),vec3(.039,.092,.064),hollow);
+      lawn += farField * (spring*bloom - vec3(.025,.051,.002)*ribbon*(1.-clover));
+    }
 
     // Broad flowering colonies are legible between the last 3D blades
     // and the offshore mist. All four fields already serve the grass.
     // A warmer heart sits inside an irregular, more broken yellow rim.
-    float dots = (stalk-.5)*.32 + fine*(fleck-.5)*.29;
-    float colony = .62*landPatch+.55*meadow-.17*hollow;
+    float dots = (stalk-.5)*.206 + fine*(fleck-.5)*.166;
+    float colony = .49*landPatch+.68*meadow-.17*hollow;
     float petalEdge = colony + dots;
-    float coverGold = smoothstep(.748,.854,petalEdge);
-    float petalLight = smoothstep(.73,.96,petalEdge+.176*(stalk-.5));
-    vec3 gold = mix(vec3(.491,.449,.047),vec3(.934,.689,.095),petalLight);
-    float rangeGold = .47+.41*smoothstep(.023,.114,footprint);
-    lawn = mix(lawn,gold,coverGold*rangeGold*top*(1.-damp)*uLand.y);
+    if (petalEdge > .728) {
+      float coverGold = smoothstep(.728,.826,petalEdge);
+      float petalLight = smoothstep(.73,.96,petalEdge+.176*(stalk-.5));
+      vec3 gold = mix(vec3(.491,.449,.047),vec3(.934,.689,.095),petalLight);
+      float rangeGold = .47+.41*smoothstep(.023,.114,footprint);
+      lawn = mix(lawn,gold,coverGold*rangeGold*top*(1.-damp)*uLand.y);
+    }
 
     // Once petal groups no longer resolve, skip the plot hash and all
     // three distance tests. Masks on both sides of this interval reach zero.
     if (footprint > .012 && footprint < .155) {
       vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;
       float plot = meadowHash(floor(herbs));
-      vec2 q = fract(herbs) - .5 + vec2(.36*(plot-.5),.44*(fract(plot*27.)-.5));
-      // Stagger and mirror leaves in each group to avoid repeated triads.
-      q.x += q.y * .77 * (fract(plot*13.)-.5);
-      q.y *= plot < .5 ? -1. : 1.;
-      vec2 bladeA = q*vec2(1.1,1.81);
-      vec2 bladeB = (q-vec2(.097,.093))*vec2(1.34,1.81);
-      vec2 bladeC = (q+vec2(.082,-.092))*vec2(1.08,1.96);
-      float heads = sqrt(min(min(dot(bladeA,bladeA),dot(bladeB,bladeB)),dot(bladeC,bladeC)));
-      float blur = footprint*.86;
-      float group = smoothstep(.43,.68,plot+.27*(meadow-.55)) * smoothstep(.012,.053,footprint);
-      group *= .18 + .82*smoothstep(.24,.66,meadow+.47*(landPatch-.5));
-      float leaves = 1.-smoothstep(.043,.142+blur,heads);
-      float daisies = 1.-smoothstep(.012,.079+blur,heads);
-      float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
-      lawn = mix(lawn,vec3(.064,.194,.022),leaves*growth*.65);
-      lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
-      vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
-      lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
+      float occupied = plot+.27*(meadow-.55);
+      if (occupied > .43) {
+        vec2 q = fract(herbs) - .5 + vec2(.36*(plot-.5),.44*(fract(plot*27.)-.5));
+        // Stagger and mirror leaves in each group to avoid repeated triads.
+        q.x += q.y * .77 * (fract(plot*13.)-.5);
+        q.y *= plot < .5 ? -1. : 1.;
+        vec2 bladeA = q*vec2(1.1,1.81);
+        vec2 bladeB = (q-vec2(.097,.093))*vec2(1.34,1.81);
+        vec2 bladeC = (q+vec2(.082,-.092))*vec2(1.08,1.96);
+        float heads = sqrt(min(min(dot(bladeA,bladeA),dot(bladeB,bladeB)),dot(bladeC,bladeC)));
+        float blur = footprint*.86;
+        float group = smoothstep(.43,.68,occupied) * smoothstep(.012,.053,footprint);
+        group *= .18 + .82*smoothstep(.24,.66,meadow+.47*(landPatch-.5));
+        float leaves = 1.-smoothstep(.043,.142+blur,heads);
+        float daisies = 1.-smoothstep(.012,.079+blur,heads);
+        float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
+        lawn = mix(lawn,vec3(.064,.194,.022),leaves*growth*.65);
+        lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
+        vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
+        lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
+      }
     }
   }
   diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));

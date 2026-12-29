@@ -200,7 +200,7 @@ const earth = /* glsl */ `
 // Keep the original square paving and its hue. Temper the repeated
 // three-cell image with small mineral flecks and slower weathering.
 const cobble = /* glsl */ `
-  float pores = (roadNoise(p*22.)-.5)*nearby;
+  float pores = nearby > 0. ? (roadNoise(p*22.)-.5)*nearby : 0.;
   float wear = .88+.19*cloud+.11*(grit-.5)+.18*pores;
   diffuseColor.rgb *= vec3(1.01,1.,.96)*wear;
   diffuseColor.rgb += vec3(.041,.035,.023)*smoothstep(.28,.47,pores);
@@ -213,7 +213,7 @@ const catalogEdge = /* glsl */ `
   // Keep the original coverage at the perimeter and centre. Let small tufts overlap
   // the intervening mortar, using the underlying terrain itself for the foliage colour.
   if (a != 1. || margin != 0.) {
-    float tuft = (roadNoise(p*17.)-.5)*nearby;
+    float tuft = nearby > 0. ? (roadNoise(p*17.)-.5)*nearby : 0.;
     // Reduce wobble on laid stone, preserve the softer earth shoulder.
     tuft *= vergeNoise;
     float recess = 1.-smoothstep(.25,.88,a);

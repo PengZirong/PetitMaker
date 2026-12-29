@@ -263,7 +263,7 @@ export class PlantShape {
     const heart = new THREE.Color('#cd395d');
     const pink = new THREE.Color('#ffa5ad').lerp(new THREE.Color('#ffded0'), 0.41 + 0.39 * Math.sin(angle * 3));
     const opening = THREE.MathUtils.smoothstep(radius, 0.136, 0.36);
-    const cup = .97 - .82 * opening + .125 * Math.cos(angle * 2);
+    const cup = 1.02 - .77 * opening + .086 * Math.cos(angle * 2);
     pink.multiplyScalar(.62 + .33 * opening + .17 * Math.cos(angle));
     const gold = new THREE.Color('#fff490');
     const k = this.vertex(center, facing, heart, bend, BLOSSOM);
@@ -271,16 +271,19 @@ export class PlantShape {
       const a = angle + i * Math.PI * .4 + .075 * Math.sin(i + 2 * angle);
       const edge = bud ? BUD_EDGE : Math.cos(a * 2) < -.36 ? NOTCHED_EDGE : PETAL_EDGE;
       const length = radius * (.92 + .13 * Math.cos(3 * angle + i * 4));
-      const width = radius * (.31 + .19 * opening + .041 * Math.cos(a * 3));
+      const width = radius * (.326 + .211 * opening + .046 * Math.cos(a * 3));
       const curl = cup + 0.11 * Math.sin(a * 2);
       const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
       const side = new THREE.Vector3().crossVectors(facing, axis);
       for (let j = 0; j < edge.length; j++) {
         const [x, t] = edge[j]!;
         const p = center.clone().addScaledVector(axis, t * length).addScaledVector(side, x * width)
-          .addScaledVector(facing, t * t * radius * curl);
-        const n = facing.clone().addScaledVector(axis, -curl * t).addScaledVector(side, x * 0.22).normalize();
-        const tint = heart.clone().lerp(pink, t * (.28 + .72 * t));
+          // Fold the two flanks toward the pollen. A single flat fan
+          // nearly disappears when the camera is tangent to a bough.
+          .addScaledVector(facing, radius * (t*t*curl + .17*x*x*t));
+        const n = facing.clone().addScaledVector(axis, -1.39*curl*t).addScaledVector(side, -.52*x*t).normalize();
+        const tint = heart.clone().lerp(pink, t * (.47 + .53 * t));
+        tint.multiplyScalar(.97 + .19*t - .13*x*x);
         const index = this.vertex(p, n, tint, bend * (1 + .25 * t * t), BLOSSOM);
         if (j) this.indices.push(k, index - 1, index);
       }
@@ -296,7 +299,7 @@ export class PlantShape {
         const length = radius * (.52 + .079 * Math.sin(a * 3));
         for (const [j, [x, t]] of INNER_EDGE.entries()) {
           const p = center.clone().addScaledVector(axis, length * t).addScaledVector(side, .245 * radius * x)
-            .addScaledVector(facing, radius * (.12 + (.15 + .33 * cup) * t * t));
+            .addScaledVector(facing, radius * (.124 + (.17 + .31 * cup) * t * t + .088*x*x*t));
           const n = facing.clone().addScaledVector(axis, -.67 * t).addScaledVector(side, .34 * x).normalize();
           const index = this.vertex(p, n, heart.clone().lerp(tint, t), bend * (1 + .13 * t), BLOSSOM);
           if (j) this.indices.push(k, index - 1, index);
@@ -314,7 +317,7 @@ export class PlantShape {
       this.vertex(p, facing, gold, bend, BLOSSOM);
       this.indices.push(c, c + 1 + i, c + 1 + (i + 1) % rays);
     }
-    if (close && radius >= .25) {
+    if (close && radius >= .30) {
       // Slender filaments end in a wider pollen tip. Omit them at map scale.
       for (let j = 0; j < 8; j++) {
         const a = angle + j * Math.PI * 0.25;

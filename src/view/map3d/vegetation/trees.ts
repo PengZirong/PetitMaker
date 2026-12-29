@@ -214,7 +214,7 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
     const rise = .16 + .28 * Math.sin(2 * a + phase);
     const base = radial(a, spread * .79, height * rise).add(center);
     const axis = radial(a + .49 * (size - .5), spread * (.38 - .12 * size), -height * (.47 + .29 * size));
-    const tip = shade.clone().lerp(sun, .27 + .35 * size);
+    const tip = shade.clone().lerp(sun, .29 + .53 * size);
     g.drape(base, axis, spread * 4.2 / blades, [shade, tip],
       { roll: .4 * (size - .5), bend: .023 * center.y, round: size < .58 });
   }
@@ -237,13 +237,13 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
     const pitch = THREE.MathUtils.degToRad((bud ? 11 : 18) + 26 * hashInts01(seed, branch, b + 13));
     const normal = radial(a + .94 * lean - side * (bud ? .18 : 0), Math.cos(pitch), Math.sin(pitch));
     const roll = 2 * Math.PI * seedHash01(seed, n + 56);
-    const radius = (bud ? .13 : .246) + (bud ? .082 : .141) * size + .043 * lean;
+    const radius = (bud ? .138 : .278) + (bud ? .068 : .162) * size + .024 * lean;
     // Trace the tapered hull at this latitude. The lower band carries
     // an extra leaf lip. Only open petals clear its full thickness.
     const shell = Math.sqrt(1 - y * y) * (1 - .14 * y);
     const lip = detail ? .125 * (1 - THREE.MathUtils.smoothstep(y, .12, .47)) : 0;
     const anchor = radial(a, spread * (shell + lip), y * height)
-      .add(center).addScaledVector(normal, radius * (bud ? -.036 : .16));
+      .add(center).addScaledVector(normal, radius * (bud ? .013 : .19));
     g.blossom(anchor, normal, roll, radius, { bend: (.021 + .006 * size) * center.y, close: detail === 3 });
   }
 }
