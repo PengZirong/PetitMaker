@@ -141,7 +141,10 @@ for(const map of maps){
  const png=r.domElement.toDataURL()
  const sorted=[...times].sort((a,b)=>a-b)
  const replacements=[...(s.assets?.replacements??[])].filter(([key,asset])=>asset && s.instances.groups.get(key)?.mesh.geometry===asset.geometry).map(([key])=>key)
- return {png,times,replacements,profile:s.profile,firstDrawMs:samples>1?firstDrawMs:null,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
+ // Record LOD choices independently of the number of visible instances.
+ const trees=Object.fromEntries([...s.instances.groups].filter(([key,{mesh}])=>key.startsWith('m:tree-')&&mesh.count)
+   .map(([key,{mesh}])=>[key.slice(2),{instances:mesh.count,triangles:(mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3}]))
+ return {png,times,replacements,trees,profile:s.profile,firstDrawMs:samples>1?firstDrawMs:null,fps:1000*samples/times.reduce((a,b)=>a+b,0),p95:sorted[Math.ceil(samples*.95)-1],p99:sorted[Math.ceil(samples*.99)-1],
  calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles,memory:r.info.memory,
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
