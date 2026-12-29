@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { detailedModel, structuralGroup } from '../../../view/map3d/assets/craft';
+import { PLANTER } from '../../../view/map3d/assets/sprouting-pot';
 import { PAVILION } from '../../../view/map3d/assets/district';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
@@ -37,7 +38,7 @@ it('retains every cabin contact plane and places low stone landings within each 
 });
 
 it('uses the original pick surface and restores the catalog at long range', async () => {
-  const ids = [lamp,PAVILION,cabins[0]!];
+  const ids = [lamp,PAVILION,PLANTER,cabins[0]!];
   await loadModels(ids);
   for (const id of ids) {
     const key = 'm:' + id;
@@ -62,5 +63,22 @@ it('uses the original pick surface and restores the catalog at long range', asyn
     expect(mesh.raycast).toBe(pick);
     mesh.dispose();
     mat.dispose();
+  }
+});
+
+it('bounds the curved slate and ceramic tessellation and keeps source data unchanged', async () => {
+  await loadModels([PLANTER,PAVILION]);
+  for (const id of [PLANTER,PAVILION]) {
+    const key = 'm:' + id;
+    const source = JSON.stringify(getSpec(id));
+    const geo = detailedModel(key)!;
+    const original = groupModelGeometry(key,'full')!;
+    geo.computeBoundingBox();
+    expect(geo.boundingBox!.min.y).toBeCloseTo(original.boundingBox!.min.y,4);
+    expect(geo.boundingBox!.max.y).toBeCloseTo(original.boundingBox!.max.y,4);
+    expect(geo.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    expect(geo.getAttribute('position').count/3).toBeLessThan(id===PLANTER ? 2400 : 6800);
+    expect(JSON.stringify(getSpec(id))).toBe(source);
+    geo.dispose();
   }
 });

@@ -1,4 +1,6 @@
 import type { ModelPart } from '../../../config/catalog/model-spec';
+import { PLANTER } from './sprouting-pot';
+import { slateCourses } from './district-roofs';
 import type { BufferGeometry } from 'three';
 
 type Point = ModelPart['pos'];
@@ -6,7 +8,7 @@ const box = (pos: Point, size: Point, color: string, rotY = 0): ModelPart => ({ 
 
 export const PAVILION = 'decoration-moonlit-crane-plum-pavilion';
 export function districtLandmark(key: string): boolean {
-  return key === 'm:' + PAVILION || (key.startsWith('m:building-') && key.endsWith('-cabin'));
+  return key === 'm:' + PAVILION || key === 'm:' + PLANTER || (key.startsWith('m:building-') && key.endsWith('-cabin'));
 }
 
 /** Follow the eight facets of the door surround, including its two jambs.
@@ -34,11 +36,37 @@ export function cabin(parts: ModelPart[]): void {
   const frame = parts.find(p => p.shape==='mesh' && p.pos[2]<-.6 && p.pos[1]===0
     && p.size[0]>1.38 && p.size[0]<1.72 && p.size[1]>2.2 && p.size[1]<2.4);
   if (!frame) return;
-  for (const part of parts) {
+  for (const part of parts.slice()) {
     if (part.shape==='mesh' && panes.has(part.color) && part.size[2]<.14 && part.pos[1]>.35) part.color='#447e96';
+    // Sills are aligned with the local back (+Z) or side (-X). A
+    // stone return follows the actual window depth, including its bay.
+    if (part.shape!=='box' || part.size[1]<.13 || part.size[2]<.19
+      || part.size[0]<1.22 || part.pos[1]<.48 || part.pos[1]>.82) continue;
+    const [sx,sy,sz] = part.pos, yaw = part.rotY??0;
+    const side = yaw===-90;
+    if (part.size[2]>.7) continue;
+    const bay = part.size[2]<.22;
+    const depth = bay ? .754 : part.size[2];
+    const ox = sx-(side && bay ? .072 : 0);
+    parts.push(box([ox,0,sz],[part.size[0]-.14,sy-.056,depth],'#a97955',yaw),
+      box([ox,0,sz],[part.size[0]-.057,.185,depth+.058],'#957965',yaw),
+      box([ox,sy-.135,sz],[part.size[0]-.086,.147,depth+.034],'#68432e',yaw),
+      box([sx,sy+part.size[1]-.065,sz],[part.size[0]+.045,.071,part.size[2]+.058],'#d29a61',yaw));
   }
   const [x,,cz] = frame.pos;
   const z = cz - frame.size[2]/2, radius = frame.size[0]/2;
+  const door = parts.find(p=>p.shape==='mesh' && p.pos[2]<-.6 && p.pos[1]>.04 && p.pos[1]<.09
+    && p.size[0]>1.16 && p.size[0]<1.39 && p.size[1]>2);
+  if (door) {
+    // Set the kick rail against the actual recessed door, clear of its
+    // central ornament and the raised threshold.
+    const face = door.pos[2]-door.size[2]*.5;
+    parts.push(box([x,.156,face-.01],[door.size[0]-.068,.073,.059],'#83502b'));
+    for (const side of [-1,1]) {
+      parts.push({shape:'sphere',pos:[x+side*(door.size[0]*.5-.115),.167,face-.041],
+        size:[.052,.052,.034],color:'#edb450'});
+    }
+  }
   const gold = frame.color==='#391615' || frame.color==='#833213';
   parts.push(arch(x,z,radius-.079,frame.size[1]-radius,gold?'#d68c47':'#cda06d'));
   for (const side of [-1,1]) {
@@ -50,12 +78,18 @@ export function cabin(parts: ModelPart[]): void {
   const near = Math.min(-1.012,z-.188,...parts.filter(p=>p.pos[1]===0 && p.size[1]<.1 && p.pos[2]<-.7)
     .map(p=>p.pos[2]-.5*p.size[2]));
   parts.push(box([x,.041,near+.082],[1.424,.071,.205],'#ba8960'));
+  // A sunk plinth under the threshold hides the light between the
+  // sill, door and paving while keeping the frame's contact plane.
+  parts.push(box([x,0,near+.143],[1.57,.104,.465],'#72533b'),
+    box([x,.102,near+.122],[1.45,.046,.333],'#ab7846'));
   for (const [row,count] of [3,2,3].entries()) {
     const w = [1.91,1.72,1.56][row]! / count;
     const depth = Math.min(.404,(2.36+near)/3);
+    const height = .104-.024*row;
+    parts.push(box([x,0,near-(row+.5)*depth],[w*count-.034,height-.012,depth+.014],'#735840'));
     for (let i=0;i<count;i++) {
       const stone = box([x+(i-(count-1)/2)*w,0,near-(row+.5)*depth],
-        [w-.013,.09-.019*row,depth-.012], ['#d7b899','#c4a48b','#dcc3a5'][(i+row)%3]!);
+        [w-.018,height,depth-.017], ['#cdb697','#a69383','#d1bc9f'][(i+row)%3]!);
       parts.push(stone);
     }
   }
@@ -64,8 +98,17 @@ export function cabin(parts: ModelPart[]): void {
 /** Separate the charcoal ridge, glazing, red lacquer and brass hardware.
  * The columns' six original centres also locate the shoes and capitals. */
 export function pavilion(parts: ModelPart[]): void {
+  // Frame the shaded floor between the six bases. Two fine hexagonal
+  // borders use the orientation of the original step, inside the posts.
+  for (let i=0; i<6; i++) {
+    const angle = (i+.5)*Math.PI/3;
+    for (const [radius,color] of [[.826,'#8f7562'],[.866,'#debc88']] as const) {
+      parts.push(box([radius*Math.sin(angle),.14,radius*Math.cos(angle)],
+        [radius*1.151,.014,.03],color,30+60*i));
+    }
+  }
   for (const p of parts.slice()) {
-    if (p.color==='#484b53') p.color='#576477';
+    if (p.color==='#484b53') { p.color='#576477'; slateCourses(p,parts); }
     if (p.color==='#4b4d55') p.color='#394353';
     if (p.color==='#dbb58e') p.color='#edba69';
     if (p.color!=='#934c46') continue;
