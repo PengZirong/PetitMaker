@@ -1,0 +1,64 @@
+// Serve a clean checkout of each renderer with its own Vite process.
+// node scripts/rendering/interleave.mjs 42 /path/to/R32 /path/to/R40 [ABCDEH]
+import {fork,execFileSync} from 'node:child_process'
+import {once} from 'node:events'
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
+import {resolve,join} from 'node:path'
+import assert from 'node:assert/strict'
+const [version,first,second,maps='ABCDEH']=process.argv.slice(2)
+assert(Number(version)>40 && first && second && /^[A-J]+$/.test(maps))
+const root=resolve('artifacts/visual-regression/interleaved'+version)
+mkdirSync(root,{recursive:true})
+const rounds=[32,40,Number(version)]
+const work=[first,second,process.cwd()]
+const ports=[5194,5193,5173]
+const files=rounds.map(n=>join(root,'R'+n))
+const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)]
+const clients=[]
+try{
+  for(const [i,cwd] of work.entries()){
+    execFileSync('git',['diff','--quiet','HEAD','--','src'],{cwd})
+    const env={...process.env,EDITOR_URL:'http://127.0.0.1:'+ports[i],SCENES:resolve('artifacts/ten'),
+      WIDTH:'1280',HEIGHT:'720',MODES:'hq',QUALITY:'full',SAMPLES:'1',INTERLEAVE:'1'}
+    const child=fork(resolve('scripts/rendering/capture.mjs'),[files[i],maps,'medium'],{cwd,env})
+    const done=once(child,'exit')
+    clients.push({child,done})
+  }
+  function receive({child,done},command){
+    const response=once(child,'message').then(([message])=>message)
+    if(command)child.send(command)
+    return Promise.race([response,done.then(()=>{throw Error('Early renderer exit')})])
+  }
+  for (const [index,key] of [...maps].entries()){
+    const ready=await Promise.all(clients.map(c=>receive(c,index?'next':null)))
+    assert(ready.every(x=>x.ready===key))
+    const frames=files.map(dir=>JSON.parse(readFileSync(join(dir,key+'-medium-hq.json'))))
+    const stable=['map','objects','view','matrix','projection','renderer','width','height','mode','profile','time','lite']
+    for(const [i,frame] of frames.entries()){
+      const original=JSON.parse(readFileSync(resolve('artifacts/visual-regression/eight'+rounds[i],key+'-medium-hq.json')))
+      for(const k of stable){
+        assert.notEqual(frame[k],undefined)
+        assert.deepEqual(frame[k],frames[0][k])
+        assert.deepEqual(frame[k],original[k])
+      }
+      for(const k of ['calls','triangles'])assert.equal(frame[k],original[k])
+    }
+    // Three complete cyclic permutations. Each version is first, second
+    // and last exactly three times. Save all draws including slow samples.
+    const series=rounds.map(()=>[]),order=[]
+    for(let i=0;i<9;i++)for(let j=0;j<3;j++){
+      const slot=(i+j+index)%3
+      const {ms}=await receive(clients[slot],'draw')
+      assert(Number.isFinite(ms)&&ms>0)
+      order.push(rounds[slot])
+      series[slot].push(ms)
+    }
+    const record={key,rounds,order,series,medians:series.map(median),sha:frames.map(f=>f.sha)}
+    writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))
+    console.log('PAIRED',key,record.medians.map(x=>x.toFixed(1)).join(' '))
+  }
+  for(const c of clients)c.child.send('next')
+  for(const c of clients)assert.equal((await c.done)[0],0)
+}finally{
+  for(const {child} of clients)if(child.exitCode===null)child.kill()
+}

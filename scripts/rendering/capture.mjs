@@ -1,4 +1,5 @@
 // Run against the Vite editor. Expose the matching live instance only inside this isolated browser.
+import { once } from 'node:events'
 import { regression } from './regression.mjs'
 import { video } from './video.mjs'
 import { chromium } from 'playwright'
@@ -252,6 +253,29 @@ for(const map of maps){
    writeFileSync(base+'-'+name+'.json',JSON.stringify(value,null,2))
    console.log(name,'passed')
  })
+ if(process.env.INTERLEAVE==='1'){
+   // Allow a controller to rotate warmed, independently served versions.
+   // The handoff and all IPC occur outside the measured interval.
+   if(!process.send || metrics.times.length!==1 || mode!=='hq' || view!=='medium')throw Error('Invalid interleaved capture')
+   const exchange=async message=>{
+     const reply=once(process,'message')
+     process.send(message)
+     return (await reply)[0]
+   }
+   let request=await exchange({ready:map})
+   while(request==='draw'){
+     const ms=await page.evaluate(()=>{
+       const s=liveScene(),g=s.renderer.getContext()
+       if(g.isContextLost()||s.streamTime.value!==2||s.lite)throw Error('Invalid timing state')
+       const start=performance.now()
+       s.renderFrame()
+       g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))
+       return performance.now()-start
+     })
+     request=await exchange({ms})
+   }
+   if(request!=='next')throw Error('Unexpected controller message')
+ }
  if(errors.length)throw Error(errors.join('\n'))
  }
  if(lens||['courtyard','river'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))
