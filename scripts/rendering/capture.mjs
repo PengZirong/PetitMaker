@@ -37,7 +37,11 @@ mkdirSync(out,{recursive:true})
 // A video pass can be restricted to one view in a longer stills run.
 const browser = await chromium.launch({executablePath: process.env.CHROME || '/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 try {
-const page = await browser.newPage({viewport:{width:Number(process.env.WIDTH||1920),height:Number(process.env.HEIGHT||1080)}, reducedMotion:'reduce',locale:'en-US'})
+const targetSize={width:Number(process.env.WIDTH||1920),height:Number(process.env.HEIGHT||1080)}
+const warm=!!process.env.WARM_SMALL
+if(warm && (process.env.VIDEO_SECONDS || process.env.UI || process.env.LIVE || process.env.REGRESSION ||
+   targetSize.width*9 !== targetSize.height*16))throw Error('Small warmup is for 16:9 stills only')
+const page = await browser.newPage({viewport:warm?{width:960,height:540}:targetSize, reducedMotion:'reduce',locale:'en-US'})
 const errors=[]
 page.on('pageerror',e=>{ errors.push(e.message); console.error(e) })
 page.on('console',m=>{if(m.type()==='error'){console.error(m.text().slice(0,1800));if(/shader|WebGL/i.test(m.text())) errors.push(m.text())}})
@@ -145,6 +149,9 @@ for(const map of maps){
    s.assets.update(s.instances.groups,s.lite?100:s.controls.getDistance(),s.camera.position,s.camera.fov)
    await s.assets.settle()
  })
+ // Archive warmup can use a smaller window. Resize the renderer and its
+ // render targets before drawing, never stretch or resample a capture.
+ if(warm)await page.evaluate(({width,height})=>liveScene().presenter.resize(width,height,1),targetSize)
  const data=await page.evaluate(async samples=>{
  const s=liveScene(),r=s.renderer,g=r.getContext(),ext=g.getExtension('WEBGL_debug_renderer_info')
  const draw=()=>{s.renderFrame();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))}

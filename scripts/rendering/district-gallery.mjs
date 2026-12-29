@@ -34,7 +34,22 @@ for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scen
   const shots=views.map((view,i)=>{
     const ref=sources[i]
     const player=(ref.length===1?'players/':'extra-refs/')+ref+'.png'
-    const photos=pair(view,'png'), json=pair(view,'json')
+    let photos=pair(view,'png'), json=pair(view,'json')
+    const hd=photos.map(file=>file.replace(/^district/,'hd'))
+    // High resolution replays and the original scoring set must agree
+    // about the view and the preset before either can stand in a pair.
+    const full=!core && process.env.REVIEW_HD==='1' && hd.every(file=>existsSync(path(file))) && existsSync(path('hd32/'+key+'-medium-classic.json'))
+    if(full) {
+      const replay=hd.map(file=>file.replace(/\.png$/,'.json'))
+      for(const [i,file] of replay.entries()){
+        const a=JSON.parse(readFileSync(path(file))), b=JSON.parse(readFileSync(path(json[i])))
+        assert(a.width===1920 && a.height===1080)
+        for(const k of ['map','view','objects','matrix','projection','time','mode','profile'])
+          assert.deepEqual(a[k],b[k],file+' '+k)
+      }
+      photos=hd
+      json=replay
+    }
     const title=names[view], code=({A:'P1',B:'P7',C:'P8',D:'P11'}[ref]||ref)
     for(const file of [player,...photos,...json,...clips])assert(existsSync(path(file)),file)
     const metrics=json.map(file=>JSON.parse(readFileSync(path(file))))
@@ -43,14 +58,14 @@ for (const n of rounds) for(const [key,[name,...sources]] of Object.entries(scen
     const cost=metrics.map(m=>[m.calls,m.triangles])
     let classic
     if(i===0){
-      const base=(core?'field16/':'extra32/')+key+'-'+view+'-classic'
+      const base=(core?'field16/':full?'hd32/':'extra32/')+key+'-'+view+'-classic'
       const stock=JSON.parse(readFileSync(path(base+'.json')))
       assert(existsSync(path(base+'.png')))
       for(const k of ['map','view','objects','matrix','projection','time','width','height'])
         assert.deepEqual(stock[k],metrics[1][k],'Classic '+key+' '+k)
       classic={photo:base+'.png',json:base+'.json',cost:[stock.calls,stock.triangles]}
     }
-    return {title,code,player,photos,json,cost,classic}
+    return {title,code,player,photos,json,cost,classic,size:metrics[1].width+' × '+metrics[1].height}
   })
   data[n+key]={name,shots,clips,wind,scores:[scores[(n-1)+key],scores[n+key]],board:'district'+n+'/'+key+'-board.png',objects:JSON.parse(readFileSync(path(shots[0].json[1]))).objects}
 }
@@ -107,7 +122,7 @@ function render(reset=true){
  const shot=item.shots[Number(by('view').value)]
  by('toggle').hidden=!shot.classic
  const classic=shot.classic&&by('stock').checked
- by('count').textContent='独立复评 '+item.scores.map(v=>v||'待评').join(' → ')+'  ·  '+item.objects.toLocaleString()+' 个存档对象 · HQ 完整档'
+ by('count').textContent='独立复评 '+item.scores.map(v=>v||'待评').join(' → ')+'  ·  '+item.objects.toLocaleString()+' 个存档对象 · HQ 完整档 · '+shot.size
  by('board').href=root+item.board
  by('ref').textContent=(shot.code==='R2'?'官网':'玩家实机')+' · '+shot.code+' 参考原图'
  by('ref').href=by('source').src=root+shot.player
