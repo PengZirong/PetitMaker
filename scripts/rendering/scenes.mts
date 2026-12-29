@@ -26,13 +26,14 @@ const bounds = islandBounds(DEFAULT_MAP, 0);
 const trees = ['tree-fir', 'tree-apple', 'tree-peach', 'tree-ginkgo', 'tree-plum'];
 const flowers = ['flower-daisy-yellow', 'flower-violet', 'flower-rose', 'decoration-wildgrass'];
 
-for (const key of process.env.OUTINGS ? 'IJ' : process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
+for (const key of process.env.EXCURSIONS ? 'KL' : process.env.OUTINGS ? 'IJ' : process.env.EXTRA_SCENES ? 'GH' : 'ABCDEF') {
   const state = createGridState(DEFAULT_MAP);
   const registry = createDefaultRegistry();
   const exec = createExecutor(state, registry);
   const stroke = exec.beginStroke();
-  const cx = key === 'D' ? 68 : 58;
-  const cy = key === 'D' ? 128 : 45;
+  const coast = key === 'D' || key === 'L';
+  const cx = coast ? 68 : 58;
+  const cy = coast ? 128 : 45;
   const tx = cx - DEFAULT_MAP.width / 2 - (bounds.centerX ?? 0);
   const tz = cy - DEFAULT_MAP.height / 2 - (bounds.centerZ ?? 0);
   const cameras = {
@@ -250,6 +251,56 @@ for (const key of process.env.OUTINGS ? 'IJ' : process.env.EXTRA_SCENES ? 'GH' :
       if (x%3===0) place(trees[(x+15)%5]!,x,-15+Math.round(Math.cos(x)));
     }
   }
+  if (key === 'K') {
+    // The stream cuts across the terraces. Keep a straight reach at the bridge.
+    cameras.medium = { az: 21, el: 30, dist: .122, tx, tz: tz - 1 };
+    for (let y=-23; y<=19; y++) for (let x=-24; x<=24; x++) {
+      const center = y < -3 ? Math.min(6,-3-y) : y > 4 ? Math.max(-8,4-y) : 0;
+      const wet = Math.abs(x-center) <= (y<-11 ? 3 : 2);
+      const bank = Math.floor(Math.max(0,Math.abs(x-2)-10)*.51);
+      const elevation = y < -11+bank ? 2 : y < -5+bank ? 1 : 0;
+      if (wet || elevation) state.cells[cy+y]![cx+x]!.terrain = {
+        type: wet ? TerrainType.Water : TerrainType.Mountain, elevation,
+      };
+    }
+    state.cellsVersion++;
+    place('bridge-light-wood',0,1);
+    for (const x of [-13,12]) place('building-'+(x<0?'forest':'peach')+'-cabin',x,-17);
+    for (let x=-16;x<=16;x++) if (Math.abs(x)>2) {
+      for (const y of [1,2]) place('path-cobblestone',x,y);
+      if (x%5===0) place(lamp,x,3);
+      if (x%3===0) place(flowers[(x+18)%4]!,x,0);
+    }
+    for (let i=0;i<272;i++) {
+      const x=(i*23%39)-19, y=(i*13%31)-18;
+      if (y>=-3 && y<=4 || y>=-13 && Math.abs(x)<8) continue;
+      place(trees[(i*7+Math.abs(y))%5]!,x,y);
+      place(flowers[i%4]!,x+1,y+1);
+    }
+  }
+  if (key === 'L') {
+    // Boardwalk from the town to the beach. Repeat two façades intentionally.
+    cameras.medium = { az: 152, el: 30, dist: .136, tx, tz: tz - 5 };
+    for (const x of [-16,-9,-2,5,12]) {
+      place('building-'+(x%2?'pine':'peach')+'-cabin',x,-15);
+      place('tree-peach',x+5,-13);
+      place('greenery-colorful-daisy-box',x+1,-9);
+      place('furniture-daisy-flower-stand',x+3,-9);
+      place(lamp,x,-9);
+    }
+    for (let x=-19;x<=19;x++) {
+      for (const y of [-7,-6]) place('path-garden-stone',x,y);
+      if (x%3===0) place(x%2?'tree-plum':'tree-mango',x,-4);
+      if (x%4===0) place(bench,x+1,-5);
+      if (x%6===0) {
+        place('decoration-green-street-patio-umbrella',x,0);
+        place('furniture-sunflower-lounger',x+2,1);
+        place('decoration-stone-garden-mossy-rock',x,4);
+      }
+      if (x%2===0) place(trees[(x+20)%5]!,x,-18+Math.round(Math.sin(x)));
+    }
+    for (const x of [-12,-3,6,13]) place(x%2?'furniture-food-stall':'furniture-bazaar-stall',x,-3);
+  }
   const violations = stroke.commit();
   assert.deepEqual(violations, []);
   const save = buildSaveFile(state, { view3d: cameras.medium });
@@ -263,6 +314,8 @@ for (const key of process.env.OUTINGS ? 'IJ' : process.env.EXTRA_SCENES ? 'GH' :
   assert.deepEqual(registry.validatePostStroke(loaded.state), []);
   const ids = new Set(save.objects.map(o => o.catalogId));
   const required: Record<string, string[]> = {
+    K: ['bridge-light-wood','tree-fir','path-cobblestone','building-peach-cabin'],
+    L: ['building-pine-cabin','building-peach-cabin','tree-mango','decoration-green-street-patio-umbrella','path-garden-stone'],
     A: ['bridge-plank', 'tree-fir', 'decoration-hedge-fence'],
     B: ['building-myhouse', 'outdoor-rustic-wooden-fence', lamp, bench, 'path-garden-stone'],
     C: [...trees, 'path-rustic-dirt', 'decoration-wildgrass'],

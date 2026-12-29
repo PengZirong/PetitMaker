@@ -9,6 +9,7 @@ const round = Number(arg)
 assert(Number.isInteger(round) && round >= 32)
 const hasPair = round > 32
 const rows = {
+  K:['溪谷栈桥','A','P17','P2'], L:['海滨花街','D','P15','P12'],
   I:['林间营地','C','P18','P17'], J:['花市广场','P15','B','P6'],
   E:['阶地住宅','P2','P2','P15','P2'],
   G:['果园步道','P10','P10','P18','P18'],
@@ -42,12 +43,12 @@ const labels = {medium:'原中景',focus:'近景',side:'侧视',probe:'局部复
 const classic = process.env.SHOW_CLASSIC==='1'
 const headings = ['玩家实机  /  异图参考',...(classic?['Classic  /  原版']:[]),...(hasPair?['R'+(round-1)+'  /  HQ']:[]),'R'+round+'  /  HQ']
 const header = () => headings.map((h,i)=>text(h,left(i),13,28,i===headings.length-1?'#f5d18b':undefined))
-for (const group of ['EGHF','ABCD','IJ']){
+for (const group of ['EGHF','ABCD','IJ','KL']){
   const maps = [...group].filter(k=>selection.includes(k))
   if(!maps.length) continue
   const core = group==='ABCD'
-  const series = core?'field':group==='IJ'?'outing':'district'
-  const views = core?['player','medium']:['medium','focus','side',...(round>=36 && group!=='IJ'?['probe']:[])]
+  const series = core?'field':group==='IJ'?'outing':group==='KL'?'excursion':'district'
+  const views = core?['player','medium']:['medium','focus','side',...(round>=36 && series==='district'?['probe']:[])]
   const all = header()
   const board = classic?headings.filter(h=>!h.startsWith('Classic')).map((h,i)=>text(h,left(i),13,28,i===2?'#f5d18b':undefined)):header()
   for(const [i,k] of maps.entries()){
@@ -80,7 +81,7 @@ for (const group of ['EGHF','ABCD','IJ']){
       add(items,j,images)
       if(!j){
         if(classic){
-          const stock=join(root,core?'field16':group==='IJ'?'outing41':'extra32',k+'-'+v+'-classic')
+          const stock=join(root,core?'field16':group==='IJ'?'outing41':group==='KL'?'excursion45':'extra32',k+'-'+v+'-classic')
           verify(cur,read(stock),['map','view','objects','time','matrix','projection','width','height'],key)
           images.splice(1,0,await load(stock,false))
         }

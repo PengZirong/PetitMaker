@@ -26,6 +26,14 @@ district.J={
  focus:{tx:-26,tz:-24,azimuth:10,pitch:22,fov:35,distance:14.5},
  side:{tx:-25,tz:-24,azimuth:-43,pitch:28,fov:36,distance:19}
 }
+district.K={
+ focus:{tx:-24,tz:-26,azimuth:-17,pitch:26,fov:36,distance:16},
+ side:{tx:-25,tz:-22,azimuth:56,pitch:32,fov:38,distance:22}
+}
+district.L={
+ focus:{tx:-16,tz:51,azimuth:-12,pitch:23,fov:37,distance:18},
+ side:{tx:-17,tz:56,azimuth:60,pitch:29,fov:36,distance:24}
+}
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
   approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},
