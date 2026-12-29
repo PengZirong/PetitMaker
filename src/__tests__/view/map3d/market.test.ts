@@ -20,6 +20,8 @@ it('shares one awning and pottery program without changing other timber finishes
     expect(material.customProgramCacheKey()==='catalog-market').toBe(market);
     expect(shader.uniforms.uFinish!.value).toBe([14,14,15,12][i]);
     expect(shader.fragmentShader.includes('float aaShop')).toBe(market);
+    expect(shader.vertexShader.includes('front*hem')).toBe(market);
+    expect(material.userData.rigidCatalog).toBe(!market);
     expect(shader.vertexShader.includes('vec2(.267,.432)')).toBe(market);
     material.dispose();
   }

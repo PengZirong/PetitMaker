@@ -194,7 +194,9 @@ export class AssetLayer {
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
       if (key === bonfireKey && !replacement && range < 27 && geometry !== group.geo) fireMesh = group.mesh;
-      if (this.breeze.value.y && range < 27 && (flower || group.mesh === fireMesh || key === 'm:decoration-green-street-patio-umbrella')) this.animated = true;
+      if (this.breeze.value.y && range < 27 && (flower || group.mesh === fireMesh
+        || key === 'm:decoration-green-street-patio-umbrella' || key === 'm:decoration-sprouting-star-large-planter'
+        || key === 'm:furniture-bazaar-stall' || key === 'm:furniture-food-stall')) this.animated = true;
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
       group.mesh.material = flower
         ? range < 27 ? (this.petals ??= flowerMaterial(this.fade, this.breeze)) : this.originals.get(group)!

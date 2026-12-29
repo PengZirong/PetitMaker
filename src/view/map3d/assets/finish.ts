@@ -115,7 +115,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   // Only undistorted finishes may use their actual local box in the
   // colour pass. Keep wind, the pier wash and leaning rocks on swept bounds.
-  mat.userData.rigidCatalog = finish !== 'pier' && finish !== 'moss' && finish !== 'canvas';
+  mat.userData.rigidCatalog = finish !== 'pier' && finish !== 'moss' && finish !== 'canvas' && finish !== 'stall' && finish !== 'planter';
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
@@ -178,6 +178,24 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         transformed.z *= .82 + .10*lift;
         transformed.z += .13*position.y*(vPatina-.5);
       }
+      ${market ? `
+      // Anchor the canopy seam and the base of the leaves. Piping,
+      // rivets and cloth sample the same travelling gust in model space.
+      if (uAssetWind.y > .5 && (uFinish == 14. || uFinish == 15.)) {
+        float phase = dot(instanceMatrix[3].xz,vec2(.48,.32)) + uAssetWind.x*1.72;
+        float wave = .67*sin(phase+vLocalPart.x*1.95) + .33*sin(phase*2.26+vLocalPart.x*3.71);
+        if (uFinish == 14.) {
+          float front = 1.-smoothstep(-.462,-.405,vLocalPart.z);
+          float hem = smoothstep(1.43,1.62,vLocalPart.y) * (1.-smoothstep(1.71,1.961,vLocalPart.y));
+          transformed.z += front*hem*(.063*wave+.018);
+          transformed.y += front*hem*.028*abs(wave);
+        } else {
+          float tip = smoothstep(2.025,2.57,vLocalPart.y);
+          transformed.xz += tip*wave*vec2(.079,.038);
+          transformed.y += tip*.04*wave*sign(vLocalPart.x);
+        }
+      }
+      ` : ''}
       if (uFinish == 6.) {
         // Wind travels across the valance, with the mast, finial and ribs fixed.
         float rim = smoothstep(.75,1.19,length(vLocalPart.xz))*smoothstep(1.1,1.9,vLocalPart.y);
