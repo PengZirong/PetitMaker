@@ -13,6 +13,12 @@ const fixtures = new Map<string, [shape: number, width: number, depth: number]>(
   ['m:greenery-colorful-daisy-box', [17, 1.17, 1.026]],
   ['m:furniture-afternoon-garden-table', [18, 1.1, 1.1]],
   ['m:outdoor-rustic-wooden-fence|lone|-', [19, 1.27, .69]],
+  ['m:decoration-wildwood-bonfire', [20, 3.92, 3.92]],
+  ['m:decoration-meadow-nap-tent', [22, 3.72, 2.83]],
+  ['m:decoration-floradise-tent', [23, 2.65, 2.65]],
+  ['m:furniture-food-stall', [24, 2.68, 1.48]],
+  ['m:furniture-bazaar-stall', [24, 2.68, 1.48]],
+  ['m:furniture-daisy-flower-stand', [25, 1.16, 1.06]],
 ]);
 
 // Compared with a roof box, a cabin plinth is both narrower and further
@@ -65,6 +71,12 @@ export class ContactLayer {
         vec4 world = instanceMatrix * vec4(position,1.);
         vGust = 0.;
         vPatch = vec3(0.);
+        if (footprint == 20. || footprint == 21.) {
+          // Phase locked to the same wood pile even after slot compaction.
+          float seed = fract(dot(instanceMatrix[3].xz,vec2(.228,.541)));
+          float clock = uBreeze.x*uBreeze.y + seed*8.;
+          vGust = .89+.08*sin(5.2*clock)+.067*sin(8.7*clock);
+        }
         if (footprint == 11. || footprint == 12.) {
           // Use the same undisturbed planting position and world wind
           // as leaf tips and shoots. Only the light fringe moves.
@@ -180,6 +192,30 @@ export class ContactLayer {
           vec2 p = coord*vec2(.635,.345);
           float peg = min(length(p),length(vec2(abs(p.x)-.311,p.y-.025)));
           strength = .54*(1.-smoothstep(.076,.198,peg)) + .18*(1.-smoothstep(.09,.303,peg));
+        }
+        if (shape == 20. || shape == 21.) {
+          // Leave an occluded patch under the logs. Warm return is
+          // strongest between the two lower timbers and at the ends.
+          float corners = max(edge.x,edge.y);
+          float shelter = 1.-smoothstep(.39,.63,corners);
+          float heat = (1.-smoothstep(.08,.98,length(coord))) * vGust;
+          heat *= .41+.59*smoothstep(.29,.46,edge.y);
+          float light = heat * (shape == 21. ? .93 : .36);
+          strength = .71*shelter + light*(1.-.71*shelter);
+          ink = mix(vec3(.069,.025,.012),vec3(1.,.365,.041),light/max(.001,strength));
+        }
+        if (shape == 22.) {
+          // The skirt touches down on both flanks. Pull the occlusion
+          // back in front of the recessed opening.
+          float fold = smoothstep(.1,.27,edge.x);
+          float throat = 1.-smoothstep(.397,.79,coord.y);
+          strength = base * (.21+.51*max(fold,throat));
+        }
+        if (shape == 23.) strength = .49*root+.32*(1.-smoothstep(.33,.74,length(coord)));
+        if (shape == 24. || shape == 25.) {
+          vec2 pad = shape == 24. ? vec2(.63,.52) : vec2(.584,.43);
+          vec2 toe = (edge-pad)*vec2(1.5,1.);
+          strength = .32*base+.47*(1.-smoothstep(.026,.256,length(toe)));
         }
         if (shape == 11. || shape == 12.) {
           // Project a continuous, mip-filtered field. Local coordinates
@@ -316,7 +352,7 @@ export class ContactLayer {
           mesh.setMatrixAt(mesh.count++,this.world);
           group.mesh.getMatrixAt(i, this.world);
         }
-        this.kind.setX(mesh.count, shape);
+        this.kind.setX(mesh.count, shape === 20 && night ? 21 : shape);
         this.world.multiply(this.local);
         // Project towards the down-sun bank, in world axes regardless of the
         // span rotation. The translucent water receives no depth of its own.

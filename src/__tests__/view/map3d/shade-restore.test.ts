@@ -170,3 +170,29 @@ it('retains the orchard aspect and packs district bases into the same contact dr
   mesh.material.dispose();
   geo.dispose();
 });
+
+it('keeps tent, fire and display contacts in the existing unpickable batch', () => {
+  const scene = new THREE.Scene(), contacts = new ContactLayer(scene);
+  const geo = new THREE.BoxGeometry(), mat = new THREE.MeshBasicMaterial();
+  const mesh = new THREE.InstancedMesh(geo, mat, 1);
+  const names = ['decoration-wildwood-bonfire','decoration-meadow-nap-tent','decoration-floradise-tent',
+    'furniture-food-stall','furniture-bazaar-stall','furniture-daisy-flower-stand'];
+  const group: InstanceGroup = { geo, mesh, capacity:1, isModel:true, instances:[], boundsStale:false };
+  const groups = new Map(names.map(name=>['m:'+name, group]));
+  const focus = new THREE.Vector3();
+  contacts.update(groups,focus,true);
+  expect(scene.children).toHaveLength(1);
+  const batch = scene.children[0] as THREE.InstancedMesh;
+  const kind = batch.geometry.getAttribute('footprint');
+  expect(Array.from(kind.array.slice(0,batch.count))).toEqual([20,22,23,24,24,25]);
+  contacts.update(groups,focus,true,true);
+  expect(kind.getX(0)).toBe(21);
+  expect(new THREE.Raycaster(new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0)).intersectObject(batch)).toEqual([]);
+  mesh.visible = false;
+  contacts.update(groups,focus,true,true);
+  expect(batch.count).toBe(0);
+  contacts.dispose();
+  mesh.dispose();
+  mat.dispose();
+  geo.dispose();
+});

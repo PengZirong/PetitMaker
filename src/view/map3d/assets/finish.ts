@@ -259,8 +259,23 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         float aa = max(.004,fwidth(reach));
         float stitch = 1.-smoothstep(.008,.019+aa,cord);
         float piping = 1.-smoothstep(.012,.032+aa,abs(reach-1.168));
-        diffuseColor.rgb *= mix(vec3(.76,.86,.89),vec3(1.2,1.08,.81),vPatina);
-        diffuseColor.rgb += vec3(.112,.102,.056)*min(1.,stitch+.83*piping);
+        // Stay in the green-street palette, from dark jade to chartreuse.
+        // The pale gores and the woven twin bands belong to the textile
+        // and follow the wind without sliding across adjacent seams.
+        float spoke = abs(fract(wedge+.5)-.5);
+        float panel = step(.5,fract(.5*wedge));
+        float dye = fract(vPatina*3.735);
+        vec3 silk = mix(vec3(.043,.273,.176),vec3(.32,.462,.059),dye);
+        silk = mix(silk,vec3(.86,.79,.43),panel * (.23+.53*vPatina));
+        float ridge = 1.-smoothstep(.024,.49,spoke);
+        silk *= .76+.32*ridge+.146*detail.g;
+        float band = 1.-smoothstep(.008,.022+aa,abs(reach-.96));
+        float leaf = abs(reach-1.049+.056*cos(wedge*6.283185));
+        float scallop = 1.-smoothstep(.012,.025+aa,leaf);
+        float trim = max(max(stitch,piping),max(band,scallop));
+        diffuseColor.rgb = mix(silk,vec3(.87,.764,.379),.62*trim*(1.-smoothstep(.04,.12,aa)));
+        diffuseColor.rgb *= .66+.34*smoothstep(1.94,2.12,vLocalPart.y);
+        grain = .08*detail.r;
       }
       if (uFinish == 7.) {
         // Keep the original joined fence geometry and available picking
