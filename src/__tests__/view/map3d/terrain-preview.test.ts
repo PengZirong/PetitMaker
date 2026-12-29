@@ -147,6 +147,32 @@ describe('terrain preview', () => {
     layer.dispose();
   });
 
+  it('smooths rolled terrace normals before shading and retains the coast normal hook', () => {
+    const state = terrainOf(['M1']);
+    const layer = new TerrainLayer3D({
+      scene: new THREE.Scene(), meshState: () => state, hiddenLayers: () => new Set(),
+      numbersShown: () => false, gridUniforms: createGridUniforms(),
+    });
+    layer.drape();
+    const compile = () => {
+      const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      layer.opaqueMat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      return shader;
+    };
+    const classic = compile();
+    layer.setPreview(true, { value: 0 });
+    const { vertexShader, fragmentShader } = compile();
+    expect(vertexShader).toContain('vRoll = radial');
+    const roll = fragmentShader.indexOf('mat3(viewMatrix)*vRoll');
+    const shore = fragmentShader.indexOf('shoreNormal');
+    expect(roll).toBeGreaterThan(fragmentShader.indexOf('#include <normal_fragment_begin>'));
+    expect(shore).toBeGreaterThan(0);
+    expect(Math.max(roll, shore)).toBeLessThan(fragmentShader.indexOf('#include <lights_fragment_begin>'));
+    layer.setPreview(false, { value: 0 });
+    expect(compile().fragmentShader).toEqual(classic.fragmentShader);
+    layer.dispose();
+  });
+
   it('restores the original road feather after comparisons', () => {
     const layer = new RoadSurfaces3D({
       scene: new THREE.Scene(), state: makeState, hiddenLayers: () => new Set(), maxAnisotropy: () => 1,

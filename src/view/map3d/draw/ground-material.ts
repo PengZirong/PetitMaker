@@ -1,4 +1,5 @@
 import { GROUND_SLAB_Y, WATER_RECESS } from '../geometry/coords';
+import { CAP_RADIUS } from '../geometry/terrain/rounded-cap';
 import { terraceFace } from './terrace-material';
 import { Vector2, type Material } from 'three';
 
@@ -19,13 +20,56 @@ export function groundControls(material: Material): { value: Vector2 } {
   return flags;
 }
 
+// The terrain mesh deliberately duplicates vertices at creases. Interpolate
+// the radius of a rolled lip across its four segments instead of averaging
+// adjacent normals across material, height or chunk boundaries.
+const roundedNormal = /* glsl */ `
+  vRoll = vec3(0.);
+  if (uv.x >= .5 && normal.y < .999) {
+    const float radius = ${CAP_RADIUS};
+    float rise = clamp(radius + position.y - uv.x, 0., radius);
+    if (abs(normal.x*normal.z) > .001) {
+      // Spherical cap corners and their cylindrical extensions share a
+      // centre inset from the nearest half-grid intersection. Reject cuts
+      // and straight jambs, whose vertices do not lie on this radius.
+      vec2 corner = .5*floor(2.*position.xz + .5);
+      vec2 delta = position.xz - corner + radius*sign(normal.xz);
+      vec3 radial = vec3(delta.x, rise, delta.y)/radius;
+      if (abs(dot(radial,radial)-1.) < .001) vRoll = radial;
+    } else if (normal.y > .01) {
+      float up = rise/radius;
+      vec2 side = normalize(normal.xz)*sqrt(max(0.,1.-up*up));
+      vRoll = vec3(side.x, up, side.y);
+    }
+  }
+`;
+
+// Vertical clay and turf include the warm return of shaded soil in their
+// pigment. Roll that compensation off under strong lateral sun so a turn
+// of the wall does not bleach the sediment or its grass foot.
+const sideReturn = /* glsl */ `
+  if (vBank.x >= .5 && vGridW.y < vBank.x - .04) {
+    float wall = 1. - smoothstep(.04,.62,abs(dot(normal,viewMatrix[1].xyz)));
+    float exposure = (reflectedLight.directDiffuse.g + reflectedLight.indirectDiffuse.g)
+      / max(.01,diffuseColor.g);
+    float gain = 1. / (1. + 2.45*wall*max(.0,exposure-.285));
+    reflectedLight.directDiffuse *= gain;
+    reflectedLight.indirectDiffuse *= gain;
+  }
+`;
+
 export function bindGround(material: Material, shader: Parameters<Material['onBeforeCompile']>[0]): void {
   shader.uniforms.uLand = groundControls(material);
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vBank;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBank = uv;');
+    .replace('#include <common>', '#include <common>\nvarying vec2 vBank;\nvarying vec3 vRoll;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBank = uv;\n' + roundedNormal);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec2 uLand;\nvarying vec2 vBank;');
+    .replace('#include <common>', '#include <common>\nuniform vec2 uLand;\nvarying vec2 vBank;\nvarying vec3 vRoll;')
+    .replace('#include <normal_fragment_begin>', `
+      #include <normal_fragment_begin>
+      if (dot(vRoll,vRoll) > .5) normal = normalize(mat3(viewMatrix)*vRoll);
+    `)
+    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + sideReturn);
 }
 
 // vBank.x is the summit in world units, vBank.y runs from dry (0) to the waterline (1).
@@ -37,6 +81,7 @@ float footprint = length(fwidth(p));
 float detail = (1.0 - smoothstep(.022, .125, footprint)) * uLand.y;
 float fine = (1.0 - smoothstep(.008, .045, footprint)) * detail;
 float up = abs(normalize(cross(dFdx(p), dFdy(p))).y);
+if (dot(vRoll,vRoll) > .5) up = normalize(vRoll).y;
 // Separate slow changes in pigment from the short tilted blade strokes. Keep the
 // contrast of the wider bands below the shadow contrast, even from a high orbit.
 vec2 soil = mat2(.819,.574,-.574,.819) * p.xz;
