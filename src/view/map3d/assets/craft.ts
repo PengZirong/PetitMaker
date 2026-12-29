@@ -12,7 +12,7 @@ import { lampTrim } from './cast-lamp';
 import { mossyRock } from './moss';
 import { pier } from './pier';
 import { patioUmbrella, lounger } from './parasol';
-import { useBoxFade } from '../draw/solid-range';
+import { markBoxFade } from '../draw/solid-range';
 import { benchSlats, bridgeSurface, cottageRoof, cottageTrim, plankBridge } from './joinery';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { ModelPart } from '../../../config/catalog/model-spec';
@@ -149,6 +149,6 @@ export function detailedModel(key: string, compact = false): THREE.BufferGeometr
   if (id === PLANTER) glazePlanter(geo);
   if (id === 'furniture-food-stall') smoothProduce(geo,parts);
   ensureFadeRadius(geo);
-  if (bridgeSurface(key)) useBoxFade(geo);
+  if (bridgeSurface(key)) markBoxFade(geo);
   return geo;
 }

@@ -10,7 +10,7 @@ const spanBounds = new WeakSet<THREE.BufferGeometry>();
 const placed = new THREE.Box3();
 
 /** Only opt in for unpartitioned meshes with a matching box-distance shader. */
-export function useBoxFade(geometry: THREE.BufferGeometry): void {
+export function markBoxFade(geometry: THREE.BufferGeometry): void {
   spanBounds.add(geometry);
 }
 
