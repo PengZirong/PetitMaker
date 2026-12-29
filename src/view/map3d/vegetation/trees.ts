@@ -41,8 +41,6 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
     [low, high], detail === 3 ? [9, 5] : [7, 3], [bend * 0.82, -0.11, 0.73]);
   for (let j = 0; j < SKIRTS.length; j++) {
     const [start, lift, end, drop] = SKIRTS[j]!;
-    // The lower skirt and solid core carry the projected outline.
-    g.castsShadow = j === 0;
     const count = (detail === 3 ? 19 : detail === 1 ? 9 : 14) - 2 * j - Number(detail === 2 && j === 2);
     // Local runs of young tips alternate with mature blades on the two
     // lower skirts only. Cap the extra faces at two for every five blades.
@@ -55,6 +53,9 @@ function leafyBough(g: PlantShape, center: THREE.Vector3, [width, height]: [numb
       // Exposed outer leaves arc toward open sky while the inner side
       // tucks into its neighbour. Keep each branch coherent across LOD.
       const outer = .5 + .5 * Math.cos(a - phase);
+      // Only the outer fringe projects beyond the solid shadow cores.
+      // Keep the whole skirt on the leader and inside the colour pass.
+      g.castsShadow = j === 0 && (outer >= .25 || center.y > 3.1);
       const wave = Math.sin(a * 3 + phase) * .14 + .14 * (outer - .5);
       if (fine && j === 1 && outer < .24 && k % 2 === 0) continue;
       const root = radial(a, width * start, height * (lift + wave * 0.38)).add(center);
@@ -115,10 +116,10 @@ function mangoRoots(g: PlantShape, seed: number): void {
 // Coordinates are local to the shared model, fitted once to the catalog.
 type Bough = readonly [azimuth: number, offset: number, rise: number, spread: number, depth: number];
 const FLOWERING: readonly Bough[] = [
-  [.04, 1.09, 1.66, .72, .52], [1.73, .98, 1.92, .65, .63],
-  [3.42, 1.14, 1.75, .72, .48], [4.98, .85, 2.01, .83, .58],
-  [.89, .76, 2.42, .87, .67], [2.83, .78, 2.66, .72, .55],
-  [4.18, .9, 2.53, .63, .67], [5.68, .22, 3.14, 1.08, .68],
+  [.04, 1.19, 1.67, .76, .49], [1.73, .97, 1.89, .65, .56],
+  [3.42, 1.04, 1.76, .73, .53], [4.98, .89, 2.12, .84, .57],
+  [.89, .89, 2.34, .88, .55], [2.83, .88, 2.89, .81, .63],
+  [4.18, .74, 2.48, .61, .65], [5.68, .45, 3.15, .97, .67],
 ];
 // Keep the solid clusters shallow so their lit caps cannot bury the
 // moving fan tips, even in an elevated view. Leave the leader taller.
@@ -132,20 +133,30 @@ const GINKGO: readonly Bough[] = [
 // Three low, three offset mid-level boughs support a domed leader.
 // Keeping the first tier nearly level leaves a continuous dark lip above
 // the trunk from a low angle while the fruit hang on the exposed edge.
-const ORCHARD: readonly Bough[] = [
+const APPLE: readonly Bough[] = [
   [.16, 1.134, 1.915, .97, .743], [2.13, .91, 2.112, 1.036, .81],
   [4.33, 1.094, 1.754, .957, .734], [1.08, .844, 2.524, .807, .723],
   [3.42, .858, 2.74, .98, .795], [5.54, .987, 2.633, .875, .75],
   [.762, .19, 3.253, 1.022, .804],
 ];
 
+// Plum fruit sits under a wider fork with two nearly equal leaders.
+// Keep one low and one rising arm opposite each other so a yaw changes
+// the outline, not just the fruit positions.
+const PLUM: readonly Bough[] = [
+  [.68, 1.09, 2.14, .907, .639], [2.62, .96, 1.806, .978, .705],
+  [4.55, 1.032, 1.946, .862, .625], [1.60, .922, 2.669, .922, .669],
+  [3.39, .941, 2.479, .765, .755], [5.58, .853, 3.057, .936, .761],
+  [2.198, .465, 3.22, .994, .723],
+];
+
 // Wider lower arms, an opening beside a shorter lateral and a slightly
 // offset leader. The two unequal flanks read differently after rotation.
 const MANGO: readonly Bough[] = [
-  [.09, 1.09, 2.227, 1.012, .69], [2.15, .937, 2.404, .82, .683],
-  [4.018, 1.148, 2.129, .965, .726], [1.176, .841, 2.802, .9, .724],
-  [3.204, .838, 2.972, .797, .62], [5.361, .654, 2.819, 1.023, .695],
-  [2.172, .233, 3.449, .983, .802],
+  [.09, 1.158, 2.213, 1.04, .657], [2.15, .998, 2.565, .86, .665],
+  [4.018, 1.198, 2.111, .968, .695], [1.176, .811, 2.746, .85, .711],
+  [3.204, .798, 2.991, .742, .652], [5.361, .815, 2.908, 1.04, .671],
+  [2.172, .373, 3.369, 1.092, .779],
 ];
 
 type Spray = { detail: TreeDetail; phase: number; branch: number; seed: number };
@@ -280,7 +291,8 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       }
     }
   }
-  const layout = peach ? FLOWERING : ginkgo ? GINKGO : orchard ? ORCHARD : mango ? MANGO : undefined;
+  const layout = peach ? FLOWERING : ginkgo ? GINKGO : mango ? MANGO
+    : id === 'tree-apple' ? APPLE : id === 'tree-plum' ? PLUM : undefined;
   const tiers = layout?.length ?? (pine ? 4 : 7);
   for (let i = 0; i < tiers; i++) {
     g.castsShadow = true;
@@ -328,7 +340,10 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const elbow = radial(phase + (fan ? habit.twist * 1.24 : .15), offset * .59, h - .5);
       if (fan) joint.x += .065;
       g.branch(joint, elbow, mango ? [.255, .15] : fan ? [.145, .093] : [.12, .077], wood, { sides: 5 });
+      // Branch tips under dense fruiting crowns overlap the sun silhouette.
+      g.castsShadow = !broad;
       g.branch(elbow, center, mango ? [.16, .066] : fan ? [.102, .043] : [.084, .046], wood, { sides: 4 });
+      g.castsShadow = true;
     }
     const sides = (peach || ginkgo) && !detail ? 5 : (fan || peach ? [6, 6, 7, 9] : [6, 8, 10, 12])[detail]!;
     const bands = (fan || peach ? [3, 4, 4, 5] : [3, 4, 5, 6])[detail]!;

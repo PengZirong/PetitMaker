@@ -4,6 +4,17 @@ import { composeInstance, writeMatrix, type InstanceGroup } from '../layers/obje
 
 const narrow = new THREE.Vector3(.78, 1, .92);
 const spreading = new THREE.Vector3(1, .84, .84);
+const floweringSpread = new THREE.Vector3(1, .94, .84);
+
+// A jittered two-dimensional irrational sequence keeps successive
+// planting sites at different stages of growth, even in straight rows.
+// Work in whole cells with the same eighth-cell precision as the yaw.
+function growth(x: number, z: number, noise: number): number {
+  const phase = (x * .754877666 + z * .569840291) / 8 + .33 * (noise - .5);
+  const age = phase - Math.floor(phase);
+  return age * age * (3 - 2 * age);
+}
+
 // Fruit trees range from slender upright leaders to broad low forks.
 // No component grows past the catalog dimensions, including during picks.
 const fruitHabits = [
@@ -27,6 +38,11 @@ function matches(values: ArrayLike<number>, slot: number, matrix: THREE.Matrix4)
  * Position seeds survive batch compaction, object loading order and quality changes. */
 export function varyTrees(group: InstanceGroup, restore = false): void {
   const { mesh, instances } = group;
+  const orchard = mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-plum';
+  const flowering = mesh.name === 'm:tree-peach';
+  const mango = mesh.name === 'm:tree-mango';
+  const umbrella = mesh.name === 'm:tree-baobab' || mesh.name === 'm:tree-dragonblood'
+    || mesh.name === 'm:tree-welcoming-pine';
   for (let i = 0; i < mesh.count; i++) {
     const inst = instances[i];
     if (!inst) continue;
@@ -37,24 +53,19 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     const angle = hashInts01(194, x, z) * 2 * Math.PI;
     // Keep mature orchard crowns closer to their full catalog spread
     // while retaining the four directional habits and trunk heights.
-    const orchard = mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-plum';
-    const flowering = mesh.name === 'm:tree-peach';
-    const minWidth = orchard ? .95 : flowering ? .82 : .88;
-    const width = minWidth + hashInts01(137, x, z) * (1 - minWidth);
-    // Mix juveniles and mature leaders through a row without changing
-    // the planting cell or giving a tree different sizes between LODs.
-    const maturity = hashInts01(36, x, z);
-    const height = flowering ? .766 + .234 * maturity : .86 + .14 * maturity;
+    const noise = hashInts01(36, x, z);
+    const age = flowering || mango || umbrella ? growth(x, z, noise) : noise;
+    const minWidth = orchard ? .95 : mango ? .915 : .88;
+    const width = (minWidth + hashInts01(137, x, z) * (1 - minWidth)) * (flowering ? .914 + .086 * age : 1);
+    const height = flowering ? .68 + .32 * age : mango || umbrella ? .81 + .19 * age : .86 + .14 * age;
     composeInstance(individual, inst, angle + inst.rotationY, width, height);
     // Three stable aspect ratios change the outline from one flowering or
     // golden tree to the next, using the same transforms for picking and shadows.
-    if (mesh.name === 'm:tree-peach' || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame'
-      || mesh.name === 'm:tree-fir' || mesh.name === 'm:tree-baobab'
-      || mesh.name === 'm:tree-dragonblood' || mesh.name === 'm:tree-welcoming-pine') {
+    if (flowering || umbrella || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame' || mesh.name === 'm:tree-fir') {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
-      else if (shape === 1) individual.scale(spreading);
-    } else if (orchard || mesh.name === 'm:tree-mango' || mesh.name === 'm:tree-avocado') {
+      else if (shape === 1) individual.scale(flowering ? floweringSpread : spreading);
+    } else if (orchard || mango || mesh.name === 'm:tree-avocado') {
       individual.scale(fruitHabits[Math.floor(hashInts01(89, x, z) * fruitHabits.length)]!);
     }
     if (restore && !matches(array, i, individual)) continue;

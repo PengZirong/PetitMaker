@@ -1,0 +1,67 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { composeInstance } from '../../../view/map3d/layers/object-layer';
+import { crown } from '../../../view/map3d/vegetation/trees';
+import { varyTrees } from '../../../view/map3d/vegetation/variation';
+
+const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 4, 1));
+
+it('breaks up the skyline of regularly spaced flowering rows without moving the hit slots', () => {
+  const geo = crown('tree-peach', box, 2)!;
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  for (const [dx, dz] of [[3, 0], [0, 3], [2, 2]] as const) {
+    const instances = Array.from({ length: 20 }, (_, i) => ({
+      x: dx * i - 32, y: 0, z: dz * i - 26.5, rotationY: .4,
+      scaleX: 1, scaleY: 1, scaleZ: 1, color: [1, 1, 1] as const,
+    }));
+    const mesh = new THREE.InstancedMesh(geo, material, instances.length);
+    mesh.name = 'm:tree-peach';
+    const group = { geo, mesh, isModel: true, capacity: instances.length, instances, boundsStale: false };
+    const matrix = new THREE.Matrix4();
+    instances.forEach((inst, i) => mesh.setMatrixAt(i, composeInstance(matrix, inst)));
+    const original = mesh.instanceMatrix.array.slice();
+    varyTrees(group);
+    const heights = instances.map(({ x, z }, i) => {
+      mesh.getMatrixAt(i, matrix);
+      const scale = new THREE.Vector3().setFromMatrixScale(matrix);
+      expect(Math.max(scale.x, scale.y, scale.z)).toBeLessThanOrEqual(1.00001);
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 6, z), new THREE.Vector3(0, -1, 0));
+      expect(ray.intersectObject(mesh)[0]?.instanceId).toBe(i);
+      return scale.y;
+    });
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(.27);
+    expect(heights.filter((h, i) => i > 0 && Math.abs(h - heights[i-1]!) > .1).length).toBeGreaterThan(6);
+    varyTrees(group, true);
+    expect(mesh.instanceMatrix.array).toEqual(original);
+    mesh.dispose();
+  }
+  geo.dispose();
+  material.dispose();
+});
+
+it('keeps a continuous root flare and a cheaper second leaf layer on umbrella trees', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  for (const id of ['tree-baobab', 'tree-welcoming-pine', 'tree-dragonblood']) {
+    for (const detail of [1, 2, 3] as const) {
+      const geo = crown(id, box, detail)!;
+      const tree = new THREE.Mesh(geo, material);
+      // Compare the whole colour mesh and the caster prefix against the old, single skirt.
+      expect(geo.index!.count / 3).toBeLessThan([246, 617, 941, 1340][detail]!);
+      expect(geo.userData.shadowCount / 3).toBeLessThan([246, 400, 500, 710][detail]!);
+      if (detail > 1) {
+        for (let i = 0; i < 24; i++) {
+          const a = Math.PI * i / 12;
+          const direction = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+          const width = [.023, .16, .49].map(y => {
+            const hits = new THREE.Raycaster(new THREE.Vector3(0, y, 0), direction).intersectObject(tree);
+            expect(hits).toHaveLength(1);
+            return hits[0]!.distance;
+          });
+          expect(width[1]).toBeGreaterThan(width[2]!);
+        }
+      }
+      geo.dispose();
+    }
+  }
+  material.dispose();
+});

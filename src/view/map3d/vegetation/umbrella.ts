@@ -34,16 +34,26 @@ const scaffolds = {
 
 function skirt(g: PlantShape, center: THREE.Vector3, [radius, height, phase]: [number, number, number],
   [shade, sun]: [THREE.Color, THREE.Color], { detail, seed }: { detail: TreeDetail; seed: number }): void {
-  const count = [0, 5, 11, 16][detail]!;
+  // Stagger the upper leaves between the lower blades. Root the upper
+  // row under the shoulder so the overhanging lip reads from above too.
+  const lower = [0, 7, 10, 14][detail]!;
+  const upper = [0, 0, 6, 10][detail]!;
   g.castsShadow = false;
-  for (let i = 0; i < count; i++) {
-    const age = hashInts01(seed, i, 17);
-    const a = phase + 2 * Math.PI * (i + .35 * age) / count;
-    const anchor = radial(a, .69 * radius, height * .27).add(center);
-    const stem = radial(a + .25 * (age - .5), radius * (.34 + age * .16), -height * (.51 + .37 * age));
-    const tip = shade.clone().lerp(sun, .29 + .24 * age);
-    g.drape(anchor, stem, radius * Math.min(.44, 4.1 / count), [shade, tip],
-      { bend: center.y * .022, roll: .43 * (age - .5), round: true });
+  for (let row = 0; row < 2; row++) {
+    const count = row ? upper : lower;
+    for (let i = 0; i < count; i++) {
+      const age = hashInts01(seed, i, 17 + row);
+      const a = phase + row * .93 + 2 * Math.PI * (i + .37 * age) / count;
+      const outer = Math.cos(a - phase);
+      const root = radial(a, radius * (row ? .31 : .655), height * (row ? .68 : .15)).add(center);
+      const reach = radius * ((row ? .48 : .377) + age * .156 + .056 * outer);
+      const drop = height * ((row ? .28 : .57) + .23 * age + .13 * Math.sin(a * 2 + phase));
+      const axis = radial(a + .52 * (age - .5), reach, -drop);
+      const tip = shade.clone().lerp(sun, .33 + .31 * age + .22 * row).multiplyScalar(.93 + .18 * outer);
+      const half = radius * Math.min(.473, (row ? 2.97 : 4.07) / count);
+      g.drape(root, axis, half, [shade, tip],
+        { bend: center.y * .022, roll: .54 * (age - .5), round: true, spoon: true });
+    }
   }
   g.castsShadow = true;
 }
@@ -60,33 +70,28 @@ export function umbrellaCrown(id: UmbrellaTree, bounds: THREE.Box3, detail: Tree
   const { root, neck } = profile;
   const shoulder = waist.clone().lerp(fork, .72);
   shoulder.x += pine ? .14 : -.06;
-  g.trunk([[new THREE.Vector3(), root], [waist, root * .79], [shoulder, neck * .92],
-    [fork, neck * 1.11], [leader, .11]], wood);
-  if (detail > 1) {
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.094 + .51;
-      const foot = radial(a, root * .83, .237);
-      g.tuft(foot, new THREE.Vector3(root * .39, .237, root * .37),
-        [wood.clone().multiplyScalar(.57), wood], [5, 2], [0]);
-    }
-  }
+  const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), root]];
+  if (detail > 1) base.push([waist.clone().multiplyScalar(.32), root * 1.10]);
+  g.trunk([...base, [waist, root * .79], [shoulder, neck * .92],
+    [fork, neck * 1.11], [leader, .11]], wood, detail > 1);
   // Five unequal lower limbs, a shoulder and a leader. Leave windows
   // between shoulders, especially where the pale dragon forks divide.
   for (let i = 0; i < 7; i++) {
     const habit = hashInts01(seed, i, 19);
     const [a, spread, rise, radius] = scaffolds[id][i]!;
-    const height = radius * (pine ? .52 : dragon ? .68 : .77);
+    const height = radius * (pine ? .49 : dragon ? .62 : .68) * (.86 + .27 * habit);
     const center = radial(a, spread, rise);
     const joint = radial(a + .49 * (habit - .5), spread * .63, rise - height * .94);
     const origin = fork.clone().lerp(leader, i * .073);
     if (detail) {
       g.branch(origin, joint, [neck * .54, .092], wood, { sides: 5 });
-      g.branch(joint, center, [.10, .046], wood, { sides: 4 });
+      // The last, thin segment disappears inside the foliage shell.
+      g.branch(joint, center, [.10, .046], wood, { sides: 3 });
     } else g.branch(origin, center, [.139, .044], wood, { sides: 3 });
     const low = shade.clone().multiplyScalar(.59 + i * .056);
     const high = shade.clone().lerp(sun, .57 + habit * .19 + i * .04);
-    const sides = [5, 6, 8, 10][detail]!, rings = [3, 4, 4, 5][detail]!;
-    g.tuft(center, new THREE.Vector3(radius, height, radius * .94),
+    const sides = [5, 5, 6, 8][detail]!, rings = detail ? 4 : 3;
+    g.tuft(center, new THREE.Vector3(radius * (detail ? .927 : 1.06), height, radius * (detail ? .872 : 1)),
       [low, high], [sides, rings], [rise * .022, -.22, .93]);
     if (detail) {
       boughs.push(new THREE.Sphere(center, radius));

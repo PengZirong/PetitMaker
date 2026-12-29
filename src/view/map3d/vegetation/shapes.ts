@@ -31,6 +31,10 @@ const BROAD_EDGE = [[-.87, .34], [-.96, .73], [-.47, .95],
 const ROUND_EDGE = [[-.91, .41], [-.85, .78], [-.32, .965],
   [.34, .96], [.89, .77], [.85, .36]] as const;
 
+// The small umbrella leaf trades one triangle for a second, overlapping
+// row. Spreading the shoulders keeps light off the shadow core.
+const SPOON_EDGE = [[-.98, .48], [-.72, .87], [.06, 1], [.79, .86], [.93, .43]] as const;
+
 // Two overlapping, offset tips share a root and the same five triangles.
 // Mix them with single leaves so a whole branch never repeats one lip.
 const PAIRED_EDGE = [[-.94, .56], [-.57, .96], [-.12, .78],
@@ -135,16 +139,21 @@ export class PlantShape {
 
   /** Shared horizontal rings keep the bark continuous across the bends.
    * Taper the root ridges up the trunk and shade the fork under the crown. */
-  trunk(rings: readonly [THREE.Vector3, number][], bark: THREE.Color): void {
-    const sides = 8;
+  trunk(rings: readonly [THREE.Vector3, number][], bark: THREE.Color, lobed = false): void {
+    const sides = lobed ? 12 : 8;
     for (const [j, [center, radius]] of rings.entries()) {
       const first = this.flex.length;
       const ambient = j === 0 ? .56 : j === 1 ? 1.08 : j === 2 ? .88 : .64;
+      // Three rounded buttresses meet a single, continuous soil line.
+      // The second ring projects farthest before rolling into the waist.
+      const relief = lobed ? (j === 0 ? .144 : j === 1 ? .217 : j === 2 ? .116 : .056) : j ? .056 : .14;
+      const slope = lobed && j < 3 ? (j === 0 ? -.22 : .39) : j === 0 ? .33 : .07;
       for (let i = 0; i < sides; i++) {
-        const a = i * Math.PI * .25 + j * .084;
+        const a = i * Math.PI * 2 / sides + j * .084;
         const grain = Math.sin(a * 3 + .61) * .72 + .28 * Math.cos(a * 4);
-        const point = radial(a, radius * (1 + grain * (j ? .056 : .14)), 0).add(center);
-        const normal = radial(a + grain * .15, 1, j === 0 ? .33 : .07).normalize();
+        const point = radial(a, radius * (1 + grain * relief), 0).add(center);
+        const ridge = lobed ? relief * (1.12 * Math.sin(4 * a) - 2.16 * Math.cos(3 * a + .61)) : grain * .15;
+        const normal = radial(a + ridge, 1, slope).normalize();
         const color = bark.clone().multiplyScalar(ambient * (1 + .25 * grain));
         color.r *= 1 + .08 * Math.cos(a + j);
         this.vertex(point, normal, color, 0);
@@ -195,14 +204,15 @@ export class PlantShape {
    * The off-axis tip and different sky normals across the fold keep the lip
    * readable when the camera looks down on a fully lit crown. */
   drape(root: THREE.Vector3, axis: THREE.Vector3, width: number, [base, tip]: [THREE.Color, THREE.Color],
-    { roll, bend, short = false, round = false }: { roll: number; bend: number; short?: boolean; round?: boolean }): void {
+    { roll, bend, short = false, round = false, spoon = false }:
+      { roll: number; bend: number; short?: boolean; round?: boolean; spoon?: boolean }): void {
     const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
     const n = new THREE.Vector3(axis.x, axis.length() * 0.92, axis.z).normalize();
     // Paint small, overlapping shadows across the broad blades with the
     // existing mipmapped tile. A shared projection avoids a stamp per leaf.
     const u = root.x * .58 + root.y * .13, v = root.z * .58 - root.y * .41;
     const k = this.vertex(root, n, base, bend * 0.78, [u, v, short ? .85 : .67]);
-    const edge = short ? SHORT_EDGE : round ? ROUND_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
+    const edge = short ? SHORT_EDGE : spoon ? SPOON_EDGE : round ? ROUND_EDGE : roll > .035 ? PAIRED_EDGE : BROAD_EDGE;
     for (let j = 0; j < edge.length; j++) {
       const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
