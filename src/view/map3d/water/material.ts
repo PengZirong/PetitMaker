@@ -185,8 +185,11 @@ if (uWaterFlags.x > .5) {
   // Cool, broken silhouettes of the bank at glancing angles. This is a
   // directional tint, with no dependency on a second scene render.
   float facing = max(0.,dot(vWaterField.xy,reflection.xz));
-  float shadeBank = (1.-smoothstep(.19,.946,shore-.32*grad.x-.18*grad.y));
-  float recess = (1.-smoothstep(.28,.59,shore+.19*grad.y)) * (1.-sea);
+  // Concentrate the reflected bank under the turf overhang. Remap
+  // only inland water, leaving the shore-depth estimate and sea untouched.
+  float overhang = shore + .81*shore*(1.-shore)*(1.-sea);
+  float shadeBank = (1.-smoothstep(.17,.93,overhang-.32*grad.x-.18*grad.y));
+  float recess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
   pool *= 1. - vec3(.21,.24,.12) * recess * (.64+.69*swell);
   pool *= 1. - (vec3(.275,.486,.349) + .21 * facing * uWaterFlags.w) * shadeBank * (1.-sea);
   // The lip darkens gradually beneath the last few centimetres of
@@ -202,12 +205,15 @@ if (uWaterFlags.x > .5) {
   pool += vec3(.032,.058,.025)*approaching*streak*fine;
   // A narrow warm reflection against the exposed earth. The changing
   // width follows the water normals rather than the grid tessellation.
-  float undercut = 1.-smoothstep(.015,.28,shore+.12*grad.y+.16*grad.x);
-  float siltLip = 1.-smoothstep(.14,.574,shore+.196*grad.y+.161*grad.x);
+  float undercut = 1.-smoothstep(.015,.28,overhang+.12*grad.y+.16*grad.x);
+  float siltLip = 1.-smoothstep(.14,.574,overhang+.196*grad.y+.161*grad.x);
   vec3 earthRim = mix(vec3(.071,.057,.016),vec3(.201,.123,.037),swell);
   pool = mix(pool,earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
   float vein = smoothstep(.27,.454,shore)*(1.-smoothstep(.454,.543,shore));
   pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave);
+  // The inward face of the bank blocks reflected sky. Let the shallow
+  // gravel and caustics resume beside this short, cool contact shadow.
+  pool = mix(pool,vec3(.013,.077,.064),.43*recess);
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   float glint = smoothstep(.905,.997,ripple)*smoothstep(.585,.81,crossWave);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
@@ -321,7 +327,7 @@ if (uWaterFlags.x > .5) {
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
   pool += vec3(.94,.915,.74) * (glint*(.16-.05*sea)*fine + glitter*uWaterFlags.w*swellDetail);
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
-  diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth, .81) + .17*foam)*toeCover;
+  diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth+.085*recess, .81) + .17*foam)*toeCover;
 }
 `;
 
