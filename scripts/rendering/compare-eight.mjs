@@ -6,9 +6,10 @@ const [version,base='artifacts/visual-regression',previous='32']=process.argv.sl
 assert(Number(version)>Number(previous))
 const maps={A:'河谷',B:'庭院',C:'密林',D:'海岸',E:'阶地住宅',G:'果园步道',H:'池畔聚落',F:'大型街区'}
 if(Number(previous)>=40)Object.assign(maps,{I:'林间营地',J:'花市广场'})
+if(Number(previous)>=45)Object.assign(maps,{K:'溪谷栈桥',L:'海滨花街'})
 const median=times=>[...times].sort((a,b)=>a-b)[2]
 const change=(a,b)=>((b/a-1)*100).toFixed(1)+'%'
-const read=(version,key)=>JSON.parse(readFileSync(join(base,'eight'+version,key+'-medium-hq.json')))
+const read=(version,key)=>JSON.parse(readFileSync(join(base,('KL'.includes(key)&&Number(version)===45?'exploreSpeed':'eight')+version,key+'-medium-hq.json')))
 const renderers=new Set()
 console.log('| 场景 | 三角形 | 提交量变化 | 绘制调用 | 五次中位数 ms | 耗时变化 |')
 console.log('|---|---:|---:|---:|---:|---:|')

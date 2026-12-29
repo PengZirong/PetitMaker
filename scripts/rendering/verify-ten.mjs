@@ -19,12 +19,12 @@ function same(a,b,keys,label){
 const match=['map','view','mode','objects','matrix','projection','profile','time','renderer','lite']
 let count=0,clips=0,frames=0
 const commits=new Set()
-for(const key of 'ABCDEGHFIJ'){
-  const core='ABCD'.includes(key), outing='IJ'.includes(key)
-  const folder=core?'field':outing?'outing':'district'
+for(const key of last>=46?'ABCDEGHFIJKL':'ABCDEGHFIJ'){
+  const core='ABCD'.includes(key), outing='IJKL'.includes(key), excursion='KL'.includes(key)
+  const folder=core?'field':excursion?'excursion':outing?'outing':'district'
   const views=core?['player','medium',...({B:['house'],D:['shore','surf','pier']}[key]||[])]:
     ['medium','focus','side',...(outing?[]:['probe'])]
-  const paths=(name,suffix)=>[last-1,last].map(i=>join(root,name+i,suffix))
+  const paths=(name,suffix)=>[last-1,last].map(i=>join(root,(excursion && name==='eight' && i===45?'exploreSpeed':name)+i,suffix))
   for(const view of [...views,'timing']){
     const shot=key+'-'+(view==='timing'?'medium':view)+'-hq'
     const folders=view==='timing'?['eight']:folder==='district'?['district','hd']:[folder]

@@ -1,5 +1,5 @@
 // Serve a clean checkout of each renderer with its own Vite process.
-// node scripts/rendering/interleave.mjs 43 /path/to/R32 /path/to/R42 [ABCDEH]
+// node scripts/rendering/interleave.mjs 46 /path/to/R32 /path/to/R45 [DCE]
 import {fork,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -7,7 +7,7 @@ import {existsSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import assert from 'node:assert/strict'
 const [version,first,second,...selection]=process.argv.slice(2)
-const maps=selection.join('')||'ABCDEH'
+const maps=selection.join('')||(Number(version)>=46?'DCE':'ABCDEH')
 assert(Number(version)>40 && first && second && /^[A-J]+$/.test(maps))
 const root=resolve('artifacts/visual-regression/interleaved'+version)
 mkdirSync(root,{recursive:true})
@@ -17,7 +17,7 @@ while(existsSync(join(root,'.hold'))){
   if(Date.now()-start>900000)throw Error('Timing host still busy after 15 minutes')
   await delay(2000)
 }
-const rounds=[32,Number(version)>=43?42:40,Number(version)]
+const rounds=[32,Number(version)>=46?45:Number(version)>=43?42:40,Number(version)]
 const work=[first,second,process.cwd()]
 const ports=[5194,5193,5173]
 const files=rounds.map(n=>join(root,'R'+n))
