@@ -23,12 +23,17 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
   shader.uniforms.uWaterFlags = waterControls(material);
   if (!falling) shader.fragmentShader = '#define HQ_SUN 1\n' + shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + bedFunctions)
+    .replace('#include <color_fragment>', 'float rippleSlope = 0.;\n#include <color_fragment>')
     .replace('#include <opaque_fragment>', `
       #ifdef USE_SHADOWMAP
         // A deck cuts off sunlight travelling to the sand and back.
         // Reuse the Lambert pass, including the penumbra on the water.
         float blocked = 1.-smoothstep(.14,.42,reflectedLight.directDiffuse.g / max(.01,diffuseColor.g));
         outgoingLight *= 1.-vec3(.49,.38,.065)*blocked*vWaterField.z*uWaterFlags.x;
+        // Moving water refracts the edge of a deck shadow. The dry
+        // banks, full shadow, direct sun and ocean all remain untouched.
+        float penumbra = blocked*(1.-blocked)*(1.-vWaterField.z);
+        outgoingLight *= 1.+.54*penumbra*rippleSlope;
       #endif
       #include <opaque_fragment>
     `);
@@ -38,8 +43,18 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
       ((falling ? 'attribute vec2 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow);
+    .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags; varying vec4 vWaterField;' + flow + spillColour);
 }
+
+// The pool and curtain are separate meshes. Evaluate the same moving
+// reflection on both sides of their common edge, in world coordinates.
+const spillColour = /* glsl */ `
+vec3 spillTint(vec2 site, float time, float reflections) {
+  float fold = meadowNoise(site*4.63 + vec2(.39,-.77)*time);
+  float flash = smoothstep(.54,.91,fold)*reflections;
+  return vec3(.034,.185,.116)*(.85+.29*fold) + vec3(.033,.056,.087)*flash;
+}
+`;
 
 // Nearest and next-nearest refracted sites. Moving only the lens phase,
 // not the gravel centres, keeps stones fixed when the current changes.
@@ -128,6 +143,16 @@ if (uWaterFlags.x > .5) {
   swell = mix(.5,swell,swellDetail);
   float crossWave = meadowNoise(p*2.6 + vec2(.22,-.093)*t + swell);
   vec2 grad = vec2(swell-.5,(crossWave-.5)*fine);
+  // Oblique wave trains intersect in a sheltered channel. Use the same
+  // slope for the sky, displaced bed and passing light under the surface.
+  // Fade below pixel scale and before the open sea's longer swell.
+  if (sea < .9999 && fine > 0.) {
+    float reach = fine * (1.-sea) * (.42+.58*shore);
+    vec2 wave = sin(vec2(dot(p,vec2(2.1,5.3)) - 2.86*t + 2.25*swell,
+                         dot(p,vec2(-4.36,3.16)) - 1.89*t + 1.63*crossWave));
+    grad += vec2(.057*wave.x-.115*wave.y, .162*wave.x+.081*wave.y) * reach;
+    rippleSlope = dot(wave,vec2(.67,.33)) * reach;
+  }
   vec3 n = normalize(vec3(grad.x*.21, 1., grad.y*.26));
   vec3 eye = normalize(cameraPosition - vGridW);
   float fresnel = pow(1.-clamp(abs(dot(n,eye)),0.,1.),3.);
@@ -181,6 +206,7 @@ if (uWaterFlags.x > .5) {
     float focus = lightNet*smoothstep(.53,.84,crossWave+.15*swell);
     pool += vec3(.23,.22,.126)*focus*focus*(1.-sea);
   }
+  pool *= 1.+.21*rippleSlope;
   pool += (swell-.5)*vec3(.02,.077,.045);
   // Cool, broken silhouettes of the bank at glancing angles. This is a
   // directional tint, with no dependency on a second scene render.
@@ -201,7 +227,7 @@ if (uWaterFlags.x > .5) {
   float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
   float curlShadow = smoothstep(.58,1.,arcLine);
   pool = mix(pool,vec3(.024,.167,.087),.53*curlShadow);
-  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.22+.29*swell));
+  pool = mix(pool,vec3(.275,.166,.063),rimLight*(.13+.25*swell)*(.42+.58*streak));
   pool += vec3(.032,.058,.025)*approaching*streak*fine;
   // A narrow warm reflection against the exposed earth. The changing
   // width follows the water normals rather than the grid tessellation.
@@ -217,7 +243,8 @@ if (uWaterFlags.x > .5) {
   float ripple = sin(p.y*12.8+sin(p.x*5.1+t*.85)+swell*7.+crossWave*1.7-t*1.25);
   // Break inland glints into short, advecting filaments. A quiet
   // surface does not need a fall or a wind field to reflect a ripple.
-  float glint = smoothstep(.827+.078*sea,.997,ripple)*smoothstep(.51+.075*sea,.81,crossWave);
+  float glint = smoothstep(.827+.078*sea,.997,ripple)*smoothstep(.51+.075*sea,.81,crossWave+.18*rippleSlope);
+  glint += .67*smoothstep(.63,.94,rippleSlope)*smoothstep(.25,.69,crossWave+.11*ripple);
   glint *= .41 + .59*smoothstep(.22,.73,swell);
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
   float foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
@@ -322,14 +349,23 @@ if (uWaterFlags.x > .5) {
     } else foam *= 1.-sea;
   }
   #endif
-  pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w);
+  // Wet soil under an overhang sees little sky. Carry that mask
+  // through the specular term too, especially when facing the sun.
+  float openSky = 1.-.84*recess;
+  pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w*openSky);
   // An inland channel is often viewed along the sun. Preserve the bed
   // instead of painting a broad white patch over the near half. Light
   // breaks into small travelling crests while the sea keeps its long path.
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
-  pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail);
+  pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky;
   diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*.87);
   diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth+.085*recess, .81) + .17*foam)*toeCover;
+  // Only occlude the streambed where it actually ends. Distort the
+  // upstream extent without moving the shared, fully covered edge.
+  if (lip > .63) {
+    float turn = smoothstep(.72+.11*grad.y,1.,lip);
+    diffuseColor = mix(diffuseColor,vec4(spillTint(p,t,uWaterFlags.w),.985),turn);
+  }
 }
 `;
 
@@ -381,14 +417,17 @@ if (uWaterFlags.z > .5) {
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
   float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
-  float froth = min(1.,white+.91*foot+(.015+.117*curl*curl)*crest+.052*jet*folds
+  float froth = min(1.,white+.91*foot+(.009+.129*curl*silk)*crest+.052*jet*folds
     + silk*(.028+.068*surge)*bend);
   sheet *= .82+.23*sheetSeed+.17*curtain;
-  // Round off the visible turn with the same blue skylight as the
-  // elevated pool. Fade it out before reaching the aerated curtain.
-  float glare = 1.-smoothstep(.0,.117+.078*surge,past+.89*h);
-  sheet = mix(sheet,vec3(.053,.204,.218)*(.89+.23*curtain),glare*(.35+.65*curl)*uWaterFlags.w);
   diffuseColor.rgb = mix(sheet,vec3(.824,1.,1.),froth);
   diffuseColor.a = .985 + .015*max(jet,foot);
+  // Match the pool exactly at the seam. Fast ribbons carry its tint
+  // farther downstream before breaking into the vertical strands.
+  float span = past + .87*h;
+  if (span < .32) {
+    float turn = smoothstep(.0,.18+.075*surge+.063*curl,span);
+    diffuseColor = mix(vec4(spillTint(vGridW.xz,t,uWaterFlags.w),.985),diffuseColor,turn);
+  }
 }
 `;

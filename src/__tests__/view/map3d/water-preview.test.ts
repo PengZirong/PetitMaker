@@ -8,6 +8,7 @@ import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
+import { waterControls } from '../../../view/map3d/water/material';
 import { fallField, waterField } from '../../../view/map3d/water/fields';
 import { splashGeometry } from '../../../view/map3d/water/splash';
 
@@ -68,6 +69,35 @@ describe('water preview', () => {
     geometry.dispose();
     water.dispose();
     foam.dispose();
+  });
+
+  it('meets the upstream colour mask at both corners of each cardinal drop', () => {
+    let grid = ['M2 M2 M2 M2 M2', 'M2 M2 W2 M2 M2', 'M2 M2 W2 M2 M2', '. . W0 . .', '. . W0 . .']
+      .map(row => row.split(' '));
+    for (let i = 0; i < 4; i++) {
+      const state = terrainOf(grid.map(row => row.join(' ')));
+      const sheets: FallSheet[] = [];
+      const data = buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+      const wet = toGeometry(data.water,'water'), drop = toGeometry(data.fall,'fall');
+      waterField(wet,state);
+      fallField(drop,sheets);
+      const joins = (mesh: THREE.BufferGeometry, keep: (slot: number) => boolean) => {
+        const point = mesh.getAttribute('position');
+        const result = new Set<string>();
+        for (let j = 0; j < point.count; j++) {
+          if (keep(j)) result.add([point.getX(j),point.getY(j),point.getZ(j)].join(','));
+        }
+        return result;
+      };
+      const lip = joins(wet, j => wet.getAttribute('aFlow').getZ(j) === 1);
+      const edge = joins(drop, j => Math.abs(drop.getAttribute('aPulse').getY(j)) < .00001
+        && Math.abs(drop.getAttribute('aWaterField').getY(j)) < .00001);
+      expect(edge.size).toBe(2);
+      expect(lip).toEqual(edge);
+      wet.dispose();
+      drop.dispose();
+      grid = grid[0]!.map((_, x) => grid.map(row => row[x]!).reverse());
+    }
   });
 
   it('shares curved edges between jets and gives the landing a broken silhouette', () => {
@@ -180,6 +210,11 @@ describe('water preview', () => {
     expect(layer.waterAnimated).toBe(true);
     layer.setWaterOptions({ dynamic: false });
     expect(layer.waterAnimated).toBe(false);
+    const curtain = scene.children.find(o => (o as THREE.Mesh).geometry?.hasAttribute('aPulse')
+      && (o as THREE.Mesh).material instanceof THREE.MeshLambertMaterial) as THREE.Mesh;
+    expect(waterControls(layer.wetMat).value.y).toBe(0);
+    expect(waterControls(curtain.material as THREE.Material).value.y).toBe(0);
+    expect((sprite.material as THREE.ShaderMaterial).uniforms.uWaterFlags!.value.y).toBe(0);
     layer.setWaterOptions({ waterfall: false });
     expect(layer.flush()).toBe(true);
     expect(release).toHaveBeenCalledOnce();
