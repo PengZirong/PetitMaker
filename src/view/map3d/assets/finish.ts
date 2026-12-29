@@ -45,10 +45,12 @@ export function finishOf(key: string): Finish {
 }
 
 // Indices are the shader’s uFinish values. Joined fence poses use the same finish.
-const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench', 'pavilion', 'stall', 'planter'] as const;
+const surfaces = ['house', 'timber', 'stone', 'metal', 'logs', 'palisade', 'canvas', 'hedge', 'lounger', 'pier', 'moss', 'villa', 'bench', 'pavilion', 'stall', 'planter', 'display', 'basket'] as const;
 export type Surface = typeof surfaces[number];
 
 export function surfaceOf(key: string): Surface {
+  if (key === 'm:furniture-daisy-flower-stand') return 'display';
+  if (key === 'm:greenery-colorful-daisy-box') return 'basket';
   if (key === 'm:furniture-food-stall' || key === 'm:furniture-bazaar-stall') return 'stall';
   if (key === 'm:'+PLANTER) return 'planter';
   if (key === 'm:'+PAVILION) return 'pavilion';
@@ -114,8 +116,8 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const compile = mat.onBeforeCompile;
-  const market = finish === 'stall' || finish === 'planter';
-  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4');
+  const market = finish === 'stall' || finish === 'planter' || finish === 'display' || finish === 'basket';
+  mat.customProgramCacheKey = () => (fade ? '' : 'solid-') + (market ? 'catalog-market' : finish === 'house' || finish === 'pier' || finish === 'villa' ? 'catalog-finish-' + finish : 'catalog-finish-v4');
   mat.onBeforeCompile = (s, renderer) => {
     compile.call(mat, s, renderer);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\n' + s.fragmentShader;
@@ -399,6 +401,13 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       }
       #include <opaque_fragment>
     `);
+    // House programs do not need the joinery, pier or awning branches.
+    // Their shared surface code is otherwise identical to the catalogue.
+    if (finish === 'house' || finish === 'villa') {
+      const parameter = 'uniform float uFinish;', value = 'const float uFinish = 0.;';
+      s.vertexShader = s.vertexShader.replace(parameter, value);
+      s.fragmentShader = s.fragmentShader.replace(parameter, value);
+    }
   };
   return mat;
 }

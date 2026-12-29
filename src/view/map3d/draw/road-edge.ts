@@ -77,7 +77,33 @@ const garden = /* glsl */ `
   rock *= 1.02-.086*dot(q,q) + bevel*(.42*facet-.087) + .159*(grit-.5)*nearby;
   vec3 sand = mix(vec3(.481,.334,.215),vec3(.724,.547,.35),cloud);
   sand *= .58 + .24 * cloud;
+  // Mortar traps cool moss in damp stretches. Break the bright sun
+  // edge with the same wear field as the stone, without moving the UV.
+  float moss = smoothstep(.61,.84,cloud+.27*(grit-.5));
+  sand = mix(sand,vec3(.084,.115,.026),moss * nearby);
+  float hollow = smoothstep(.27,.56,max(abs(q.x),abs(q.y)));
+  rock *= 1. - nearby * hollow * (.087+.178*wear*moss);
   vec3 laid = mix(sand,rock,face);
+  // Small stone chips and clumps of dropped petals. The local lattice
+  // is rotated in world space so a tile join cannot split the marks.
+  if (span < .165) {
+    vec2 beds = mat2(.865,.502,-.502,.865)*p*.84;
+    float petalSeed = roadSeed(floor(beds));
+    vec2 bud = fract(beds)-.5-.37*(fract(petalSeed*vec2(17.,31.))-.5);
+    bud.x += bud.y*(fract(petalSeed*51.)-.5)*1.36;
+    vec2 scale = vec2(1.54,.84);
+    float petal = length(bud*scale);
+    vec2 other = vec2(bud.y-.063,bud.x+.074);
+    petal = min(petal,length((other+vec2(other.y*.49,0.))*scale));
+    float speck = length((bud-vec2(.098,-.049))*vec2(.82,1.97));
+    float floret = min(petal,1.23*speck);
+    float edgeSoft = max(.006,.59*pixel);
+    float petalMask = smoothstep(.72,.84,petalSeed)*(1.-smoothstep(.056,.165,span));
+    vec3 dye = mix(vec3(.93,.628,.192),vec3(.985,.846,.716),fract(34.*petalSeed));
+    laid *= 1. - petalMask*.32*(1.-smoothstep(.032,.061+edgeSoft,floret));
+    laid = mix(laid,dye,(1.-smoothstep(.036-edgeSoft,.036+edgeSoft,floret))*petalMask);
+    laid *= 1. - .183*nearby*wear*smoothstep(.76,.92,grit)*rim;
+  }
   // Pale cap stones run around the joined boundary only. Alpha is
   // already one at a bridge or doorstep, so no crosswise stop appears.
   // The verge and the joint between pavers have separate masks. Let

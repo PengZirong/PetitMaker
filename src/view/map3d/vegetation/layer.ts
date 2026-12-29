@@ -82,6 +82,10 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         if (aLeafPaint.z < -2.5 && aLeafPaint.x > 0.0 && sin(dot(plant,vec2(.123,-.19))) < -.68) {
           vColor.rgb = mix(vec3(.072,.116,.59),vec3(.55,.85,1.),aLeafPaint.x);
         }
+        if (aLeafPaint.z == -2.) {
+          float bank = sin(dot(plant,vec2(.74,.31))+.8*variant);
+          vColor.rgb *= mix(vec3(.43,.68,1.16),vec3(1.15,1.03,.72),.5+.5*bank);
+        }
         vLeafPaint.z = 0.0;
         float reach = distance(plant, uMeadowFocus.xy);
         float fadeOut = aLeafPaint.z < -2.5 ? smoothstep(27., ${SEDGE_REACH}.0, reach)

@@ -326,6 +326,12 @@ export class Meadow {
         const batch = this.batch(kind);
         const scale = 0.63 + 0.47 * hashInts01(seed + 3, x, z);
         m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);
+        if (kind === 'grass') {
+          // Keep the clump inside its former footprint, mixing prostrate
+          // rosettes and taller narrow pairs along the meadow.
+          const age = hashInts01(seed + 42,x,z);
+          m.scale(scale3.set(.7+.3*age,.47+.53*age,1.-.39*age));
+        }
         m.elements[15] = 1;
         const jitter = kind === 'shrub' ? 0.06 : 0.205;
         m.setPosition(x - width / 2 + jitter * (hashInts01(seed + 5, x, z) * 2 - 1), y,

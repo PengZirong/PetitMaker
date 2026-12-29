@@ -1,11 +1,23 @@
-// Only the two awnings and the glazed planter compile this variant.
+// Only flower displays, the two awnings and the glazed planter compile this variant.
 // Position is in catalogue cells. Derivatives keep piping and plank
 // joints from turning into flickering lines in oblique, distant views.
 export const marketFinish = /* glsl */ `
   vec3 shop = vLocalPart;
   float aaShop = clamp(length(fwidth(shop)),.002,.105);
   float lot = floor(3.*vPatina);
-  if (uFinish == 14.) {
+  if (uFinish >= 16.) {
+    bool petal = uFinish == 16. ?
+      shop.y>.43 && (c.r>.55 || c.b>.52) && (c.b>.042 || c.g>.28) :
+      shop.y>.405 && (c.r>.365 || c.b>.41) && (c.b>.12 || c.g>.32);
+    if (petal) {
+      // Preserve pale edges and the contrast against each flower heart.
+      float petalLight = max(c.r,max(c.b,c.g));
+      vec3 pigment = lot < .5 ? vec3(1.,.352,.284) : lot < 1.5 ?
+        vec3(.66,.316,.89) : vec3(.98,.804,.307);
+      diffuseColor.rgb = mix(c, pigment*petalLight,.64);
+      grain = .024*detail.g;
+    } else grain = .14*detail.r;
+  } else if (uFinish == 14.) {
     grain = detail.r*.19;
     if (shop.y > 1.66 && c.g > c.r) {
       // Green/ivory food stripes and the two-tone bazaar fabric share
