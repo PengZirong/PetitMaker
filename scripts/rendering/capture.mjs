@@ -11,6 +11,12 @@ const districtLenses=JSON.parse(readFileSync(new URL('../../src/state/display/di
 for(const [key,views] of Object.entries(district)){
  for(const [view,pivot] of Object.entries(views))Object.assign(pivot,districtLenses[key][view])
 }
+// Additional probes based on reference features, separate from the three
+// unchanged review angles. The pivots refer only to the bundled saves.
+district.E.probe={tx:-29,tz:-25,azimuth:0,pitch:26,fov:34,distance:12}
+district.G.probe={tx:-28,tz:-21,azimuth:29,pitch:19,fov:37,distance:10.5}
+district.H.probe={tx:-23.5,tz:-23.5,azimuth:-13,pitch:40,fov:33,distance:13}
+district.F.probe={tx:-26,tz:-26.5,azimuth:90,pitch:38,fov:33,distance:13}
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
   approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},
