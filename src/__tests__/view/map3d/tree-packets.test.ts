@@ -60,3 +60,24 @@ it('ties both folded sepals to the same flower centre and sinks their bases into
   }
   mesh.dispose();
 });
+
+it('gives the folded blossoms volume below the throat at every side angle', () => {
+  const material = new THREE.MeshBasicMaterial({side: THREE.DoubleSide});
+  for (const close of [true,false]) {
+    const shape = new PlantShape();
+    shape.blossom(new THREE.Vector3(), new THREE.Vector3(0,0,1), .24, 1,
+      { bend: .03, close });
+    const geometry = shape.geometry();
+    const mesh = new THREE.Mesh(geometry,material);
+    for (let i = 0; i < 20; i++) {
+      const a = i * Math.PI / 10;
+      const axis = new THREE.Vector3(Math.cos(a),Math.sin(a),0);
+      const ray = new THREE.Raycaster(new THREE.Vector3(0,0,-.21).addScaledVector(axis,2),axis.negate());
+      const hits = ray.intersectObject(mesh);
+      expect(hits).toHaveLength(2);
+      expect(hits[1]!.distance-hits[0]!.distance).toBeGreaterThan(.54);
+    }
+    geometry.dispose();
+  }
+  material.dispose();
+});

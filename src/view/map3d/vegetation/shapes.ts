@@ -15,7 +15,10 @@ const FAN_EDGES = [
 const SMALL_FAN = [[-.85, .36], [-1, .66], [-.69, .92], [.03, 1],
   [.71, .90], [1, .67], [.82, .36]] as const;
 const BUD_EDGE = [[-.83, .54], [-.76, .89], [0, 1], [.8, .92], [.9, .55]] as const;
-const INNER_EDGE = [[-.82, .39], [-.57, .89], [.22, 1], [.91, .57]] as const;
+// On smaller blossoms the two shoulder points project together. Keep
+// the full five-tip outline and spend those faces on the receptacle.
+const OPEN_EDGE = [[-.91, .43], [-.83, .86], [0, 1], [.77, .88], [.96, .47]] as const;
+const INNER_FOLD = [[-.89,.51],[-.08,1],[.88,.63]] as const;
 const PETAL_EDGE = [[-.81, .32], [-1, .66], [-.68, .93], [0, 1],
   [.67, .91], [1, .64], [.85, .31]] as const;
 const NOTCHED_EDGE = [[-.82, .35], [-1, .71], [-.58, .97], [.04, .89],
@@ -278,9 +281,26 @@ export class PlantShape {
       const l = stem(right,-1), m = stem(vertical,1), r = stem(right,1);
       this.indices.push(k,l,m,k,m,r);
     }
+    if (!bud) {
+      // Turn the underside back towards the sepals. A folded, closed
+      // five-sided receptacle keeps the bloom thick from every side,
+      // including views where the five fans align with the lens.
+      const rose = heart.clone().lerp(pink,.58);
+      const base = this.vertex(center.clone().addScaledVector(facing,-.46*radius),
+        facing.clone().negate(),heart.clone().multiplyScalar(.62),bend,BLOSSOM);
+      for (let i = 0; i < 5; i++) {
+        const a = angle + i * Math.PI * .4;
+        const n = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right,Math.sin(a));
+        const p = center.clone().addScaledVector(n,.61*radius).addScaledVector(facing,-.052*radius);
+        this.vertex(p,n,rose,bend,BLOSSOM);
+        const l = base+1+i, r = base+1+(i+1)%5;
+        this.indices.push(k,l,r, base,r,l);
+      }
+    }
     for (let i = 0; i < 5; i++) {
       const a = angle + i * Math.PI * .4 + .075 * Math.sin(i + 2 * angle);
-      const edge = bud ? BUD_EDGE : Math.cos(a * 2) < -.36 ? NOTCHED_EDGE : PETAL_EDGE;
+      const edge = bud ? BUD_EDGE : !close ? OPEN_EDGE
+        : Math.cos(a * 2) < -.36 ? NOTCHED_EDGE : PETAL_EDGE;
       const length = radius * (.92 + .13 * Math.cos(3 * angle + i * 4));
       const width = radius * (.326 + .211 * opening + .046 * Math.cos(a * 3));
       const curl = cup + 0.11 * Math.sin(a * 2);
@@ -299,8 +319,7 @@ export class PlantShape {
         if (j) this.indices.push(k, index - 1, index);
       }
     }
-    // A second whorl cups the pollen. Reuse the throat and fan only
-    // three triangles per inner petal into the gaps in the outer ring.
+    // The second whorl closes the gaps between the five outer petals.
     if (!bud) {
       for (let i = 0; i < 5; i++) {
         const a = angle + (i + .49) * Math.PI * .4;
@@ -308,7 +327,7 @@ export class PlantShape {
         const side = new THREE.Vector3().crossVectors(facing, axis);
         const tint = pink.clone().lerp(new THREE.Color('#ffdad3'), .28 + .25 * Math.cos(a * 2));
         const length = radius * (.52 + .079 * Math.sin(a * 3));
-        for (const [j, [x, t]] of INNER_EDGE.entries()) {
+        for (const [j, [x, t]] of INNER_FOLD.entries()) {
           const p = center.clone().addScaledVector(axis, length * t).addScaledVector(side, .245 * radius * x)
             .addScaledVector(facing, radius * (.124 + (.17 + .31 * cup) * t * t + .088*x*x*t));
           const n = facing.clone().addScaledVector(axis, -.67 * t).addScaledVector(side, .34 * x).normalize();
@@ -319,10 +338,10 @@ export class PlantShape {
     }
     const tip = center.clone().addScaledVector(facing, radius * 0.18);
     const c = this.vertex(tip, facing, heart, bend, BLOSSOM);
-    const rays = bud ? 5 : 10;
+    const rays = bud || !close ? 5 : 10;
     for (let i = 0; i < rays; i++) {
       const a = angle + i * 2 * Math.PI / rays;
-      const r = radius * (bud ? .116 : i & 1 ? .116 : .29);
+      const r = radius * (bud ? .116 : !close ? .197 : i & 1 ? .116 : .29);
       const p = center.clone().addScaledVector(facing, radius * 0.075)
         .addScaledVector(vertical, r * Math.cos(a)).addScaledVector(right, r * Math.sin(a));
       this.vertex(p, facing, gold, bend, BLOSSOM);
