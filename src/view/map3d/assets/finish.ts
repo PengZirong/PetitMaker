@@ -336,31 +336,49 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
         ground = smoothstep(.01,.22,vLocalPart.y);
       }
-      if (uFinish == 6. && c.g > c.r && vLocalPart.y > 1.35) {
+      ${finish === 'canvas' ? `
+      if (c.g > c.r && vLocalPart.y > 1.35) {
         float reach = length(vLocalPart.xz);
         float wedge = atan(vLocalPart.z,vLocalPart.x)*1.27324;
-        float cord = abs(fract(wedge+.5)-.5)*reach;
+        float spoke = abs(fract(wedge+.5)-.5);
+        float cord = spoke*reach;
         float aa = max(.004,fwidth(reach));
         float stitch = 1.-smoothstep(.008,.019+aa,cord);
         float piping = 1.-smoothstep(.012,.032+aa,abs(reach-1.168));
-        // Stay in the green-street palette, from dark jade to chartreuse.
-        // The pale gores and the woven twin bands belong to the textile
-        // and follow the wind without sliding across adjacent seams.
-        float spoke = abs(fract(wedge+.5)-.5);
+        // Three cuts from the green-street range. Dye lots are stable
+        // under orbit and wind. The print fades before its seams shimmer.
+        float bolt = floor(fract(vPatina*2.43)*3.);
         float panel = step(.5,fract(.5*wedge));
         float dye = fract(vPatina*3.735);
         vec3 silk = mix(vec3(.043,.273,.176),vec3(.32,.462,.059),dye);
-        silk = mix(silk,vec3(.86,.79,.43),panel * (.23+.53*vPatina));
+        vec3 thread = vec3(.87,.764,.379);
+        float visible = 1.-smoothstep(.04,.12,aa);
+        if (bolt<.5) {
+          silk = mix(silk,vec3(.86,.79,.43),panel*(.23+.53*vPatina));
+        } else if (bolt<1.5) {
+          // Ochre diamonds above the hem of the pale citrus panels.
+          silk = mix(silk,vec3(.985,.762,.387),.81*panel);
+          float diamond = abs(reach-.75)+.49*(.5-spoke);
+          vec3 mark = mix(vec3(.989,.789,.348),vec3(.889,.26,.102),panel);
+          silk = mix(silk,mark,(1.-smoothstep(.092,.134+aa,diamond))*visible);
+        } else {
+          // Sea-green cloth has a broad, scalloped ivory border.
+          silk = mix(vec3(.014,.238,.194),vec3(.136,.491,.315),.68*panel+.32*dye);
+          float shell = smoothstep(.739-aa,.791+aa,reach+.238*(spoke-.25));
+          silk = mix(silk,vec3(.956,.859,.534),.74*shell);
+          thread = vec3(.234,.786,.615);
+        }
         float ridge = 1.-smoothstep(.024,.49,spoke);
         silk *= .76+.32*ridge+.146*detail.g;
         float band = 1.-smoothstep(.008,.022+aa,abs(reach-.96));
         float leaf = abs(reach-1.049+.056*cos(wedge*6.283185));
         float scallop = 1.-smoothstep(.012,.025+aa,leaf);
         float trim = max(max(stitch,piping),max(band,scallop));
-        diffuseColor.rgb = mix(silk,vec3(.87,.764,.379),.62*trim*(1.-smoothstep(.04,.12,aa)));
+        diffuseColor.rgb = mix(silk,thread,.62*trim*visible);
         diffuseColor.rgb *= .66+.34*smoothstep(1.94,2.12,vLocalPart.y);
         grain = .08*detail.r;
       }
+      ` : ''}
       if (uFinish == 7.) {
         // Keep the original joined fence geometry and available picking
         // area. Its rectangular root block reads as a low layer of leaves.

@@ -42,6 +42,7 @@ it('separates constant surface shaders and preserves the wake cutout only on the
     expect(s.fragmentShader.includes('#define HQ_PIER')).toBe(kind==='pier');
     expect(s.fragmentShader.includes('float crest =')).toBe(kind==='pier');
     expect(s.fragmentShader.includes('vec3 coach =')).toBe(kind==='pier');
+    expect(s.fragmentShader.includes('float diamond =')).toBe(kind==='canvas');
     m.dispose();
   }
   expect(keys.size).toBe(4);
