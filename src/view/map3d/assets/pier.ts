@@ -34,6 +34,17 @@ const cap: NonNullable<ModelPart['mesh']> = {
     [2, 6, 3], [3, 6, 7], [3, 7, 0], [0, 7, 4]],
 };
 
+// Six-sided fastening caps with a flush, buried base. A fan over the
+// existing top rim needs four triangles. Keep the bright chamfer exposed.
+const rivet: NonNullable<ModelPart['mesh']> = { vertices: [], triangles: [] };
+for (let i = 0; i < 6; i++) {
+  const x = Math.sin(i * Math.PI / 3), z = Math.cos(i * Math.PI / 3);
+  const a = i * 2, b = (a + 2) % 12;
+  rivet.vertices.push([.5*x, 0, .5*z], [.39*x, 1, .39*z]);
+  rivet.triangles.push([a,b,a+1], [a+1,b,b+1]);
+  if (i > 0 && i < 5) rivet.triangles.push([1,a+1,b+1]);
+}
+
 /** A single carrier quad per footing. Its location within the station
  * identifies the pile. The fragment shader cuts out the rippling waterline,
  * leaving the sea visible inside broken arcs rather than drawing solid shards. */
@@ -96,7 +107,17 @@ export function pier(parts: ModelPart[]): void {
     const cos = Math.cos(angle), sin = Math.sin(angle);
     const tilt = angle * 180 / Math.PI;
     const y = .8 - down * 1.235 / 3;
+    for (const side of [-1,1]) {
+      deck.push({ shape: 'mesh', mesh: rivet, pos: [side * 1.35, y - .006, z],
+        size: [.096, .03, .096], color: '#7894aa', rotX: tilt });
+    }
     if (i === 7) {
+      // A transverse wear strip set into the last board, shy of the
+      // sand line at Z=10. The rest of this tread keeps the same slope.
+      const strip = 9.873;
+      const surface = -.45 + .425 * (1 - .973 * (strip - 9.5) / .5);
+      deck.push({ shape: 'mesh', mesh: board, pos: [0, surface - .008, strip],
+        size: [2.94, .024, .141 / cos], color: '#725840', rotX: tilt });
       for (const x of [-1.73, 0, 1.73]) {
         deck.push({ shape: 'mesh', mesh: toe, pos: [x, -.45, z], size: [x ? .51 : 2.95, x ? .441 : .425, .5],
           color: x ? '#659aca' : timber[0]! });
@@ -112,8 +133,6 @@ export function pier(parts: ModelPart[]): void {
         [.51, .205, .5 / cos], '#659aca'), rotX: tilt });
       deck.push({ ...block([sign * 1.51, y + .013 * cos, z + .013 * sin],
         [.086, .023, .494 / cos], '#afdbfa'), rotX: tilt });
-      deck.push({ shape: 'cylinder', pos: [sign * 1.35, y, z], size: [.078, .024, .078],
-        color: '#7388a2', seg: 6, rotX: tilt });
     }
     deck.push({ ...block([0, y - .11 * cos, z - .11 * sin],
       [2.95, .11, .473 / cos], timber[i % timber.length]!), rotX: tilt });

@@ -95,7 +95,34 @@ it('rests all four station tyres on the walking surface and keeps both deck budg
       feet[corner] = Math.min(feet[corner]!,p.getY(i));
     }
     for (const y of feet) expect(y).toBeCloseTo((.8+.45)*3.6/4.25,5);
-    expect(p.count/3).toBeLessThan(compact ? 5552 : 6848);
+    expect(p.count/3).toBeLessThan(compact ? 5490 : 6786);
     geo.dispose();
   }
+});
+
+
+it('sets two exposed fasteners and a transverse wear strip above the last tread inside the station', async () => {
+  await loadModels(['facility-station']);
+  const geo = detailedModel('m:facility-station')!;
+  const p = geo.getAttribute('position'), c = geo.getAttribute('color');
+  const pins = new THREE.Color('#7894aa'), bronze = new THREE.Color('#725840');
+  const sides = new Set<number>();
+  let lip = 0;
+  for (let i=0;i<p.count;i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    if (z<9.5) continue;
+    const surface = (.425*(1-.973*(z-9.5)/.5))*3.6/4.25;
+    if (p.getY(i)<surface+.006) continue;
+    const paint = new THREE.Color().fromBufferAttribute(c as THREE.BufferAttribute,i);
+    const near = (color: THREE.Color)=>Math.abs(paint.r-color.r)+Math.abs(paint.b-color.b)<.001;
+    if (near(pins)) sides.add(Math.sign(x));
+    if (near(bronze)) {
+      expect(z).toBeGreaterThan(9.79);
+      expect(z).toBeLessThan(10);
+      lip = Math.max(lip,Math.abs(x));
+    }
+  }
+  expect(sides).toEqual(new Set([-1,1]));
+  expect(lip).toBeCloseTo(1.47);
+  geo.dispose();
 });

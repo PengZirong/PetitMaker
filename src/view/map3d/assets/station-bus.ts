@@ -90,6 +90,14 @@ export const coachFinish = /* glsl */ `
       float stripe = 1.-smoothstep(.022,.079+width,streak);
       vec3 reflection = vec3(.081,.28,.391)*sky + vec3(.193,.282,.32)*stripe;
       vec3 paneLight = outgoingLight*.4+vec3(.013,.028,.045)+reflection*(1.-.86*rubber);
+      if (coach.z>2.72) {
+        // Rest a wiper on each half of the windscreen. Fade the rubber
+        // blades into the sill before they become subpixel black lines.
+        float course = coach.y - 2.624 - .178*face.x;
+        float blade = abs(course)+max(0.,abs(face.x-.594)-.37);
+        float clear = 1.-smoothstep(.037,.079,width);
+        paneLight *= 1.-.82*clear*(1.-smoothstep(.012,.023+width,blade));
+      }
       outgoingLight = mix(paneLight,vec3(.89,.75,.50)*(.69+.31*sky),post);
     } else if (c.r>.78 && c.b<.04) {
       // The ochre body has a teal rub rail and an ivory waist stripe.
@@ -101,19 +109,56 @@ export const coachFinish = /* glsl */ `
       outgoingLight *= mix(vec3(.59,.39,.30),vec3(1.06,.94,.89),skirt);
       outgoingLight = mix(outgoingLight,vec3(.028,.186,.182),band);
       outgoingLight = mix(outgoingLight,vec3(.97,.828,.49),belt);
-      if (coach.x<-1.454) outgoingLight *= 1.-.55*seam;
+      // Enamel turns down towards the wheel arch. The boarding door
+      // has a recessed pull on the aisle side.
+      if (face.x>1.455) {
+        float radius = length(vec2((coach.y-1.358)*.847,face.y-2.1));
+        outgoingLight *= .52+.48*smoothstep(.466,.536+dy,radius);
+        if (coach.x<0.) {
+          float grip = abs(coach.y-1.785)+max(0.,abs(coach.z-.339)-.092);
+          outgoingLight *= 1.-.55*seam;
+          outgoingLight = mix(outgoingLight,vec3(.087,.074,.059),
+            1.-smoothstep(.02,.042+dy,grip));
+        }
+      }
     } else if (coach.z>3.02 && coach.y>1.51 && coach.y<1.83 && face.x>.8) {
-      float lamp = length((vec2(face.x,coach.y)-vec2(1.069,1.675))*vec2(4.8,6.9));
-      outgoingLight = mix(vec3(1.29,1.016,.47),vec3(.26,.188,.118),smoothstep(.59,1.+dy,lamp));
+      // A dark recessed gasket between the rolled chrome and bulb.
+      vec2 lens = (vec2(face.x,coach.y)-vec2(1.069,1.675))*vec2(5.47,6.38);
+      float lamp = length(lens);
+      vec3 chrome = mix(vec3(.14,.119,.079),vec3(.96,.891,.705),smoothstep(-.44,.78,lens.y));
+      float spread = min(.38,dy*5.1);
+      vec3 bulb = vec3(1.34,1.03,.49)*(1.-.52*lamp*lamp);
+      bulb += vec3(.51,.54,.61)*(1.-smoothstep(.038,.19+spread,length(lens-vec2(-.21,.31))));
+      vec3 gasket = mix(vec3(.047,.042,.036),chrome,smoothstep(.79-spread,.85+spread,lamp));
+      outgoingLight = mix(bulb,gasket,smoothstep(.59-spread,.68+spread,lamp));
     } else if (face.x>1.54 && coach.y<1.78 && c.r>.6) {
       float hub = length(vec2((coach.y-1.358)*.847,abs(coach.z)-2.1));
-      outgoingLight *= .62+.57*smoothstep(.139,.228,hub);
+      outgoingLight *= .47+.85*smoothstep(.124,.181+dy,hub);
+      outgoingLight *= 1.-.45*smoothstep(.207,.26,hub);
       outgoingLight += vec3(.51,.42,.29)*(1.-smoothstep(.06,.093+dy,hub));
     }
   }
-  // Darken the last sloping tread at the point of contact with the sand.
+  // Anchor the parked chassis to the boards, including the shadow
+  // immediately below the tyres when directional shadows are disabled.
+  if (face.x<2. && face.y<3.47 && abs(coach.y-.8)<.004) {
+    vec2 base = max(face-vec2(1.21,2.72),vec2(0.));
+    float tread = length((face-vec2(1.444,2.1))*vec2(1.33,1.));
+    outgoingLight *= (.68+.32*smoothstep(.0,.57,length(base)))
+                    *(.39+.61*smoothstep(.054,.37,tread));
+  }
+  // The last tread has a bronze wear strip with a narrow rolled edge.
+  // Fade in sand caught on the toe without projecting past the station.
   if (vLocalPart.z>8.45 && abs(vLocalPart.x)<2.) {
-    float seat = smoothstep(9.37,10.,vLocalPart.z);
-    outgoingLight *= 1.-.32*seat;
+    float z = vLocalPart.z;
+    float side = abs(vLocalPart.x);
+    float edge = max(0.,side-1.45);
+    float grit = detail.g*.093+detail.r*.041;
+    float sand = smoothstep(9.925,10.02,z+grit+.18*edge);
+    outgoingLight *= 1.-.42*smoothstep(9.61,9.945,z);
+    if (side<1.47 && z>9.78 && c.r<.21 && c.r>c.g) {
+      float lip = smoothstep(.033,.079,abs(z-9.888));
+      outgoingLight = mix(vec3(.096,.067,.048),vec3(.539,.37,.219),lip);
+    }
+    outgoingLight = mix(outgoingLight,vec3(.63,.44,.23),.87*sand);
   }
 `;
