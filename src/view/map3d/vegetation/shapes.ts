@@ -255,7 +255,7 @@ export class PlantShape {
   /** Tilt the blossom into the tangent plane of its host cluster. A negative paint
    * weight marks petals and stamens so that snow can sit behind them. */
   blossom(center: THREE.Vector3, facing: THREE.Vector3, angle: number, radius: number,
-    { bend, close }: { bend: number; close: boolean }): void {
+    { bend, close, bough }: { bend: number; close: boolean; bough?: THREE.Vector3 }): void {
     const right = new THREE.Vector3(facing.z, 0, -facing.x).normalize();
     const vertical = new THREE.Vector3().crossVectors(right, facing);
     // Five folded blades enclose a small throat on the younger buds.
@@ -267,6 +267,17 @@ export class PlantShape {
     pink.multiplyScalar(.62 + .33 * opening + .17 * Math.cos(angle));
     const gold = new THREE.Color('#fff490');
     const k = this.vertex(center, facing, heart, bend, BLOSSOM);
+    if (bough) {
+      // Two folded sepals share the actual flower throat. Bury their
+      // wide end in the solid core even as the petals catch the wind.
+      const root = center.clone().lerp(bough, .41);
+      const width = Math.min(.135, radius*.48);
+      const green = new THREE.Color('#66863a');
+      const stem = (axis: THREE.Vector3, scale: number) => this.vertex(
+        root.clone().addScaledVector(axis, width*scale), facing, green, bend*.94);
+      const l = stem(right,-1), m = stem(vertical,1), r = stem(right,1);
+      this.indices.push(k,l,m,k,m,r);
+    }
     for (let i = 0; i < 5; i++) {
       const a = angle + i * Math.PI * .4 + .075 * Math.sin(i + 2 * angle);
       const edge = bud ? BUD_EDGE : Math.cos(a * 2) < -.36 ? NOTCHED_EDGE : PETAL_EDGE;

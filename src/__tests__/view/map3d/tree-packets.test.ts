@@ -46,3 +46,17 @@ it('keeps the R45 caster count while pruning interior blades from the medium col
     mesh.dispose();
   }
 });
+
+it('ties both folded sepals to the same flower centre and sinks their bases into the bough', () => {
+  const shape = new PlantShape();
+  shape.castsShadow = false;
+  shape.blossom(new THREE.Vector3(1,0,0), new THREE.Vector3(1,0,0), .75, .36,
+    { bend: .08, close: false, bough: new THREE.Vector3() });
+  const mesh = shape.geometry();
+  const points = mesh.getAttribute('position');
+  expect([...mesh.index!.array.slice(0,6)]).toEqual([0,1,2,0,2,3]);
+  for (const i of [1,2,3]) {
+    expect(new THREE.Vector3().fromBufferAttribute(points,i).length()).toBeLessThan(.65);
+  }
+  mesh.dispose();
+});

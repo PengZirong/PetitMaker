@@ -232,7 +232,7 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
     if (innerShoot(base, axis)) continue;
     const tip = shade.clone().lerp(sun, .29 + .53 * size);
     g.drape(base, axis, spread * 4.2 / blades, [shade, tip],
-      { roll: .4 * (size - .5), bend: .023 * center.y, round: size < .58 });
+      { roll: .4 * (size - .5), bend: .023 * center.y, round: size < .58, spoon: detail >= 2 && size >= .51 });
   }
   // Alternate leading blooms with a smaller folded companion on the
   // same branch. Vary the size of the whole spray independently of its yaw.
@@ -257,10 +257,10 @@ function floweringSpray(g: PlantShape, center: THREE.Vector3, [spread, height]: 
     // Trace the tapered hull at this latitude. The lower band carries
     // an extra leaf lip. Only open petals clear its full thickness.
     const shell = Math.sqrt(1 - y * y) * (1 - .14 * y);
-    const lip = detail ? .125 * (1 - THREE.MathUtils.smoothstep(y, .12, .47)) : 0;
+    const lip = detail ? .088 * (1 - THREE.MathUtils.smoothstep(y, .12, .47)) : 0;
     const anchor = radial(a, spread * (shell + lip), y * height)
       .add(center).addScaledVector(normal, radius * (bud ? .013 : .19));
-    g.blossom(anchor, normal, roll, radius, { bend: (.021 + .006 * size) * center.y, close: detail === 3 });
+    g.blossom(anchor, normal, roll, radius, { bend: (.021 + .006 * size) * center.y, close: detail === 3, bough: detail >= 2 ? center : undefined });
   }
 }
 
