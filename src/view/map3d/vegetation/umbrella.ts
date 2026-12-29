@@ -14,6 +14,24 @@ const profiles = {
 
 type UmbrellaTree = keyof typeof profiles;
 
+// Angle, reach, rise and lobe radius. A long pine arm grows out over
+// the shorter tiers on one side. A baobab rises on two forked shoulders.
+// Different elevations leave windows in each silhouette after rotation.
+const scaffolds = {
+  'tree-welcoming-pine': [
+    [1.42, 1.49, 1.89, .79], [1.02, .96, 2.26, .69], [4.52, 1.13, 2.48, .91],
+    [2.98, .93, 2.63, .75], [5.94, .92, 2.88, .74], [2.28, .61, 3.04, .68], [4.86, .24, 3.37, .99],
+  ],
+  'tree-baobab': [
+    [.34, 1.20, 2.31, .91], [2.02, .97, 2.61, .84], [3.61, 1.19, 2.48, .76],
+    [4.99, .88, 2.54, .87], [3.99, .91, 3.02, .83], [.52, .64, 2.91, .63], [2.51, .27, 3.4, .99],
+  ],
+  'tree-dragonblood': [
+    [.27, 1.28, 2.61, .62], [1.67, 1.03, 2.87, .67], [2.73, 1.26, 2.73, .65],
+    [4.32, 1.11, 2.57, .72], [5.66, .88, 2.86, .71], [3.21, .62, 3.21, .74], [1.28, .21, 3.27, .87],
+  ],
+} as const;
+
 function skirt(g: PlantShape, center: THREE.Vector3, [radius, height, phase]: [number, number, number],
   [shade, sun]: [THREE.Color, THREE.Color], { detail, seed }: { detail: TreeDetail; seed: number }): void {
   const count = [0, 5, 11, 16][detail]!;
@@ -40,31 +58,32 @@ export function umbrellaCrown(id: UmbrellaTree, bounds: THREE.Box3, detail: Tree
   const waist = new THREE.Vector3(pine ? -.14 : .046, .51, -.05);
   const leader = new THREE.Vector3(pine ? -.08 : .12, 3.19, 0);
   const { root, neck } = profile;
-  g.trunk([[new THREE.Vector3(), root], [waist, root * .76], [fork, neck], [leader, .11]], wood);
+  const shoulder = waist.clone().lerp(fork, .72);
+  shoulder.x += pine ? .14 : -.06;
+  g.trunk([[new THREE.Vector3(), root], [waist, root * .79], [shoulder, neck * .92],
+    [fork, neck * 1.11], [leader, .11]], wood);
   if (detail > 1) {
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.257;
-      g.branch(waist.clone().add(radial(a, root * .49, 0)), radial(a + .12, root * 1.27, .025),
-        [root * .26, .025], wood, { sides: 4 });
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.094 + .51;
+      const foot = radial(a, root * .83, .237);
+      g.tuft(foot, new THREE.Vector3(root * .39, .237, root * .37),
+        [wood.clone().multiplyScalar(.57), wood], [5, 2], [0]);
     }
   }
   // Five unequal lower limbs, a shoulder and a leader. Leave windows
   // between shoulders, especially where the pale dragon forks divide.
   for (let i = 0; i < 7; i++) {
     const habit = hashInts01(seed, i, 19);
-    const a = i * 2.39996 + .57 * habit;
-    const spread = i === 6 ? .12 : i === 5 ? .64 : .9 + .43 * habit;
-    const radius = (dragon ? .53 : .69) + .15 * hashInts01(seed, i, 9) + (i === 6 ? .2 : 0);
-    const height = radius * (pine ? .61 : dragon ? .76 : .71);
-    const rise = (pine ? 2.03 : 2.57) + (pine ? .19 : .106) * i + .24 * (habit - .5);
+    const [a, spread, rise, radius] = scaffolds[id][i]!;
+    const height = radius * (pine ? .52 : dragon ? .68 : .77);
     const center = radial(a, spread, rise);
-    const joint = radial(a + .36 * (habit - .5), spread * .63, rise - height * .97);
+    const joint = radial(a + .49 * (habit - .5), spread * .63, rise - height * .94);
     const origin = fork.clone().lerp(leader, i * .073);
     if (detail) {
       g.branch(origin, joint, [neck * .54, .092], wood, { sides: 5 });
       g.branch(joint, center, [.10, .046], wood, { sides: 4 });
     } else g.branch(origin, center, [.139, .044], wood, { sides: 3 });
-    const low = shade.clone().multiplyScalar(.71 + i * .052);
+    const low = shade.clone().multiplyScalar(.59 + i * .056);
     const high = shade.clone().lerp(sun, .57 + habit * .19 + i * .04);
     const sides = [5, 6, 8, 10][detail]!, rings = [3, 4, 4, 5][detail]!;
     g.tuft(center, new THREE.Vector3(radius, height, radius * .94),

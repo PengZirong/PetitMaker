@@ -38,9 +38,13 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     // Keep mature orchard crowns closer to their full catalog spread
     // while retaining the four directional habits and trunk heights.
     const orchard = mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-plum';
-    const minWidth = orchard ? .95 : .88;
+    const flowering = mesh.name === 'm:tree-peach';
+    const minWidth = orchard ? .95 : flowering ? .82 : .88;
     const width = minWidth + hashInts01(137, x, z) * (1 - minWidth);
-    const height = 0.86 + hashInts01(36, x, z) * 0.14;
+    // Mix juveniles and mature leaders through a row without changing
+    // the planting cell or giving a tree different sizes between LODs.
+    const maturity = hashInts01(36, x, z);
+    const height = flowering ? .766 + .234 * maturity : .86 + .14 * maturity;
     composeInstance(individual, inst, angle + inst.rotationY, width, height);
     // Three stable aspect ratios change the outline from one flowering or
     // golden tree to the next, using the same transforms for picking and shadows.

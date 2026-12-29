@@ -403,3 +403,35 @@ it('models the three umbrella trees with distinct pickable crowns and reduced di
   expect(silhouettes.size).toBe(3);
   mat.dispose();
 });
+
+it('joins a lobed root to the narrower fruit-tree waist without an open side', () => {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  for (const id of ['tree-apple', 'tree-plum', 'tree-mango']) {
+    const tree = new THREE.Mesh(crown(id, box, 2)!, material);
+    const sample = (height: number) => Array.from({ length: 24 }, (_, i) => {
+      const a = i / 12 * Math.PI;
+      const ray = new THREE.Raycaster(new THREE.Vector3(0, height, 0), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)));
+      return ray.intersectObject(tree)[0]?.distance ?? 0;
+    });
+    const foot = sample(.06), waist = sample(.64);
+    expect(Math.min(...foot, ...waist)).toBeGreaterThan(.065);
+    expect(Math.max(...foot) / Math.min(...foot)).toBeGreaterThan(1.21);
+    expect(foot.reduce((a, b) => a + b)).toBeGreaterThan(waist.reduce((a, b) => a + b) * 1.21);
+    tree.geometry.dispose();
+  }
+  material.dispose();
+});
+
+it('cups the inner petals between the pollen cap and the outer flower rim', () => {
+  const shape = new PlantShape();
+  shape.blossom(new THREE.Vector3(), new THREE.Vector3(0, 0, 1), 1.2, 1, { bend: .06, close: false });
+  const g = shape.geometry(), pos = g.getAttribute('position');
+  let tips = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const r = Math.hypot(pos.getX(i), pos.getY(i));
+    if (r > .42 && r < .67 && pos.getZ(i) > .24) tips++;
+  }
+  expect(tips).toBeGreaterThanOrEqual(5);
+  expect(g.index!.count / 3).toBeLessThanOrEqual(55);
+  g.dispose();
+});

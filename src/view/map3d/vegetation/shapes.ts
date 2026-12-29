@@ -15,6 +15,7 @@ const FAN_EDGES = [
 const SMALL_FAN = [[-.85, .36], [-1, .66], [-.69, .92], [.03, 1],
   [.71, .90], [1, .67], [.82, .36]] as const;
 const BUD_EDGE = [[-.83, .54], [-.76, .89], [0, 1], [.8, .92], [.9, .55]] as const;
+const INNER_EDGE = [[-.82, .39], [-.57, .89], [.22, 1], [.91, .57]] as const;
 const PETAL_EDGE = [[-.81, .32], [-1, .66], [-.68, .93], [0, 1],
   [.67, .91], [1, .64], [.85, .31]] as const;
 const NOTCHED_EDGE = [[-.82, .35], [-1, .71], [-.58, .97], [.04, .89],
@@ -27,8 +28,8 @@ const BROAD_EDGE = [[-.87, .34], [-.96, .73], [-.47, .95],
 
 // A cupped, asymmetric young blade. Sharing the topology of the long
 // blade lets a few short oval tips break the radial lines at no extra cost.
-const ROUND_EDGE = [[-.92, .37], [-.88, .71], [-.39, .9],
-  [.37, .92], [.96, .72], [.81, .34]] as const;
+const ROUND_EDGE = [[-.91, .41], [-.85, .78], [-.32, .965],
+  [.34, .96], [.89, .77], [.85, .36]] as const;
 
 // Two overlapping, offset tips share a root and the same five triangles.
 // Mix them with single leaves so a whole branch never repeats one lip.
@@ -127,6 +128,11 @@ export class PlantShape {
     }
   }
 
+  /** Connect adjacent samples on consecutive rings in outward order. */
+  quad(a: number, b: number, c: number, d: number): void {
+    this.indices.push(a, b, c, b, d, c);
+  }
+
   /** Shared horizontal rings keep the bark continuous across the bends.
    * Taper the root ridges up the trunk and shade the fork under the crown. */
   trunk(rings: readonly [THREE.Vector3, number][], bark: THREE.Color): void {
@@ -144,7 +150,7 @@ export class PlantShape {
         this.vertex(point, normal, color, 0);
         if (j > 0) {
           const k = first + i, n = first + (i + 1) % sides;
-          this.indices.push(k - sides, n - sides, k, n - sides, n, k);
+          this.quad(k - sides, n - sides, k, n);
         }
       }
     }
@@ -201,9 +207,9 @@ export class PlantShape {
       const [x, t] = edge[j]!;
       const p = root.clone().addScaledVector(axis, t).addScaledVector(side, x * width);
       p.y += width * ((round ? 1.77 : 1.22) * t * (1 - t) - 0.14 * Math.abs(x) + roll * x);
-      const normal = n.clone().addScaledVector(side, 0.31 * x - roll);
+      const normal = n.clone().addScaledVector(side, (round ? .52 : .31) * x - roll);
       normal.y += 0.54 - 0.86 * t * t;
-      const light = base.clone().lerp(tip, .19 + .81 * t).multiplyScalar(1 - .16 * x * x);
+      const light = base.clone().lerp(tip, .19 + .81 * t).multiplyScalar(1 - (round ? .26 : .16) * x * x);
       if (short) {
         // Anchor a denser crop of the shared tile at the shoot, oriented
         // down its own axis. The inner crease stays in shade as it sways.
@@ -226,7 +232,7 @@ export class PlantShape {
     const vertical = new THREE.Vector3().crossVectors(right, facing);
     // Five folded blades enclose a small throat on the younger buds.
     const bud = radius < .22;
-    const heart = new THREE.Color('#dc426f');
+    const heart = new THREE.Color('#cd395d');
     const pink = new THREE.Color('#ffa5ad').lerp(new THREE.Color('#ffded0'), 0.41 + 0.39 * Math.sin(angle * 3));
     const opening = THREE.MathUtils.smoothstep(radius, 0.136, 0.36);
     const cup = .97 - .82 * opening + .125 * Math.cos(angle * 2);
@@ -251,7 +257,25 @@ export class PlantShape {
         if (j) this.indices.push(k, index - 1, index);
       }
     }
-    const tip = center.clone().addScaledVector(facing, radius * 0.15);
+    // A second whorl cups the pollen. Reuse the throat and fan only
+    // three triangles per inner petal into the gaps in the outer ring.
+    if (!bud) {
+      for (let i = 0; i < 5; i++) {
+        const a = angle + (i + .49) * Math.PI * .4;
+        const axis = vertical.clone().multiplyScalar(Math.cos(a)).addScaledVector(right, Math.sin(a));
+        const side = new THREE.Vector3().crossVectors(facing, axis);
+        const tint = pink.clone().lerp(new THREE.Color('#ffdad3'), .28 + .25 * Math.cos(a * 2));
+        const length = radius * (.52 + .079 * Math.sin(a * 3));
+        for (const [j, [x, t]] of INNER_EDGE.entries()) {
+          const p = center.clone().addScaledVector(axis, length * t).addScaledVector(side, .245 * radius * x)
+            .addScaledVector(facing, radius * (.12 + (.15 + .33 * cup) * t * t));
+          const n = facing.clone().addScaledVector(axis, -.67 * t).addScaledVector(side, .34 * x).normalize();
+          const index = this.vertex(p, n, heart.clone().lerp(tint, t), bend * (1 + .13 * t), BLOSSOM);
+          if (j) this.indices.push(k, index - 1, index);
+        }
+      }
+    }
+    const tip = center.clone().addScaledVector(facing, radius * 0.18);
     const c = this.vertex(tip, facing, heart, bend, BLOSSOM);
     const rays = bud ? 5 : 10;
     for (let i = 0; i < rays; i++) {
