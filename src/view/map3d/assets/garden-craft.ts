@@ -1,0 +1,105 @@
+import type { ModelPart } from '../../../config/catalog/model-spec';
+import type { BufferGeometry } from 'three';
+
+type Mesh = NonNullable<ModelPart['mesh']>;
+
+export const DAISIES = 'greenery-colorful-daisy-box';
+export const TEA_TABLE = 'furniture-afternoon-garden-table';
+// Only the three independent stakes have these cap centres. A connected
+// fence keeps the catalogue's chosen pose, mirror and hardware.
+export const STAKES = 'm:outdoor-rustic-wooden-fence|lone|-';
+
+export function gardenCraft(key: string): boolean {
+  return key==='m:'+DAISIES || key==='m:'+TEA_TABLE || key===STAKES;
+}
+
+/** Open curled floret. The preview uses two-sided paper-thin petals.
+ * Keep the original root, crest, tip and rotations of all eight blooms. */
+const floret: Mesh = {
+  vertices: [[0,0,0],[-.37,.25,.05],[-.5,.65,.08],[-.34,.91,.15],[0,1,0],[.34,.91,.15],
+    [.5,.65,.08],[.37,.25,.05],[0,.5,.5],[0,.83,-.09]],
+  triangles: [[0,8,1],[1,8,2],[2,8,9],[2,9,3],[3,9,4],[4,9,5],[5,9,6],[6,9,8],[6,8,7],[7,8,0]],
+};
+
+const enamel: Record<string,string> = {
+  '#beb6a9':'#e2bd88', '#b8ac96':'#936443', '#c3bcaf':'#fff2ca',
+  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#d58b2c',
+  '#c7d25a':'#f4bc45', '#e2e690':'#ffe891', '#7c75d6':'#8956c3',
+  '#a6a0ea':'#ceacf4', '#67bace':'#4bb8d6', '#a0d7df':'#b5ebee',
+};
+
+export function daisyBox(parts: ModelPart[]): void {
+  for (const p of parts) {
+    if (p.shape==='petal' && enamel[p.color]) {
+      p.shape = 'mesh';
+      p.mesh = floret;
+    }
+    p.color = enamel[p.color] ?? p.color;
+  }
+  // Emerging leaves cover the gap between the raised rim and the
+  // flowers, each rooted just below the soil within the original bowl.
+  for (let j=0;j<10;j++) {
+    const a = (j+.2)*Math.PI/5;
+    parts.push({shape:'mesh',mesh:floret,color:j%2 ? '#588f36' : '#94c03d',
+      pos:[.176*Math.sin(a),.407,.147*Math.cos(a)],size:[.162,.183+.037*Math.cos(3*a),.048],
+      rotX:46+11*Math.sin(2*a),rotY:a*180/Math.PI});
+  }
+}
+
+// An open annulus. A lower outer edge makes a rolled return.
+function rim(sides: number, inner: number, outer: number, rise: number): Mesh {
+  const vertices: Mesh['vertices'] = [], triangles: Mesh['triangles'] = [];
+  for (let i=0;i<sides;i++) {
+    const a = 2*Math.PI*i/sides, x = Math.sin(a), z = Math.cos(a);
+    vertices.push([inner*x,1,inner*z],[outer*x,rise,outer*z]);
+    const j = i*2, next = (j+2)%(sides*2);
+    triangles.push([j,j+1,next],[next,j+1,next+1]);
+  }
+  return {vertices,triangles};
+}
+
+const button: Mesh = {
+  vertices:[[0,1,0],[.5,.44,0],[0,.44,.5],[-.5,.44,0],[0,.44,-.5],[0,0,0]],
+  triangles:[[0,2,1],[0,3,2],[0,4,3],[0,1,4],[5,1,2],[5,2,3],[5,3,4],[5,4,1]],
+};
+
+export function gardenTable(parts: ModelPart[]): void {
+  for (const p of parts) {
+    if (p.color==='#d8cdb6' && p.shape==='sphere') {
+      // Swap the tiny rim rivets for brass studs to fund the raised
+      // binding. Leave the feet, joints and painted flower in place.
+      p.shape='mesh';
+      p.mesh=button;
+      p.color='#b47a39';
+    }
+    if (p.color==='#d9cbb6') p.color='#bd8a49';
+    if (p.color==='#b4d2cc') p.color='#66a7a0';
+    if (p.color==='#b3ccc5') p.color='#4c8e87';
+  }
+  parts.push({shape:'mesh',mesh:rim(32,.46,.495,0),size:[1,.03,1],pos:[0,.869,0],color:'#d9a456'},
+    {shape:'mesh',mesh:rim(32,.436,.461,1),size:[1,.01,1],pos:[0,.888,0],color:'#50928a'});
+}
+
+export function stakeCaps(parts: ModelPart[]): void {
+  for (const p of parts.slice()) {
+    if (p.shape!=='cylinder' || p.color!=='#956d50') continue;
+    const [x,y,z] = p.pos, [w,h,d] = p.size;
+    // Keep the cut end flush with the catalogue top. The dark outer bark
+    // surrounds a raised ring of sapwood and a smaller recessed pith.
+    p.size = [w,h*.54,d];
+    parts.push({shape:'mesh',mesh:rim(8,.284,.504,0),size:[w,h*.46,d],pos:[x,y+h*.54,z],color:'#714936'});
+  }
+}
+
+/** The slats share a height and run across X. Shade the exposed cut
+ * ends and the underside of each plank independently of the ironwork. */
+export function benchEdges(geo: BufferGeometry): void {
+  const p = geo.getAttribute('position'), c = geo.getAttribute('color');
+  for (let i=0; i<p.count; i++) {
+    if (c.getX(i)<.26) continue;
+    const end = Math.max(0,Math.min(1,(Math.abs(p.getX(i))-.62)*22));
+    const top = Math.max(0,Math.min(1,(p.getY(i)-.52)*12));
+    const value = .62+.51*top-.16*end;
+    c.setXYZ(i,c.getX(i)*value,c.getY(i)*(value+.07*top),c.getZ(i)*value);
+  }
+}

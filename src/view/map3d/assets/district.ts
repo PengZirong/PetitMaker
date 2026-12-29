@@ -1,6 +1,6 @@
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { PLANTER } from './sprouting-pot';
-import { slateCourses } from './district-roofs';
+import { eaveBead, slateCourses } from './district-roofs';
 import type { BufferGeometry } from 'three';
 
 type Point = ModelPart['pos'];
@@ -30,6 +30,42 @@ function arch(x: number, z: number, radius: number, spring: number, color: strin
 const panes = new Set(['#17202f','#202b3a','#222e3d','#202935','#273947','#2b3b47','#212d3b',
   '#3d4a52','#363e47','#27394b','#233349','#263341','#212f40','#1e2c3e','#72767f','#1a2737']);
 
+// Set a shallow bevel around the lower door panel. The panel's outer
+// seam lies in the wood and its bright peak stands clear of the face.
+// Stay clear of the two escutcheon positions, the low glass in the
+// boat door, and the triangular inset on the sunset door.
+function doorBead(door: ModelPart, parts: ModelPart[]): void {
+  const [x,,z] = door.pos;
+  const onDoor = parts.filter(p=>p!==door && Math.abs(p.pos[0]-x)<.05
+    && p.pos[2]<z && p.pos[2]>z-.125 && p.size[2]<.1);
+  if (onDoor.some(p=>p.pos[1]<.6 && p.size[1]>1.25)) return;
+  const inset = onDoor.find(p=>p.pos[1]>=.18 && p.pos[1]<.3
+    && p.size[1]>=.5 && p.size[0]>.65 && p.size[0]<.91);
+  const panel = inset ?? door;
+  const face = panel.pos[2]-.5*panel.size[2];
+  const bottom = inset ? inset.pos[1]+.079 : .306;
+  const crest = onDoor.find(p=>p.mesh?.vertices.length===12 && p.size[0]>.62 && p.pos[1]>.51 && p.pos[1]<.84);
+  const top = inset ? inset.pos[1]+inset.size[1]-.113 : crest ? crest.pos[1]-.061 : .868;
+  if (top-bottom<.13) return;
+  const half = inset ? .5*inset.size[0]-.085 : .305;
+  const line = (offset: number, depth: number): Point[] => {
+    const r = half+offset, a = bottom-offset, b = top+offset;
+    return [[-r+.061,a,depth],[r-.061,a,depth],[r,a+.061,depth],[r,b-.061,depth],
+      [r-.061,b,depth],[-r+.061,b,depth],[-r,b-.061,depth],[-r,a+.061,depth]];
+  };
+  for (const side of [-1,1]) {
+    const vertices = [...line(0,-.014),...line(.028*side,.004)];
+    const triangles: Point[] = [];
+    for (let i=0; i<8; i++) {
+      const j = (i+1)%8;
+      const a = side===1 ? i : j, b = side===1 ? j : i;
+      triangles.push([a,b,b+8],[a,b+8,a+8]);
+    }
+    parts.push({shape:'mesh',pos:[x,0,face],size:[1,1,1],mesh:{vertices,triangles},
+      color:side===1 ? '#784120' : '#cd8c50'});
+  }
+}
+
 /** Each cabin owns its entrance position. Stay within the unrotated lot and
  * stop at the front edge, leaving paving and neighbour cells untouched. */
 export function cabin(parts: ModelPart[]): void {
@@ -37,6 +73,19 @@ export function cabin(parts: ModelPart[]): void {
     && p.size[0]>1.38 && p.size[0]<1.72 && p.size[1]>2.2 && p.size[1]<2.4);
   if (!frame) return;
   for (const part of parts.slice()) {
+    const bead = eaveBead(part);
+    if (bead) parts.push(bead);
+    // A fine warm lip on the outward edge of existing window rails.
+    // Follow the actual side or rear window, including projecting bays.
+    if (part.shape==='box' && part.pos[1]>1 && part.pos[1]<1.65 && part.size[0]>.39
+      && part.size[0]<1.13 && part.size[1]>.045 && part.size[1]<.09 && part.size[2]<.08) {
+      const [sx,sy,sz] = part.pos, yaw = part.rotY??0;
+      const d = part.size[2]*.5;
+      if (yaw===-90 || yaw===0 || yaw===180) {
+        const ox = yaw===-90 ? -d : 0, oz = yaw===180 ? -d : yaw===0 ? d : 0;
+        parts.push(box([sx+ox,sy+part.size[1]*.58,sz+oz],[part.size[0]-.03,.022,.019],'#dcaa6e',yaw));
+      }
+    }
     if (part.shape==='mesh' && panes.has(part.color) && part.size[2]<.14 && part.pos[1]>.35) part.color='#447e96';
     // Sills are aligned with the local back (+Z) or side (-X). A
     // stone return follows the actual window depth, including its bay.
@@ -58,6 +107,7 @@ export function cabin(parts: ModelPart[]): void {
   const door = parts.find(p=>p.shape==='mesh' && p.pos[2]<-.6 && p.pos[1]>.04 && p.pos[1]<.09
     && p.size[0]>1.16 && p.size[0]<1.39 && p.size[1]>2);
   if (door) {
+    doorBead(door,parts);
     // Set the kick rail against the actual recessed door, clear of its
     // central ornament and the raised threshold.
     const face = door.pos[2]-door.size[2]*.5;

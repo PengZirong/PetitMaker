@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { detailedModel, structuralGroup } from '../../../view/map3d/assets/craft';
 import { PLANTER } from '../../../view/map3d/assets/sprouting-pot';
-import { PAVILION } from '../../../view/map3d/assets/district';
+import { cabin, PAVILION } from '../../../view/map3d/assets/district';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { getSpec, loadModels } from '../../../view/map3d/models/registry';
@@ -34,6 +34,35 @@ it('retains every cabin contact plane and places low stone landings within each 
     expect(detail.getAttribute('color').array.every(Number.isFinite)).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(snapshot);
     detail.dispose();
+  }
+});
+
+it('seats the gable ridge across the timber and leaves the low door motifs unobstructed', async () => {
+  const ids = ['building-boat-cabin','building-sunset-cabin','building-pine-cabin','building-peach-cabin'];
+  await loadModels(ids);
+  for (const id of ids) {
+    const source = getSpec(id)!.parts;
+    const parts = source.map(p=>({...p}));
+    cabin(parts);
+    const trim = parts.slice(source.length);
+    const gable = trim.find(p=>p.color==='#dbac68');
+    if (id!=='building-peach-cabin') {
+      expect(gable?.mesh?.triangles).toHaveLength(32);
+      const vertices = gable!.mesh!.vertices;
+      for (let i=0; i<vertices.length; i+=3) {
+        expect(vertices[i]![2]).toBeLessThan(.5);
+        expect(vertices[i+1]![2]).toBeGreaterThan(.5);
+        expect(vertices[i+2]![2]).toBeLessThan(.5);
+      }
+    }
+    const rails = trim.filter(p=>p.color==='#784120' || p.color==='#cd8c50');
+    if (id==='building-boat-cabin') expect(rails).toHaveLength(0);
+    else {
+      expect(rails).toHaveLength(2);
+      const y = rails.flatMap(p=>p.mesh!.vertices.map(v=>v[1]));
+      expect(Math.min(...y)).toBeGreaterThan(.24);
+      expect(Math.max(...y)).toBeLessThan(id==='building-sunset-cabin' ? .52 : .93);
+    }
   }
 });
 
@@ -81,4 +110,40 @@ it('bounds the curved slate and ceramic tessellation and keeps source data uncha
     expect(JSON.stringify(getSpec(id))).toBe(source);
     geo.dispose();
   }
+});
+
+it('keeps the three small garden details in the original pick shell and within one model batch', async () => {
+  const ids = ['greenery-colorful-daisy-box', 'furniture-afternoon-garden-table', 'outdoor-rustic-wooden-fence'];
+  await loadModels(ids);
+  for (const id of ids) {
+    const key = 'm:'+id+(id.startsWith('outdoor-') ? '|lone|-' : '');
+    const snapshot = JSON.stringify(getSpec(id));
+    const layer = new AssetLayer({} as THREE.WebGLRenderer,createProximityFade(),()=>{});
+    const geo = groupModelGeometry(key,'full')!;
+    const mat = new THREE.MeshLambertMaterial();
+    const mesh = new THREE.InstancedMesh(geo,mat,1);
+    mesh.name = key;
+    const pick = mesh.raycast;
+    const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
+    layer.update(groups,15);
+    const detail = mesh.geometry;
+    expect(detail,key).not.toBe(geo);
+    expect(mesh.raycast,key).not.toBe(pick);
+    expect(detail.hasAttribute('aObjFade')).toBe(true);
+    expect(Array.isArray(mesh.material)).toBe(false);
+    detail.computeBoundingBox();
+    expect(detail.boundingBox!.min.y,key).toBeCloseTo(geo.boundingBox!.min.y,4);
+    expect(detail.boundingBox!.max.y,key).toBeCloseTo(geo.boundingBox!.max.y,4);
+    const delta = (detail.getAttribute('position').count - geo.getAttribute('position').count)/3;
+    expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -320 : id.startsWith('outdoor-') ? 48 : 0);
+    expect(detail.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    expect(JSON.stringify(getSpec(id))).toBe(snapshot);
+    layer.update(groups,32);
+    expect(mesh.geometry).toBe(geo);
+    layer.dispose();
+    expect(mesh.raycast).toBe(pick);
+    mesh.dispose();
+    mat.dispose();
+  }
+  expect(detailedModel('m:outdoor-rustic-wooden-fence|corner|m')).toBeNull();
 });

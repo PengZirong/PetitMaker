@@ -3,6 +3,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
+import { gardenCraft } from './garden-craft';
 import { districtLandmark } from './district';
 import { detailedModel, structuralGroup } from './craft';
 import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
@@ -163,7 +164,7 @@ export class AssetLayer {
         geometry = groupModelGeometry(key, 'lite') ?? group.geo;
         ensureFadeRadius(geometry);
       }
-      if (geometry !== group.geo && (replacement || flower || districtLandmark(key) || key === 'm:decoration-laneway-streetlamp'
+      if (geometry !== group.geo && (replacement || flower || gardenCraft(key) || districtLandmark(key) || key === 'm:decoration-laneway-streetlamp'
         || key === 'm:building-myhouse'
         || key === 'm:decoration-stone-garden-mossy-rock' || key === 'm:facility-station'
         || key === 'm:furniture-sunflower-lounger')) {
