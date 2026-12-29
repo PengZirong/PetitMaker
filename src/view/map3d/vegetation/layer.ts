@@ -5,6 +5,7 @@ import type { InstanceGroup } from '../layers/object-layer';
 import { hasVisiblePrefix } from '../layers/visible-models';
 import { crown, treeDetail, type TreeDetail } from './trees';
 import { leafPaint } from './leaves';
+import { barkChip, orchardPaint } from './fruit-stock';
 import { varyTrees } from './variation';
 import { treeBounds, windBasis } from './wind';
 import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
@@ -24,7 +25,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
   const base = mat.onBeforeCompile;
   const paint = leafPaint();
   mat.addEventListener('dispose', () => paint.dispose());
-  mat.customProgramCacheKey = () => 'vegetation-v10';
+  mat.customProgramCacheKey = () => 'vegetation-v11';
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -82,6 +83,7 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       }
       vFoliage = smoothstep(.0,.015,aFlex);
       vColor.rgb *= mix(vec3(.91,.98,1.05),vec3(1.12,1.01,.84),variant);
+      ${orchardPaint}
       if (aLeafPaint.z == -1.0) {
         // Give a flowering crown one blush across all its sprays. The
         // pink and cream forms still share the same gold pollen centre.
@@ -102,6 +104,9 @@ function foliageMaterial(fade: ProximityFade, time: THREE.IUniform<number>, wind
       uniform float uSnowDust;
       varying vec3 vLeafPaint;
       uniform sampler2D uLeafPaint;
+    `).replace('#include <color_fragment>', /* glsl */ `
+      #include <color_fragment>
+      ${barkChip}
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
       float bloom = step(.5, -vLeafPaint.z);

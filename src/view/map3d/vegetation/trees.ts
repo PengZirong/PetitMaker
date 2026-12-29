@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { fnv1a32, hashInts01, seedHash01 } from '../../../core/base/hash';
 import { fruitStock } from './fruit-stock';
 import { umbrellaCrown } from './umbrella';
-import { fitTree, PlantShape, radial } from './shapes';
+import { fitTree, FRUIT_SKIN, PlantShape, radial } from './shapes';
 
 // Preserve the catalog's color families and bark while extending the painted range in sunlight.
 // 禾夏花树 and 塔法花树 are flowering trees. Their catalog IDs do not describe fruit.
@@ -459,6 +459,14 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       const fruit = mango
         ? radial(phase + .16 * habit.twist, spread * (1.052 + .055 * size), -height * .532).add(center)
         : radial(phase, spread * (orchard ? 1.02 : .81), -height * (orchard ? .683 : .546)).add(center);
+      if (orchard) {
+        // Lift low fruit and tuck the upper crop closer to its shorter
+        // forks. The stalk and calyx follow the same fruit.
+        const lift = Math.max(0, 1.67 - fruit.y);
+        const upper = THREE.MathUtils.smoothstep(fruit.y, 1.8, 2.18);
+        fruit.add(radial(phase, -.47 * lift - .32 * upper, .77 * lift + .08 * upper));
+        fruit.add(radial(phase + Math.PI / 2, .23 * (size - .5), 0));
+      }
       const stalk = radial(phase, spread * 0.62, height * (mango ? .26 : -.09)).add(center);
       const radius = .181 + .027 * size;
       const pedicel = fruit.clone().add(new THREE.Vector3(0, mango ? radius * 1.23 : .076, 0));
@@ -476,7 +484,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
         g.mango(fruit, radius, phase, detail > 1 ? 8 : 5);
       } else g.tuft(fruit, new THREE.Vector3(.159, .171, .159),
         [ripe.clone().multiplyScalar(0.55), ripe.clone().lerp(new THREE.Color('#ffdda2'), 0.25)],
-        [detail > 1 ? 7 : 5, detail > 1 ? 4 : 3], [0.042]);
+        [detail > 1 ? 7 : 5, detail > 1 ? 4 : 3], [0.042, 0, orchard ? FRUIT_SKIN : 0]);
     }
   }
   return fitTree(g, bounds, boughs);

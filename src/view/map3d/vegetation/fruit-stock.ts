@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { seedHash01 } from '../../../core/base/hash';
-import { PlantShape, radial } from './shapes';
+import { BARK_MARK, FRUIT_SKIN, PlantShape, radial } from './shapes';
 import type { TreeDetail } from './trees';
 
 type Stock = { detail: TreeDetail; seed: number; mango: boolean; flowering?: boolean };
@@ -15,7 +15,6 @@ export function fruitStock(g: PlantShape, fork: THREE.Vector3, bark: THREE.Color
   const sides = fine ? flowering ? 12 : 16 : detail ? 12 : 7;
   const radius = flowering ? .268 : mango ? .482 : .403;
   const phase = seedHash01(seed, 42) * Math.PI * 2;
-  const ridge = new THREE.Color('#ffcf65');
   const rings = !fine ? [0, .22, 1, 2] : flowering ? [0, .145, .396, 1, 2]
     : [0, .113, .242, .37, .49, .515, .615, .644, 1, 2];
   let previous = 0;
@@ -76,9 +75,10 @@ export function fruitStock(g: PlantShape, fork: THREE.Vector3, bark: THREE.Color
           : t === 1 ? .73 + 1.27 * light : t === .644 ? .73
           : t === .49 ? 1 + .76 * (1 - chip) * light : 1;
         color.multiplyScalar(plate);
-        if (cambium) color.lerp(ridge, chip * (t === .515 ? .99 : .48 + .45 * light));
       }
-      const v = g.vertex(p, normal, color, 0);
+      // Rotate the bark grain before interpolation in the vertex shader.
+      // Heights are relative to the fork even after fitting to the catalog.
+      const v = g.vertex(p, normal, color, 0, orchard ? [u, p.y / fork.y, BARK_MARK] : undefined);
       if (!i) first = v;
       if (!j) continue;
       const next = (i + 1) % sides;
@@ -87,3 +87,41 @@ export function fruitStock(g: PlantShape, fork: THREE.Vector3, bark: THREE.Color
     previous = first;
   }
 }
+
+// Keep markings attached to the trunk as the camera turns and instance
+// buffers are compacted. Neither colour choice changes a vertex position.
+export const orchardPaint = /* glsl */ `
+  if (aLeafPaint.z == ${BARK_MARK}) {
+    float age = fract(dot(plant,vec2(.3531,.7247)));
+    float angle = aLeafPaint.x + .89*(variant-.5);
+    float across = sin(angle);
+    float slope = (age-.5)*.46;
+    float offset = .56 + .16*variant + .061*cos(angle);
+    float width = .79 + .41*fract(age + 2.7*variant);
+    vLeafPaint.xy = vec2(across, (aLeafPaint.y - offset - slope*across)/width);
+    vColor.rgb *= vec3(.91,.78,.79) + vec3(.29,.37,.22)*age;
+  } else if (aLeafPaint.z == ${FRUIT_SKIN}) {
+    float sunward = 6.2831853*variant;
+    float cheek = dot(aLeafPaint.xy,vec2(cos(sunward),sin(sunward)));
+    vColor.rgb *= vec3(.83,.76,.72) + vec3(.36,.53,.45)*smoothstep(-.56,.89,cheek);
+    vColor.rgb += vec3(.105,.074,.038)*smoothstep(.61,.98,cheek);
+    vLeafPaint.z = 0.;
+  }
+`;
+
+// The chip has a raised upper rim and two short splinters at one end.
+// Apply it before direct light so that the entire flake receives shadows.
+export const barkChip = /* glsl */ `
+  if (vLeafPaint.z < -.06 && vLeafPaint.z > -.19) {
+    float u = vLeafPaint.x, v = vLeafPaint.y;
+    float tip = smoothstep(.05,.78,u);
+    float halfWidth = .073 - .12*u*u;
+    float edge = halfWidth - abs(v + .016*u - .022*tip);
+    float split = .016 - abs(v + .051 - .044*tip);
+    edge = max(edge, min(split, .072 - .25*abs(u-.52)));
+    float aa = clamp(.0011*vViewPosition.z,.009,.049);
+    float chip = smoothstep(-aa,aa,edge);
+    vec3 core = mix(vec3(.72,.314,.044),vec3(1.,.655,.155),smoothstep(-.053,.044,v));
+    diffuseColor.rgb = mix(diffuseColor.rgb,core,chip);
+  }
+`;

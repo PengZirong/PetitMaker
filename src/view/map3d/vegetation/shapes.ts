@@ -48,6 +48,10 @@ const SHORT_EDGE = [[-.97, .42], [-.86, .77], [-.48, .83], [-.04, .53],
 type LeafPaint = readonly [u: number, v: number, mask: number];
 const UNPAINTED: LeafPaint = [0, 0, 0];
 const BLOSSOM: LeafPaint = [0, 0, -1];
+// The interval between blossoms and unpainted geometry is free on the
+// shared vertex layout. Both marks use the ordinary wood lighting path.
+export const BARK_MARK = -.125;
+export const FRUIT_SKIN = -.25;
 const UP = new THREE.Vector3(0, 1, 0);
 export const radial = (angle: number, radius: number, height: number) =>
   new THREE.Vector3(Math.sin(angle) * radius, height, Math.cos(angle) * radius);
@@ -81,7 +85,7 @@ export class PlantShape {
   tuft(center: THREE.Vector3, size: THREE.Vector3, [base, tip]: [THREE.Color, THREE.Color],
     [sides, bands]: [number, number], [bend, taper = 0, paint = 0, fluting = 1]: [number, number?, number?, number?]): void {
     const start = this.flex.length;
-    const stride = sides + (paint ? 1 : 0);
+    const stride = sides + (paint > 0 ? 1 : 0);
     const current = this.indices;
     for (let j = 0; j <= bands; j++) {
       // Omit the hidden bottom cap of closed, painted crowns in the
@@ -96,8 +100,10 @@ export class PlantShape {
         const p = radial(a, r, h + 0.095 * r * ripple).multiply(size).add(center);
         const norm = radial(a, Math.sin(t * Math.PI), h + 0.36).normalize();
         const c = base.clone().lerp(tip, t * t).multiplyScalar(1 + ripple * 0.085);
-        this.vertex(p, norm, c, bend * (0.7 + 0.3 * t),
-          [i / sides * 2 + center.x + 0.08 * Math.sin(t * 5 + center.z),
+        const cheek = a + center.z;
+        this.vertex(p, norm, c, bend * (0.7 + 0.3 * t), paint === FRUIT_SKIN
+          ? [r * Math.cos(cheek), r * Math.sin(cheek), FRUIT_SKIN]
+          : [i / sides * 2 + center.x + 0.08 * Math.sin(t * 5 + center.z),
             center.z + 1 - t, Math.sin(t * Math.PI) ** 0.35 * paint]);
         if (i === sides) continue;
         const b = start + j * stride + i, next = start + j * stride + (i + 1) % stride;
@@ -125,9 +131,9 @@ export class PlantShape {
         const p = radial(a, width * radius * .946, 0).add(origin);
         const normal = radial(a, width, h + .03).normalize();
         // One cheek catches light, fading towards the stem and tip.
-        const cheek = .5 + .5 * Math.cos(a - phase + .37);
-        const glow = width * (.23 * cheek ** 3 - .09);
-        const k = this.vertex(p, normal, color.clone().multiplyScalar(1 + glow), .042);
+        const cheek = a - phase + .37;
+        const k = this.vertex(p, normal, color, .042,
+          [width * Math.cos(cheek), width * Math.sin(cheek), FRUIT_SKIN]);
         const next = first + j * sides + (i + 1) % sides;
         if (j > 0 && j < rings.length-1) this.indices.push(k, next, k + sides);
         if (j < rings.length-2) this.indices.push(next, next + sides, k + sides);
@@ -378,7 +384,8 @@ export function shadeUnderBoughs(g: THREE.BufferGeometry, boughs: readonly THREE
   const paint = g.getAttribute('aLeafPaint');
   const colors = g.getAttribute('color');
   for (let i = 0; i < positions.count; i++) {
-    if (paint.getZ(i) === 0) continue;
+    const mask = paint.getZ(i);
+    if (mask <= 0 && mask > -.5) continue;
     const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
     let shade = 0;
     for (const { center, radius } of boughs) {

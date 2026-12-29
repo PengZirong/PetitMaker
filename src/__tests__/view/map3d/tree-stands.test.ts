@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { composeInstance } from '../../../view/map3d/layers/object-layer';
+import { BARK_MARK, FRUIT_SKIN } from '../../../view/map3d/vegetation/shapes';
 import { crown } from '../../../view/map3d/vegetation/trees';
 import { varyTrees } from '../../../view/map3d/vegetation/variation';
 
@@ -117,4 +118,26 @@ it('rolls each fruit-tree toe into an arched bark plate without adding faces or 
     geometry.dispose();
   }
   material.dispose();
+});
+
+it('reserves the bark and fruit surface coordinates for the orchard', () => {
+  for (const id of ['tree-mango', 'tree-apple', 'tree-plum', 'tree-avocado', 'tree-peach', 'tree-fir',
+    'tree-flame', 'tree-welcoming-pine', 'tree-dragonblood', 'tree-baobab', 'tree-ginkgo']) {
+    const orchard = ['tree-mango', 'tree-apple', 'tree-plum'].includes(id);
+    const geo = crown(id, box, 2)!;
+    const pos = geo.getAttribute('position');
+    const paint = geo.getAttribute('aLeafPaint');
+    let bark = 0, cheek = 0, lowest = Infinity;
+    for (let i = 0; i < paint.count; i++) {
+      if (paint.getZ(i) === BARK_MARK) bark++;
+      if (paint.getZ(i) === FRUIT_SKIN) {
+        cheek = Math.max(cheek, Math.hypot(paint.getX(i), paint.getY(i)));
+        lowest = Math.min(lowest, pos.getY(i));
+      }
+    }
+    expect(bark).toBe(orchard ? 16 * 10 : 0);
+    expect(cheek > .85).toBe(orchard);
+    if (orchard && id !== 'tree-mango') expect(lowest).toBeGreaterThan(1.25);
+    geo.dispose();
+  }
 });
