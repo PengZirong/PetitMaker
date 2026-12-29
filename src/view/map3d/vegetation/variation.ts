@@ -58,6 +58,18 @@ function orchardHabit(x: number, z: number, apple: boolean, mango: boolean): THR
   const phase = apple ? noise : (x * .15849365 + z * .19098301) / 8 + .06 * noise;
   return fruitHabits[Math.floor((phase - Math.floor(phase)) * fruitHabits.length)]!;
 }
+// Pair upright leaders with wind-pruned and spreading crowns. Phase
+// steps stay out of the same sixth for 2, 3 and 6 cell rows on either
+// axis. Keep the stem on its original site at every detail level.
+const skyline = [
+  new THREE.Vector3(.73, 1, .89), new THREE.Vector3(.97, .89, .84),
+  new THREE.Vector3(.96, .98, 1), new THREE.Vector3(.84, .94, .92),
+  new THREE.Vector3(1, .90, .99), new THREE.Vector3(.87, 1, .78),
+];
+function skylineHabit(x: number, z: number): THREE.Vector3 {
+  const phase = (x * .2098 + z * .2196) / 8 + .051 * hashInts01(174,x,z);
+  return skyline[Math.floor((phase - Math.floor(phase)) * skyline.length)]!;
+}
 const canonical = new THREE.Matrix4();
 const individual = new THREE.Matrix4();
 
@@ -75,6 +87,8 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
   const { mesh, instances } = group;
   const orchard = mesh.name === 'm:tree-apple' || mesh.name === 'm:tree-plum';
   const flowering = mesh.name === 'm:tree-peach';
+  const conifer = mesh.name === 'm:tree-fir';
+  const golden = mesh.name === 'm:tree-ginkgo';
   const mango = mesh.name === 'm:tree-mango';
   const umbrella = mesh.name === 'm:tree-baobab' || mesh.name === 'm:tree-dragonblood'
     || mesh.name === 'm:tree-welcoming-pine';
@@ -89,15 +103,17 @@ export function varyTrees(group: InstanceGroup, restore = false): void {
     // Keep mature orchard crowns closer to their full catalog spread
     // while retaining the four directional habits and trunk heights.
     const noise = hashInts01(36, x, z);
-    const age = flowering || mango || umbrella ? growth(x, z, noise) : noise;
+    const age = flowering || mango || umbrella || conifer || golden ? growth(x, z, noise) : noise;
     const minWidth = orchard ? .95 : mango ? .915 : .88;
     const width = (minWidth + hashInts01(137, x, z) * (1 - minWidth)) * (flowering ? .914 + .086 * age : 1);
-    const height = flowering ? .68 + .32 * age : mango || umbrella ? .81 + .19 * age : .86 + .14 * age;
+    const height = conifer ? .69 + .31 * age : golden ? .76 + .24 * age : flowering ? .68 + .32 * age : mango || umbrella ? .81 + .19 * age : .86 + .14 * age;
     composeInstance(individual, inst, angle + inst.rotationY, width, height);
     // Use the same transforms for the colour pass, picking and shadows.
     if (flowering) {
       individual.scale(flowerHabit(x, z));
-    } else if (umbrella || mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-flame' || mesh.name === 'm:tree-fir') {
+    } else if (golden || conifer) {
+      individual.scale(skylineHabit(x,z));
+    } else if (umbrella || mesh.name === 'm:tree-flame') {
       const shape = Math.floor(hashInts01(64, x, z) * 3);
       if (shape === 0) individual.scale(narrow);
       else if (shape === 1) individual.scale(spreading);

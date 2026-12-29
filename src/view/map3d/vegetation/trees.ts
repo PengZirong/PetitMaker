@@ -319,7 +319,7 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
       + .29 * (seedHash01(seed, i + 32) - .5) : 0;
     const h = form ? form[2] : pine ? 1.64 + 1.95 * layer : 1.78 + rise + 1.74 * layer + 0.19 * (size - 0.5)
       + (fan ? 0.095 * Math.sin(phase * 2.72) : 0);
-    const offset = form ? form[1] : pine ? 0.065 : top ? (mango ? .41 : broad ? .29 : .2) : broad
+    const offset = form ? form[1] : pine ? .077 + .165 * size : top ? (mango ? .41 : broad ? .29 : .2) : broad
       ? .88 + .41 * seedHash01(seed, i + 12) - layer * .36
       : 1.18 - layer * 0.39 + 0.13 * Math.sin(phase * 1.63);
     const center = radial(phase, offset, h);
@@ -423,12 +423,14 @@ export function crown(id: string, bounds: THREE.Box3, detail: TreeDetail): THREE
     if (pine && detail) {
       const count = [0, 7, 15, 23][detail]!;
       for (let k = 0; k < count; k++) {
-        const a = phase + k * 2 * Math.PI / count;
         const v = seedHash01(seed + i, k);
+        const a = phase + (k + .39*(v-.5)) * 2 * Math.PI / count;
+        // Bent tips fall in broken clusters instead of identical rings.
+        const flank = Math.sin(a*3. + phase) * .5 + .5;
         const anchor = radial(a, spread * .86, height * (.11 + v * .16)).add(center);
-        const tip = low.clone().lerp(high, .14 + v * .28);
-        g.drape(anchor, radial(a, spread * .34, -height * (.59 + v * .21)),
-          spread * 4.1 / count, [low, tip], { roll: (v - .5) * .33, bend: h * .023 });
+        const tip = low.clone().lerp(high, .13 + v * .31 + .29*flank);
+        g.drape(anchor, radial(a, spread * (.26 + .22*flank), -height * (.41 + v * .34 + .22*flank)),
+          spread * (3.5 + 1.35*v) / count, [low, tip], { roll: (v - .5) * .33, bend: h * .023 });
       }
     }
     g.castsShadow = false;
