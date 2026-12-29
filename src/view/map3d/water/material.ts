@@ -303,7 +303,7 @@ if (uWaterFlags.x > .5) {
     // cells offshore. Reveal its matching wet foam through the last
     // fraction of a cell, then regain opacity before the deep shelf.
     float crossing = nearBeach+.052*grad.x+.039*grad.y;
-    toeCover = mix(1.,.12+.88*smoothstep(.42,.79,crossing),sea);
+    toeCover = mix(1.,.045+.955*smoothstep(.48,.85,crossing),sea);
     // Carry the wave front around a promontory, letting the retreating
     // film follow the underlying slope instead of cutting a straight line.
     vec2 trace = vec2(.74,.48);
@@ -395,19 +395,19 @@ if (uWaterFlags.x > .5) {
       float signedGap = swellFront+.46*sin(.93*t+direction*.43);
       float gap = abs(signedGap);
       float crestLight = smoothstep(.17,.79,.41+.36*bow+.39*(swell-.5)+.33*crossWave);
-      float waveTip = 1.-smoothstep(.085,.372+aa,gap);
+      float group = smoothstep(.022,.089,footprint);
+      float waveTip = 1.-smoothstep(.052+.033*group,.255+.117*group+aa,gap);
       float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
       float bubbles = mix(.14+.41*lace,.94,bubbleNet);
       float breakerFoam = max(.95*waveTip,wake*bubbles)*(.28+.72*crestLight);
       // A continuous, asymmetric hem binds the broken inner arcs.
       float shoreLip = coast-.78-.29*bow-.32*grad.y;
       float ribbon = 1.-smoothstep(.085,.31+aa,abs(shoreLip));
-      float shoreFoam = max(surf,.83*ribbon) + .21*band*(1.-lace)*wash;
+      float shoreFoam = max(surf,(.37+.32*group+.16*lace)*ribbon) + .17*band*(1.-lace)*wash;
       // Individual cells submerge under the pixel footprint well before
       // the unions of bubbles behind the roller. Carry the same warped
       // sea foam as the beach, at a coarser physical scale. The material
       // only needs these forks within two cells of the travelling lips.
-      float group = smoothstep(.022,.089,footprint);
       float apron = max(1.-smoothstep(.1,1.58,abs(shoreLip-.38)),
                         1.-smoothstep(.24,1.62,abs(signedGap-.44)));
       float forks = 0.;
@@ -415,8 +415,11 @@ if (uWaterFlags.x > .5) {
         float cell = coastFroth(.339*p+vec2(.04*bow,.065*swell),t*.63,.339*footprint);
         forks = cell*apron*group*(.68+.29*lace);
       }
-      surf = max(max(shoreFoam,breakerFoam),forks);
-      surf += group*(1.-surf)*(.26*ribbon+.37*waveTip);
+      float front = max(max(shoreFoam,breakerFoam),forks);
+      front += group*(1.-front)*(.26*ribbon+.37*waveTip);
+      // Do this last. At the sand intersection only the shared foam
+      // may contribute, or the brighter lip ends on a straight mesh edge.
+      surf = mix(surf,front,smoothstep(.56,1.08,nearBeach));
       pool *= 1.-sea*vec3(.26,.21,.14)*(1.-smoothstep(.11,.71,abs(signedGap+.39)));
       seaSpray = sea*coastDetail*(1.-smoothstep(4.8,6.35,coast));
       foam = mix(foam,clamp(surf,0.,1.)*coastDetail,sea);

@@ -6,7 +6,7 @@ const block = (pos: Point, size: Point, color: string): ModelPart => ({shape:'bo
 
 // A vertical extrusion with clipped corners and an optional rolled roof.
 // All glazing wraps the same pillars, including the rear window.
-function coachwork(y: number, height: number, w: number, d: number, color: string, crown = false): ModelPart {
+function coachwork(y: number, height: number, [w,d]: [number, number], color: string, crown = false): ModelPart {
   const mesh: Mesh = {vertices:[],triangles:[]};
   const {vertices,triangles} = mesh;
   function ring(h: number, inset: number) {
@@ -54,10 +54,10 @@ function wheel(side: number, z: number): ModelPart[] {
 }
 
 export function stationBus(parts: ModelPart[]): void {
-  parts.push(coachwork(1.192,1.159,2.94,6,'#f4bb26'),
-    coachwork(2.342,1.27,2.692,5.437,'#ffedbf'),
-    coachwork(2.506,.94,2.732,5.47,'#285568'),
-    coachwork(3.596,.204,2.875,5.714,'#fff3d3',true),
+  parts.push(coachwork(1.192,1.159,[2.94,6],'#f4bb26'),
+    coachwork(2.342,1.27,[2.692,5.437],'#ffedbf'),
+    coachwork(2.506,.94,[2.732,5.47],'#285568'),
+    coachwork(3.596,.204,[2.875,5.714],'#fff3d3',true),
     block([2.9,1.163,.537],[2.987,.158,.128],'#48434a'),
     block([2.9,1.487,.52],[1.38,.405,.066],'#413537'));
   for (const side of [-1,1]) {
