@@ -16,6 +16,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   const glint = new THREE.Color(palette.horizon);
   const pos: number[] = [], colors: number[] = [], indices: number[] = [];
   const forest = new THREE.Color(environment === 'snow' ? '#92b6c8' : '#235e59');
+  const sunlit = new THREE.Color(environment === 'snow' ? '#cee0e5' : '#a39a43');
   const count = 16;
   // The ridge and shrubbery share front-surface depth before fog blending.
   for (const far of [true,false]) for (let id = 0; id < 16; id++) {
@@ -46,13 +47,13 @@ export function reefs(width: number, height: number, environment: RenderProfile[
       const peak = .55*(rand(7)-.5);
       const spur = peak + (peak > 0 ? -.51 : .48);
       const shift = .84*(rand(8)-.5);
-      const high = 2.84+1.67*rand(9);
+      const high = 3.04+2.36*rand(9);
       for (let k=0; k<=12; k++) {
         const x = (k-6 + (k===0 || k===12 ? 0 : .65*(rand(200+k)-.5)))/6;
         const crest = .21+.84*Math.exp(-12*(x-peak)**2)+.55*Math.exp(-26*(x-spur)**2);
         const y = high*crest*Math.sqrt(1-x*x)*(.85+.25*rand(220+k));
         const u = length*(shift+1.61*x);
-        const fog = .63+.18*rand(8);
+        const fog = .58+.21*rand(8);
         const base = cliff.clone().lerp(mist,.84);
         const i = pos.length/3;
         point(u,11,SEA_Y,base);
@@ -100,37 +101,40 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     // Root compact groves on the near shoulder. Interpolate between
     // adjacent ring vertices so the crowns follow the sloping terrain.
     // Gaps, mixed widths and a few tall tips leave the saddle legible.
-    if (id%5 === 3) continue;
+    // On bare islets keep one of the two shoulders exposed.
+    const bare = id%5 === 3;
     // Close shoals appear larger through the beach lens. Keep their
     // scrub low and reserve the taller spires for distant headlands.
-    const scale = .38+.65*THREE.MathUtils.smoothstep(rand(2),.17,.59);
-    const groups = length > 16 ? 3 : 2;
+    const scale = .65+.52*THREE.MathUtils.smoothstep(rand(2),.17,.59);
+    const groups = bare ? 1 : length > 16 ? 3 : 2;
     for (let g=0; g<groups; g++) {
       const anchor = 9 + (g+.08+.84*rand(300+g))*6/groups;
-      const trees = 2+Math.floor(3*rand(310+g));
+      const trees = (bare ? 1 : 2)+Math.floor(3*rand(310+g));
       for (let m=0; m<trees; m++) {
         const pick = (n: number) => rand(400+100*g+10*m+n);
         const t = THREE.MathUtils.clamp(anchor + (m-(trees-1)*.5)*(.24+.22*pick(1)),8,15);
-        const ring = rand(320+g) < .37 ? 5 : 4;
+        const ring = m === 0 || rand(320+g) < .47 ? 5 : 4;
         const a = 3*(offset+ring*count+Math.floor(t));
         const at = (axis: number) => THREE.MathUtils.lerp(pos[a+axis]!,pos[a+axis+3]!,t-Math.floor(t));
         const u = at(across ? 0 : 2)-center;
         const v = sign*at(across ? 2 : 0)-distance;
-        const y = Math.max(SEA_Y+.02,at(1)-.57);
-        const spire = scale > .72 && pick(2)<.27;
+        const y = Math.max(SEA_Y+.02,at(1)-.34);
+        const spire = scale > .78 && pick(2)<.34;
         const radius = scale*Math.min(.16*length,(spire ? .53 : .93)+.68*pick(3));
-        const h = .24+scale*(.62+.94*pick(4)+(spire ? .51 : 0));
+        const h = .39+scale*(.76+1.13*pick(4)+(spire ? .85 : 0));
+        // A cool understorey with a few warm deciduous crowns.
         const tone = forest.clone().lerp(turf,pick(5));
+        if (!spire && pick(8) > .49) tone.lerp(sunlit,.27+.48*pick(9));
         const start = pos.length/3;
         for (let j=0; j<2; j++) for (let k=0; k<5; k++) {
           const a = phase+k*2*Math.PI/5+pick(6);
           const r = radius*(j ? (spire ? .39 : .72) : 1);
           const tint = tone.clone().multiplyScalar(.69+.4*j+.16*Math.cos(a))
-            .lerp(mist,.14+.22*rand(2)+.08*pick(7));
+            .lerp(mist,.075+.19*rand(2)+.073*pick(7));
           const shoulder = (spire ? .55 : .82)+.075*Math.cos(2*a+phase);
           point(u+r*Math.cos(a),v+.74*r*Math.sin(a),y+j*h*shoulder,tint);
         }
-        point(u+.22*radius*Math.sin(phase),v,y+h,tone.lerp(mist,.27+.22*rand(2)));
+        point(u+.22*radius*Math.sin(phase),v,y+h,tone.lerp(mist,.14+.21*rand(2)));
         for (let k=0; k<5; k++) {
           const a = start+k, b = start+(k+1)%5;
           const [p,q] = facing ? [b,a] : [a,b];
@@ -164,7 +168,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     update(camera: THREE.PerspectiveCamera, distance: number) {
       const pitch = Math.asin(THREE.MathUtils.clamp(camera.matrixWorld.elements[9]!, -1, 1));
       const upper = THREE.MathUtils.radToDeg(pitch) - camera.getEffectiveFOV()/2;
-      material.opacity = .67 * (1-THREE.MathUtils.smoothstep(upper, 5, 13))
+      material.opacity = .74 * (1-THREE.MathUtils.smoothstep(upper, 5, 13))
         * (1-THREE.MathUtils.smoothstep(distance, 34, 57));
       mesh.visible = material.opacity > .005;
     },
