@@ -73,6 +73,11 @@ function softenLambert(): void {
         // A smooth remap fixes both endpoints, including the sea horizon.
         fogFactor *= 1.-.46*(1.-fogFactor)*(1.-.46*lowMist);
         fogFactor += (.017+.081*lowMist) * nearVeil * (1.-fogFactor);
+        #ifdef HQ_SHELF
+          // Water below the low mist still needs contrast between the
+          // bright crests. Preserve the near and far endpoints exactly.
+          fogFactor -= .68*seaSpray*fogFactor*(1.-fogFactor);
+        #endif
         #ifdef HQ_PIER
           // Retain contrast above the water line on the long pier.
           // Leave the wake, the foot of the supports and the far limit
