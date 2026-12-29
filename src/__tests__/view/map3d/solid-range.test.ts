@@ -24,3 +24,38 @@ it('checks every live placement and offset fade group before omitting the distan
   mesh.dispose();
   mat.dispose();
 });
+
+it('uses the actual radius on unit, stretched and sheared placements', () => {
+  const geo = new THREE.BoxGeometry();
+  geo.setAttribute('aObjFade', new THREE.Float32BufferAttribute([0,0,0,3, 0,0,0,3],4));
+  const mat = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, mat, 1);
+  const fade = createProximityFade(), eye = new THREE.Vector3(7,0,0);
+  expect(outsideFade(mesh,geo,fade,eye)).toBe(true);
+  mesh.setMatrixAt(0,new THREE.Matrix4().makeScale(1,1.5,.7));
+  expect(outsideFade(mesh,geo,fade,eye)).toBe(false);
+  const shear = new THREE.Matrix4();
+  shear.elements[4] = 1;
+  mesh.setMatrixAt(0,shear);
+  // The longest column is now sqrt(2), making the threshold 7.293...
+  expect(outsideFade(mesh,geo,fade,eye)).toBe(false);
+  eye.x = 7.4;
+  expect(outsideFade(mesh,geo,fade,eye)).toBe(true);
+  geo.dispose();
+  mesh.dispose();
+  mat.dispose();
+});
+
+it('follows a rotating group rather than inflating the entire model', () => {
+  const geo = new THREE.BoxGeometry();
+  geo.setAttribute('aObjFade', new THREE.Float32BufferAttribute([0,0,0,-1, 5,0,0,.5],4));
+  const mat = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo, mat, 1);
+  const fade = createProximityFade(), eye = new THREE.Vector3(4,0,0);
+  expect(outsideFade(mesh,geo,fade,eye)).toBe(false);
+  mesh.setMatrixAt(0,new THREE.Matrix4().makeRotationY(Math.PI));
+  expect(outsideFade(mesh,geo,fade,eye)).toBe(true);
+  geo.dispose();
+  mesh.dispose();
+  mat.dispose();
+});

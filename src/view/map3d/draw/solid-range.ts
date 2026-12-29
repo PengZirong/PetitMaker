@@ -1,38 +1,45 @@
 import * as THREE from 'three';
 import type { ProximityFade } from './proximity-fade';
 
-// Bound *every* fade group, including offset doors and roof panels, about
-// the model origin. Use live matrices, since dragging, growing and hiding
-// instances do not necessarily update the saved placements.
-const reach = new WeakMap<THREE.BufferGeometry, number>();
+// Fade origins are constant across each part. Keep one sphere per run
+// before attribute upload, including any offset doors and roof panels.
+const groups = new WeakMap<THREE.BufferGeometry, THREE.Sphere[]>();
 const matrix = new THREE.Matrix4(), center = new THREE.Vector3();
 
 export function outsideFade(mesh: THREE.InstancedMesh, geometry: THREE.BufferGeometry,
   fade: ProximityFade, eye?: THREE.Vector3): boolean {
   if (!eye || fade.uniforms.uFadeMode.value !== 0) return false;
-  let radius = reach.get(geometry);
-  if (radius === undefined) {
+  let ranges = groups.get(geometry);
+  if (!ranges) {
     const attr = geometry.getAttribute('aObjFade');
     if (!attr?.count) return false;
-    radius = 0;
+    ranges = [];
     for (let i = 0; i < attr.count; i++) {
-      if (attr.getW(i) < 0) continue;
-      radius = Math.max(radius, center.fromBufferAttribute(attr, i).length() + attr.getW(i));
+      const radius = attr.getW(i);
+      if (radius < 0) continue;
+      center.fromBufferAttribute(attr, i);
+      const last = ranges[ranges.length - 1];
+      if (last && last.radius === radius && last.center.equals(center)) continue;
+      ranges.push(new THREE.Sphere(center.clone(),radius));
     }
-    reach.set(geometry, radius);
+    groups.set(geometry,ranges);
   }
   mesh.updateWorldMatrix(true, false);
-  // The shader scales the group centre with the world matrix, but its
-  // radius with the instance alone. Bound both by the Frobenius norm
-  // (also safe for skewed instance matrices).
   if (!mesh.matrixWorld.equals(identity)) return false;
   const start = fade.uniforms.uFadeRange.value.y + .05;
   for (let i = 0; i < mesh.count; i++) {
+    // Match the vertex shader: transform the centre with the complete
+    // live placement and scale only the radius by its longest column.
+    // This remains valid for skew and non-uniform growth and avoids
+    // treating an ordinary unit placement as sqrt(3) times its size.
     mesh.getMatrixAt(i, matrix);
-    const e = matrix.elements;
-    const extent = start + radius * Math.sqrt(
-      e[0]**2 + e[1]**2 + e[2]**2 + e[4]**2 + e[5]**2 + e[6]**2 + e[8]**2 + e[9]**2 + e[10]**2);
-    if (!(center.setFromMatrixPosition(matrix).distanceToSquared(eye) > extent * extent)) return false;
+    const scale = matrix.getMaxScaleOnAxis();
+    for (const range of ranges) {
+      if (range.center.lengthSq() === 0) center.setFromMatrixPosition(matrix);
+      else center.copy(range.center).applyMatrix4(matrix);
+      const extent = start + range.radius * scale;
+      if (!(center.distanceToSquared(eye) > extent * extent)) return false;
+    }
   }
   return true;
 }
