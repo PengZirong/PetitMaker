@@ -4,7 +4,8 @@ import { outsideFade } from '../draw/solid-range';
 import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
-import { outingCraft } from './outings';
+import { campMaterial, hearthDepth } from './camp-material';
+import { bonfireKey, campCraft, outingCraft } from './outings';
 import { gardenCraft } from './garden-craft';
 import { districtLandmark } from './district';
 import { detailedModel, structuralGroup } from './craft';
@@ -19,6 +20,10 @@ export class AssetLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
   private materials = new Map<Surface, THREE.Material>();
   private solids = new Map<Surface, THREE.Material>();
+  private hearth?: THREE.Material;
+  private lantern?: THREE.Material;
+  private fireDepth?: THREE.MeshDepthMaterial;
+  private fireCaster?: {mesh: THREE.Mesh; prior?: THREE.Material};
   private flowerShadows = new FlowerShadows();
   private rockDepth?: THREE.MeshDepthMaterial;
   private rockCasters = new Map<THREE.InstancedMesh, THREE.Material | undefined>();
@@ -63,7 +68,12 @@ export class AssetLayer {
 
   constructor(private renderer: THREE.WebGLRenderer, private fade: ProximityFade, private invalidate: () => void) {}
 
-  private surface(key: string, solid: boolean): THREE.Material {
+  private surface(key: string, detail: boolean, solid: boolean): THREE.Material {
+    if (detail && campCraft(key)) {
+      this.atlas ??= finishAtlas();
+      return key === bonfireKey ? (this.hearth ??= campMaterial(this.fade,this.atlas,this.breeze,true))
+        : (this.lantern ??= campMaterial(this.fade,this.atlas,this.breeze,false));
+    }
     const finish = surfaceOf(key);
     const pool = solid ? this.solids : this.materials;
     let mat = pool.get(finish);
@@ -139,6 +149,7 @@ export class AssetLayer {
     // very long lenses. Lite never supplies an eye inside this range.
     const lensScale = THREE.MathUtils.clamp(Math.tan(fov * Math.PI / 360) / Math.tan(55 * Math.PI / 360), .69, 1.18);
     let recast = false;
+    let fireMesh: THREE.Mesh | undefined;
     this.animated = false;
     for (const [key, group] of groups) {
       const flower = gardenFlower(key);
@@ -175,15 +186,24 @@ export class AssetLayer {
         this.keepCatalogPick(group);
       }
       if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
-      if (this.breeze.value.y && range < 27 && (flower || key === 'm:decoration-green-street-patio-umbrella')) this.animated = true;
+      if (key === bonfireKey && !replacement && range < 27 && geometry !== group.geo) fireMesh = group.mesh;
+      if (this.breeze.value.y && range < 27 && (flower || group.mesh === fireMesh || key === 'm:decoration-green-street-patio-umbrella')) this.animated = true;
       if (flower) this.flowerShadows.update(group.mesh, range < 27);
       group.mesh.material = flower
         ? range < 27 ? (this.petals ??= flowerMaterial(this.fade, this.breeze)) : this.originals.get(group)!
-        : replacement?.material ?? this.surface(key, geometry !== group.geo && outsideFade(group.mesh, geometry, this.fade, eye));
+        : replacement?.material ?? this.surface(key, range < 27 && geometry !== group.geo,
+          geometry !== group.geo && outsideFade(group.mesh, geometry, this.fade, eye));
       if (group.mesh.geometry !== geometry) {
         recast ||= group.mesh.castShadow;
         group.mesh.geometry = geometry;
         group.boundsStale = true;
+      }
+    }
+    if (this.fireCaster?.mesh !== fireMesh) {
+      this.restoreFire();
+      if (fireMesh) {
+        this.fireCaster = {mesh:fireMesh,prior:fireMesh.customDepthMaterial};
+        fireMesh.customDepthMaterial = this.fireDepth ??= hearthDepth();
       }
     }
     for (const [mesh, previous] of this.rockCasters) {
@@ -202,7 +222,16 @@ export class AssetLayer {
     }
   }
 
+  private restoreFire(): void {
+    if (this.fireCaster) this.fireCaster.mesh.customDepthMaterial = this.fireCaster.prior;
+    this.fireCaster = undefined;
+  }
+
   dispose(): void {
+    this.restoreFire();
+    this.fireDepth?.dispose();
+    this.hearth?.dispose();
+    this.lantern?.dispose();
     this.disposed = true;
     for (const [mesh, previous] of this.rockCasters) mesh.customDepthMaterial = previous;
     this.rockCasters.clear();
