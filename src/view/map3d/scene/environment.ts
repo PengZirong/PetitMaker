@@ -79,10 +79,11 @@ function softenLambert(): void {
           fogFactor -= .68*seaSpray*fogFactor*(1.-fogFactor);
         #endif
         #ifdef HQ_PIER
-          // Retain contrast above the water line on the long pier.
-          // Leave the wake, the foot of the supports and the far limit
-          // in the same mist as the surrounding sea.
-          fogFactor -= .49 * fogFactor * (1.-fogFactor) * smoothstep(.08,.86,hazeSite.y);
+          // Fade the vertical veil up from the wet end of the piles,
+          // including the lower half of the ramp in the dry-air band.
+          // Preserve the horizon and the immediate foreground.
+          float pierAir = smoothstep(-.42,.63,hazeSite.y);
+          fogFactor -= (.39+.52*pierAir)*fogFactor*(1.-fogFactor);
         #endif
       #endif
     `);

@@ -340,7 +340,8 @@ if (uWaterFlags.x > .5) {
       * (.31+.97*smoothstep(.22,.74,swell+.42*grad.y));
     // Outside the furthest crest and its wake all terms below vanish.
     // Keep the low-frequency swell and sky reflections in open water.
-    if (coast < 6.4 && swellDetail > 0.) {
+    float coastDetail = 1.-smoothstep(.16,.42,footprint);
+    if (coast < 6.4 && coastDetail > 0.) {
       // Angled broken waves roll ashore. Suppress details smaller than a pixel.
       float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
       float bore = coast*3.34 + t*2.14 + crossSea;
@@ -402,10 +403,23 @@ if (uWaterFlags.x > .5) {
       float shoreLip = coast-.78-.29*bow-.32*grad.y;
       float ribbon = 1.-smoothstep(.085,.31+aa,abs(shoreLip));
       float shoreFoam = max(surf,.83*ribbon) + .21*band*(1.-lace)*wash;
-      surf = max(shoreFoam,breakerFoam);
+      // Individual cells submerge under the pixel footprint well before
+      // the unions of bubbles behind the roller. Carry the same warped
+      // sea foam as the beach, at a coarser physical scale. The material
+      // only needs these forks within two cells of the travelling lips.
+      float group = smoothstep(.022,.089,footprint);
+      float apron = max(1.-smoothstep(.1,1.58,abs(shoreLip-.38)),
+                        1.-smoothstep(.24,1.62,abs(signedGap-.44)));
+      float forks = 0.;
+      if (apron > 0. && group > 0.) {
+        float cell = coastFroth(.339*p+vec2(.04*bow,.065*swell),t*.63,.339*footprint);
+        forks = cell*apron*group*(.68+.29*lace);
+      }
+      surf = max(max(shoreFoam,breakerFoam),forks);
+      surf += group*(1.-surf)*(.26*ribbon+.37*waveTip);
       pool *= 1.-sea*vec3(.26,.21,.14)*(1.-smoothstep(.11,.71,abs(signedGap+.39)));
-      seaSpray = sea*swellDetail*(1.-smoothstep(4.8,6.35,coast));
-      foam = mix(foam,clamp(surf,0.,1.)*swellDetail,sea);
+      seaSpray = sea*coastDetail*(1.-smoothstep(4.8,6.35,coast));
+      foam = mix(foam,clamp(surf,0.,1.)*coastDetail,sea);
     } else foam *= 1.-sea;
   }
   #endif
