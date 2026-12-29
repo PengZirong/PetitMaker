@@ -155,6 +155,24 @@ for(const map of maps){
  writeFileSync(base+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...metrics},null,2))
  console.log(base,metrics.width,metrics.height,metrics.calls,metrics.fps)
  if(metrics.width!==Number(process.env.WIDTH||1920)||metrics.height!==Number(process.env.HEIGHT||1080))throw Error("Unexpected canvas size")
+ // An overview's stale near plane once dropped dense stands to a distant
+ // proxy for exactly one frame. Recheck the chosen mesh after fitting the
+ // camera, without submitting an extra draw or modifying the recorded image.
+ if(process.env.CHECK_LOD && mode==='hq')await page.evaluate(async()=>{
+   const s=liveScene(),layer=s.vegetation
+   if(!layer || !s.profile.trees)return
+   const {treeDetail}=await import('/src/view/map3d/vegetation/trees.ts')
+   const d=s.controls.getDistance()
+   const detail=treeDetail(s.lite?Math.max(35,d):d*(s.profile.ultra ? .62 : 1))
+   layer.range.reset()
+   for(const [key,group] of s.instances.groups){
+     if(!key.startsWith('m:tree-')||!group.mesh.count)continue
+     const level=layer.range.forGroup(group,s.camera,detail)
+     const id=key.slice(2)+'/'+level
+     if(!layer.cache.has(id)||layer.cache.get(id)&&layer.cache.get(id)!==group.mesh.geometry)
+       throw Error('Unstable first-frame detail for '+id)
+   }
+ })
  const pose=JSON.stringify([metrics.matrix,metrics.projection])
  if(matrix&&matrix!==pose)throw Error('Camera moved')
  matrix=pose
