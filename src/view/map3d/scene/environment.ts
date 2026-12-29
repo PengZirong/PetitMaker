@@ -71,8 +71,8 @@ function softenLambert(): void {
                        * (1.-smoothstep(.33,.72,petitDistance));
         // Fade the near half of the linear fog shoulder more slowly.
         // A smooth remap fixes both endpoints, including the sea horizon.
-        fogFactor *= 1.-.31*(1.-fogFactor)*(1.-.55*lowMist);
-        fogFactor += (.034+.096*lowMist) * nearVeil * (1.-fogFactor);
+        fogFactor *= 1.-.46*(1.-fogFactor)*(1.-.46*lowMist);
+        fogFactor += (.017+.081*lowMist) * nearVeil * (1.-fogFactor);
       #endif
     `);
   }

@@ -146,7 +146,7 @@ export class PlantShape {
       const ambient = j === 0 ? .56 : j === 1 ? 1.08 : j === 2 ? .88 : .64;
       // Three rounded buttresses meet a single, continuous soil line.
       // The second ring projects farthest before rolling into the waist.
-      const relief = lobed ? (j === 0 ? .144 : j === 1 ? .217 : j === 2 ? .116 : .056) : j ? .056 : .14;
+      const relief = lobed ? (j === 0 ? .252 : j === 1 ? .248 : j === 2 ? .116 : .056) : j ? .056 : .14;
       const slope = lobed && j < 3 ? (j === 0 ? -.22 : .39) : j === 0 ? .33 : .07;
       for (let i = 0; i < sides; i++) {
         const a = i * Math.PI * 2 / sides + j * .084;
@@ -154,7 +154,10 @@ export class PlantShape {
         const point = radial(a, radius * (1 + grain * relief), 0).add(center);
         const ridge = lobed ? relief * (1.12 * Math.sin(4 * a) - 2.16 * Math.cos(3 * a + .61)) : grain * .15;
         const normal = radial(a + ridge, 1, slope).normalize();
-        const color = bark.clone().multiplyScalar(ambient * (1 + .25 * grain));
+        // Root valleys occlude skylight close to the ground. Fade that
+        // contact tone before the first fork, even on a deep trunk.
+        const contact = lobed && j < 2 ? (j ? .74 : .47) + .19*grain : 1;
+        const color = bark.clone().multiplyScalar(ambient * contact * (1 + .25 * grain));
         color.r *= 1 + .08 * Math.cos(a + j);
         this.vertex(point, normal, color, 0);
         if (j > 0) {

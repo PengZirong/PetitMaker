@@ -103,6 +103,13 @@ it('keeps clustered wildflowers inside their tile in a full gust and clears edit
     }
     return roots;
   };
+  let displaced = 0;
+  for (let i = 0; i < flowers.count; i++) {
+    flowers.getMatrixAt(i,matrix);
+    const [x,z] = [matrix.elements[12],matrix.elements[14]];
+    if (Math.hypot(x-Math.round(x),z-Math.round(z)) > .12) displaced++;
+  }
+  expect(displaced).toBeGreaterThan(.25*flowers.count);
   const neighbours = tiles();
   const roots = [...neighbours];
   const grouped = roots.filter(id => [1,-1,144,-144].some(offset => neighbours.has(id+offset)));

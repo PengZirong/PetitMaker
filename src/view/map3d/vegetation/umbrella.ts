@@ -71,9 +71,17 @@ export function umbrellaCrown(id: UmbrellaTree, bounds: THREE.Box3, detail: Tree
   const shoulder = waist.clone().lerp(fork, .72);
   shoulder.x += pine ? .14 : -.06;
   const base: [THREE.Vector3, number][] = [[new THREE.Vector3(), root]];
-  if (detail > 1) base.push([waist.clone().multiplyScalar(.32), root * 1.10]);
+  if (detail > 1) base.push([waist.clone().multiplyScalar(.32), root * 1.135]);
   g.trunk([...base, [waist, root * .79], [shoulder, neck * .92],
     [fork, neck * 1.11], [leader, .11]], wood, detail > 1);
+  if (detail > 1 && id === 'tree-baobab') {
+    g.castsShadow = false;
+    const green = new THREE.Color('#41672a'), lime = new THREE.Color('#c3d65a');
+    for (const a of [.93, 3.21, 5.24]) {
+      g.leaf(radial(a,.652,0), radial(a+.64,.159,.174+.067*Math.cos(a)), .074, [green,lime], [.018]);
+    }
+    g.castsShadow = true;
+  }
   // Five unequal lower limbs, a shoulder and a leader. Leave windows
   // between shoulders, especially where the pale dragon forks divide.
   for (let i = 0; i < 7; i++) {

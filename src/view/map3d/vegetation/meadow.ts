@@ -29,14 +29,14 @@ function wildflowers(g: PlantShape, deep: THREE.Color, light: THREE.Color): void
     const yaw = 1.57 * i + .24 * Math.sin(i*4);
     const head = radial(yaw, .146 + i*.014, [.28, .19, .245, .155][i]!);
     const bend = .16 * head.y;
-    const root = radial(yaw,.044,0);
-    g.leaf(root, head.clone().sub(root), .092, [deep,light], [bend]);
+    const root = radial(yaw,.015,0);
+    g.leaf(root, head.clone().sub(root), .118, [deep.clone().multiplyScalar(.42),light], [bend]);
     const hub = g.vertex(head, new THREE.Vector3(0,1,0), pollen, bend, [.13,0,0]);
     const sides = i % 2 ? 6 : 8;
     for (let j = 0; j < sides; j++) {
       const angle = 2 * Math.PI * j / sides + i;
       const t = hashInts01(seed,i,j);
-      const r = (j % 2 ? .159 : .228) * (.91 + .09*t);
+      const r = (j % 2 ? .119 : .174) * (.77 + .23*t);
       const point = radial(angle,r,.052*t + .022*Math.sin(angle + yaw)).add(head);
       g.vertex(point, radial(angle,.33,1).normalize(), pollen.clone().lerp(lemon,.54 + .46*t),
         bend + .004, [.54 + .46*t,0,0]);
@@ -261,9 +261,9 @@ export class Meadow {
         if (spray) {
           const y = grassHeight(state, this.blocked, x, z);
           if (y === null) continue;
-          const flowers = density > 1.53;
+          const flowers = density > 1.53 && hashInts01(seed+24,x,z) > .14;
           const patch = this.batch(flowers ? 'flowers' : 'sedge');
-          const size = flowers ? .79 + .20*Math.min(1,(density-1.53)*2.7)
+          const size = flowers ? .48 + .32*hashInts01(seed+23,x,z) + .077*Math.min(1,(density-1.53)*2.7)
             : .73 + .26*hashInts01(seed+14,x,z);
           const rise = size*(.65+.20*sweep+.35*(hashInts01(seed+18,x,z)-.5));
           m.makeRotationY(6.28*hashInts01(seed+13,x,z));
@@ -271,7 +271,9 @@ export class Meadow {
           const lean = (flowers ? .048 : .134)*(hashInts01(seed+21,x,z)-.5);
           m.elements[4] += lean;
           m.elements[6] += .53*lean;
-          const jitter = flowers ? .036 : .072;
+          // Smaller sprays have more room to move off the grid. Reserve
+          // the outer .42 radii for a leaning stem in a full gust.
+          const jitter = flowers ? .92 - .84*size : .072;
           m.setPosition(wx+jitter*(hashInts01(seed+16,x,z)-.5),y,wz+jitter*(hashInts01(seed+17,x,z)-.5));
           patch.add(m);
         }

@@ -87,13 +87,14 @@ bool useDepth = uFinish.x > 0. || uFinish.y > 0.;
 float z = useDepth ? linearDistance(uv) : 51.;
 float fadeAO = 0.;
 float contour = 0.;
+float contact = 0.;
 vec2 slope = vec2(0.);
 vec2 right = vec2(0.);
 float radiusPx = clamp(.147 * uFocal / (max(1.,z) * uTexel.y), 2., 13.);
 // At 51 cells both contour and occlusion have reached zero.
 if (z < 51.) {
   // Reconstruct the local slope from the shallower of two one-sided differences.
-   // Never borrow a derivative across a foreground silhouette.
+  // Never borrow a derivative across a foreground silhouette.
   vec2 dx = vec2(uTexel.x,0.);
   vec2 dy = vec2(0.,uTexel.y);
   vec2 left = z - vec2(linearDistance(uv-dx),linearDistance(uv-dy));
@@ -112,6 +113,13 @@ if (z < 51.) {
   float solid = smoothstep(.072,.228,abs(level));
   contour *= solid;
   fadeAO *= mix(.04,1.,solid);
+  // Ground side of the same four samples. Reject a foreground canopy
+  // and the waterline. A zero second difference leaves a planar slope
+  // untouched even if the camera skims along it.
+  vec2 rise = max(left,-right);
+  vec2 foot = smoothstep(vec2(.014),vec2(.084),min(rise,left-right))
+            * (1.-smoothstep(vec2(.135),vec2(.31),rise));
+  contact = max(foot.x,foot.y)*solid*fadeAO*uFinish.y;
 }
 float shadow = 0.;
 vec3 halo = vec3(0.);
@@ -151,7 +159,7 @@ for (int i=0; i<taps; i++) {
 }
 // Project a constant world-space occluder through the active lens. Keep
 // the sky contribution slightly cooler in creases and under foliage.
-vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,1.13*shadow / float(taps)));
+vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,1.13*shadow / float(taps) + .21*contact));
 pigment *= 1. - contour * uFinish.x * vec3(.42,.54,.59);
 outgoingLight = (pigment + halo * uFinish.z * (2./float(taps))) * uFinish.w;
 #include <opaque_fragment>
