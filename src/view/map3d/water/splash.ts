@@ -22,7 +22,7 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
     const lip = a[0]*out[0]+a[1]*out[1];
     const pulseAt = (u: number) => fallPulse((a[0]+(b[0]-a[0])*u)*out[1] -
       (a[1]+(b[1]-a[1])*u)*out[0],lip,top);
-    const quad = (kind: number, phase: number, left: number, right: number) => {
+    const quad = (kind: number, phase: number, left: number, right: number, bank?: 0 | 1) => {
       const start = positions.length / 3;
       for (let j = 0; j < 4; j++) {
         const x = j === 1 || j === 2 ? 1 : 0, y = j > 1 ? 1 : 0;
@@ -37,13 +37,17 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
           const q = u*(foot.length-1), lo = foot[Math.floor(q)]!, hi = foot[Math.ceil(q)]!;
           const fx = lo[0]+(hi[0]-lo[0])*(q%1), fz = lo[1]+(hi[1]-lo[1])*(q%1);
           strike = fx*out[0] + fz*out[1] - lip;
-          sx = fx-out[0]*strike;
-          sz = fz-out[1]*strike;
+          // The bank end of the feather reaches the original water
+          // boundary, while its other end shares the actual jet foot.
+          if (x !== bank) {
+            sx = fx-out[0]*strike;
+            sz = fz-out[1]*strike;
+          }
         }
         const reach = Math.min(1.64, strike + .34 + head * spread * (.38 + .62*pulse));
         const forward = kind ? strike + .023 + .083*phase : y * reach;
         positions.push(sx + out[0]*forward, landing+.017, sz + out[1]*forward);
-        properties.push(x,y,kind ? phase : strike / reach,kind);
+        properties.push(bank === undefined ? x : x === bank ? -1 : 0,y,kind ? phase : strike / reach,kind);
         pulses.push(pulse);
         normals.push(out[0],out[1]);
       }
@@ -52,6 +56,15 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
     // Match the four columns of the curved sheet, then give the high discharge
     // areas clusters of raised foam lobes in the same draw as the spray.
     for (let i = 0; i < 4; i++) quad(0,0,i/4,(i+1)/4);
+    // A closed bank tucks the last jet inward. Extend its foam into
+    // the vacated sliver. A stepped join differs only downstream, so
+    // its two impact heights never pick up a second strip here.
+    if (foot) {
+      const lateral = (p: typeof a, q: typeof a) =>
+        (p[0]-q[0])*out[1] - (p[1]-q[1])*out[0];
+      if (Math.abs(lateral(a,foot[0]!)) > 1e-5) quad(0,0,0,0,0);
+      if (Math.abs(lateral(b,foot[foot.length-1]!)) > 1e-5) quad(0,0,1,1,1);
+    }
     for (let i = 1; i <= count; i++) {
       const seed = Math.sin(i * 13.57 + a[0] * 71.81 + a[1] * 48.53) * 3917.41;
       const phase = seed - Math.floor(seed);
@@ -171,6 +184,12 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           float core = max(contact*(.84+.12*churn),foam*(.82+.18*power));
           opacity = max(core,max(lace*detail,bubbles*.64)*(.39+.61*power));
           opacity *= 1.-smoothstep(.72,1.,travel);
+          // Beyond the tucked footprint, blend against the bank and
+          // round off the free end faster than the impact itself.
+          if (vDrop.x < 0.) {
+            float side = -vDrop.x*(1.+.82*max(0.,travel)+.058*fold);
+            opacity *= 1.-smoothstep(.24,.90,side);
+          }
           whitewater *= mix(vec3(1.),vec3(.53,.84,.79),smoothstep(-.06,.24,ring));
           whitewater *= mix(vec3(1.07,1.02,1.),vec3(.77,.932,1.),contact);
         }

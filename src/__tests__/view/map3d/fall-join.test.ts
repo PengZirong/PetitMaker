@@ -84,6 +84,19 @@ describe('adjacent waterfall profiles', () => {
       const plain = splashGeometry([{...jet,rims:undefined}]);
       expect(foam.index!.count).toBeLessThanOrEqual(plain.index!.count);
       const p = foam.getAttribute('position'), uv = foam.getAttribute('aDrop');
+      const feather: number[] = [];
+      for (let k=16;k<p.count;k++) if (uv.getX(k)<0) {
+        expect(uv.getW(k)).toBe(0);
+        feather.push(p.getX(k));
+      }
+      // Only the two outer jets tuck against a real bank. The centre
+      // owns two shifted joins but neither may be feathered across.
+      if (jet.joins?.length===2) expect(feather).toHaveLength(0);
+      else {
+        expect(feather).toHaveLength(2);
+        expect(feather[0]).toBe(feather[1]);
+        expect([jet.a[0],jet.b[0]]).toContain(feather[0]);
+      }
       const lobes: number[] = [];
       for (let j=16;j<p.count;j+=4) if (uv.getW(j)===3) lobes.push(p.getX(j));
       for (const i of [0,14]) {
