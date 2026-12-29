@@ -67,14 +67,20 @@ await page.evaluate(async quality=>{
 },process.env.QUALITY||'full')
 for(const map of maps){
  const start=Date.now()
- if(map!=='0')await page.evaluate(async raw=>{
+ if(map!=='0')await page.evaluate(async ({raw,park})=>{
  const {parseSave}=await import('/src/io/save/parse.ts')
  const {loadParsedSave}=await import('/src/io/save/open-save.ts')
  const {createDefaultRegistry}=await import('/src/rules/index.ts')
  const {state,unknownItems}=loadParsedSave(parseSave(raw))
  if(unknownItems)throw Error('Unknown objects')
  store.getState().loadMap(state,createDefaultRegistry())
- },read(map))
+ // When replaying a large archive start at the first review position.
+ // The normal capture path below still reapplies each exact lens.
+ if(park){
+   const {set3DCamera}=await import('/src/view/map3d/scene/renderer-registry.ts')
+   set3DCamera(park)
+ }
+ },{raw:read(map),park:process.env.START_POSED ? read('views')[map].medium : null})
  await page.evaluate(()=>store.getState().setViewMode('3d'))
  console.log('map',map,await page.evaluate(()=>[store.getState().viewMode,store.getState().gridState?.objects.size,!!window.liveScene,document.body.innerText.slice(0,110)]))
  await page.waitForFunction(()=>window.liveScene?.()?.running,null,{polling:80})
@@ -111,6 +117,7 @@ for(const map of maps){
  let matrix
  const modes=views==='study' ? (view==='player'?'hq': view==='entry'?'hq,sunset':'classic,hq,sunset') : process.env.TOUR?({A:'hq',B:'sunset',D:'night',F:'hq'}[map]||'snow'):(process.env.MODES||'classic,hq')
  for(const mode of modes.split(',')){
+ if(mode==='classic' && process.env.CLASSIC_VIEW && process.env.CLASSIC_VIEW!==view)continue
  const before=Date.now()
  await page.evaluate(mode=>{
    const s=store.getState()
