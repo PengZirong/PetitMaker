@@ -181,7 +181,7 @@ it('keeps the three small garden details in the original pick shell and within o
     mesh.name = key;
     const pick = mesh.raycast;
     const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
-    layer.update(groups,15);
+    layer.update(groups,15,undefined,55,true);
     const detail = mesh.geometry;
     expect(detail,key).not.toBe(geo);
     expect(mesh.raycast,key).not.toBe(pick);
@@ -206,7 +206,7 @@ it('keeps the three small garden details in the original pick shell and within o
     }
     expect(detail.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(snapshot);
-    layer.update(groups,32);
+    layer.update(groups,32,undefined,55,true);
     expect(mesh.geometry).toBe(geo);
     layer.dispose();
     expect(mesh.raycast).toBe(pick);

@@ -172,7 +172,51 @@ const pavilion = /* glsl */ `
   outgoingLight *= 1.-.37*eave-.38*rail*foot;
 `;
 
+// Local light falloff only. Work in the original mesh's coordinate frame
+// so the 3-panel parasol, counters and house windows keep their markings.
+const canopy = /* glsl */ `
+  if (c.g>c.r && p.y>1.) {
+    float radius = length(p.xz);
+    float centre = smoothstep(.04,.63,radius);
+    float slope = abs(dot(normal,viewMatrix[1].xyz));
+    outgoingLight *= (.71+.44*centre)*(.85+.23*slope);
+    outgoingLight += (.11*rim+.09*(1.-slope))*c;
+  } else {
+    outgoingLight *= .76+.29*smoothstep(0.,.32,p.y)+.21*rim*rim;
+  }
+`;
+
+const facade = /* glsl */ `
+  float up = dot(normal,viewMatrix[1].xyz);
+  // Reflected skylight on the existing dark blue glass, deepest shadow
+  // at the eaves. Do not infer or draw new window frames.
+  float sky = smoothstep(.8,2.05,p.y);
+  float glass = step(c.r*1.34,c.b)*step(c.g*1.11,c.b)*step(c.r,.24);
+  outgoingLight *= (.81+.23*smoothstep(.0,.48,p.y))*(.78+.22*smoothstep(-.65,.07,up));
+  outgoingLight += glass * (.012+.091*sky+.057*rim) * vec3(.65,.89,1.) * exposure;
+`;
+const lantern = /* glsl */ `
+  float glass = smoothstep(.62,.82,c.r)*smoothstep(.52,.7,c.g);
+  outgoingLight *= .78+.28*smoothstep(0.,.32,p.y)+.36*rim*rim;
+  outgoingLight += c*(.05+.17*rim)*glass;
+`;
+const petals = /* glsl */ `
+  float top = smoothstep(.08,.52,p.y);
+  outgoingLight *= .72+.38*top;
+  outgoingLight += (.09+.19*rim*rim)*top*c;
+`;
+const stall = /* glsl */ `
+  float height = smoothstep(.84,1.76,p.y);
+  float under = smoothstep(.78,.84,p.y)*(1.-smoothstep(1.72,2.,p.y));
+  float bounce = 1.-smoothstep(.0,.21,abs(p.y-.83));
+  outgoingLight *= .78+.24*smoothstep(0.,.48,p.y)-.26*height*under;
+  outgoingLight += c*(.17*bounce+.13*rim*rim);
+`;
 const response = new Map<string,{light:string; normal?:string; pier?:boolean}>([
+  ['m:decoration-green-street-patio-umbrella',{light:canopy}],
+  ['m:decoration-laneway-streetlamp',{light:lantern}],
+  ['m:furniture-bazaar-stall',{light:stall}],
+  ['m:furniture-food-stall',{light:stall}],
   ['m:facility-station',{light:station,pier:true}],
   ['m:decoration-sprouting-star-large-planter',{light:planter,normal:planterNormal}],
   ['m:decoration-stone-garden-mossy-rock',{light:stone,normal:stoneNormal}],
@@ -185,7 +229,8 @@ export class CatalogLighting {
   private variants = new Map<string, { source: THREE.Material; variant: THREE.Material }>();
 
   material(key: string, source: THREE.Material | THREE.Material[]): THREE.Material | THREE.Material[] {
-    const surface = response.get(key);
+    const family = key.startsWith('m:building-') ? 'facade' : key.startsWith('m:flower-') ? 'petals' : key;
+    const surface = family === 'facade' ? {light:facade} : family === 'petals' ? {light:petals} : response.get(key);
     if (!surface || !(source instanceof THREE.MeshLambertMaterial) || !source.vertexColors || source.map) return source;
     const cached = this.variants.get(key);
     if (cached?.source === source) return cached.variant;
@@ -193,7 +238,7 @@ export class CatalogLighting {
     const variant = source.clone();
     variant.userData.rigidCatalog = true;
     if (surface.normal) variant.flatShading = false;
-    variant.customProgramCacheKey = () => source.customProgramCacheKey()+'|catalog-light:'+key;
+    variant.customProgramCacheKey = () => source.customProgramCacheKey()+'|catalog-light:'+family;
     variant.onBeforeRender = source.onBeforeRender;
     variant.onBeforeCompile = (shader, renderer) => {
       source.onBeforeCompile(shader,renderer);

@@ -25,14 +25,14 @@ it('keeps the six-cell garden bridge opaque from the K focus camera and pickable
   const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
   const fade = createProximityFade(), layer = new AssetLayer({} as THREE.WebGLRenderer,fade,()=>{});
   const raycast = mesh.raycast;
-  layer.update(groups,16,eye,36);
+  layer.update(groups,16,eye,36,true);
   const detail = mesh.geometry;
   const radius = detail.getAttribute('aObjFade').getW(0);
   expect(eye.distanceTo(center)-radius*6).toBeLessThan(3);
   expect(mesh.material.customProgramCacheKey()).toMatch(/^solid-/);
   const ray = new THREE.Raycaster(center.clone().add(new THREE.Vector3(.16,3,0)),new THREE.Vector3(0,-1,0));
   expect(ray.intersectObject(mesh)[0]?.instanceId).toBe(0);
-  layer.update(groups,2,center,36);
+  layer.update(groups,2,center,36,true);
   expect(mesh.material.customProgramCacheKey()).not.toMatch(/^solid-/);
   expect(mesh.geometry).toBe(detail);
   layer.dispose();

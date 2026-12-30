@@ -45,7 +45,7 @@ it('uses one campsite program, suspends idle motion and restores the shadow mate
   const prior = new THREE.MeshDepthMaterial();
   mesh.customDepthMaterial = prior;
   layer.setBreeze(3,true);
-  layer.update(groups,12);
+  layer.update(groups,12,undefined,55,true);
   expect(layer.animated).toBe(true);
   expect(count(mesh.geometry)).toBeLessThan(count(geo));
   expect(mesh.customDepthMaterial).not.toBe(prior);
@@ -64,14 +64,14 @@ it('uses one campsite program, suspends idle motion and restores the shadow mate
   const motion = shader.uniforms.uAssetWind!.value as THREE.Vector2;
   expect(motion.toArray()).toEqual([3,1]);
   layer.setBreeze(4,false);
-  layer.update(groups,12);
+  layer.update(groups,12,undefined,55,true);
   expect(layer.animated).toBe(false);
   expect(motion.toArray()).toEqual([4,0]);
   layer.setBreeze(5,true);
-  layer.update(groups,31);
+  layer.update(groups,31,undefined,55,true);
   expect(mesh.customDepthMaterial).toBe(prior);
   expect(layer.animated).toBe(false);
-  layer.update(groups,12);
+  layer.update(groups,12,undefined,55,true);
   layer.dispose();
   expect(mesh.customDepthMaterial).toBe(prior);
   for (const {mesh} of groups.values()) {

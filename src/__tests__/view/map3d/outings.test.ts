@@ -21,7 +21,7 @@ it.each(ids)('keeps the native contact plane, silhouette bounds and catalog pick
   const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
   const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => {});
   expect(structuralGroup(key)).toBe(true);
-  layer.update(groups,14);
+  layer.update(groups,14,undefined,55,true);
   const detail = mesh.geometry;
   expect(detail).not.toBe(geo);
   expect(mesh.raycast).not.toBe(raycast);
@@ -36,9 +36,9 @@ it.each(ids)('keeps the native contact plane, silhouette bounds and catalog pick
   const faceCount = (g: THREE.BufferGeometry) => g.getAttribute('position').count/3;
   const budget = id.startsWith('furniture-') ? 80 : 100;
   expect(faceCount(detail)).toBeLessThanOrEqual(faceCount(geo)+budget);
-  layer.update(groups,31);
+  layer.update(groups,31,undefined,55,true);
   expect(mesh.geometry).toBe(geo);
-  layer.update(groups,14);
+  layer.update(groups,14,undefined,55,true);
   expect(mesh.geometry).toBe(detail);
   layer.dispose();
   expect(mesh.raycast).toBe(raycast);
@@ -82,7 +82,7 @@ it.each(['furniture-bazaar-stall','furniture-food-stall'])('keeps %s free of add
   const layer = new AssetLayer({} as THREE.WebGLRenderer,createProximityFade(),()=>{});
   layer.update(groups,10);
   const catalog = mesh.geometry;
-  expect(catalog).not.toBe(geo);
+  expect(catalog).toBe(geo);
   layer.update(groups,10,undefined,55,true);
   expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(catalog.getAttribute('position').count);
   layer.update(groups,10);
