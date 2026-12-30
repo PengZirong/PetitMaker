@@ -216,7 +216,7 @@ it('bridges only the uphill half-cell at a facing park stair, including rotation
   }
 });
 
-it('covers a buried second tread once per level crossing, only beside a facing HQ road', async () => {
+it('meets the original park stair without adding a road solid over its buried tread', async () => {
   await roadMaterialSettled();
   for (const rotation of [0, 90, 180, 270] as const) {
     const state = makeState();
@@ -240,36 +240,14 @@ it('covers a buried second tread once per level crossing, only beside a facing H
     expect(build(false).some(p => p.mound)).toBe(false);
     expect(build(true,new Set([1]))).toHaveLength(0);
     const parts = build();
-    const caps = parts.filter(p => p.mound);
+    expect(parts.map(p => p.material)).toEqual(['path-cobblestone']);
+    expect(parts.some(p => p.mound)).toBe(false);
     const road = parts.find(p => p.material === 'path-cobblestone')!.mesh;
     const ends = road.alpha!.flatMap((a, i) => {
       const u = road.uv![2*i]!, v = road.uv![2*i+1]!;
       return a && (vertical ? v : u) === (reverse ? 7.5 : 4.5) ? [vertical ? u : v] : [];
     });
     expect([Math.min(...ends),Math.max(...ends)]).toEqual([6,8]);
-    expect(caps).toHaveLength(1);
-    const mesh = caps[0]!.mesh;
-    const pts = Array.from({ length: mesh.positions.length / 3 }, (_, i) =>
-      new THREE.Vector3().fromArray(mesh.positions, i * 3));
-    const above = pts.filter(p => p.y > 1);
-    const span = above.map(p => (reverse ? 7.5 : -4.5) + (reverse ? -1 : 1) * (vertical ? p.z+10 : p.x+10));
-    expect(Math.min(...span)).toBeLessThan(0);
-    expect(Math.max(...span)).toBeGreaterThan(1);
-    const normals = [];
-    for (let i = 0; i < mesh.index.length; i += 3) {
-      const [a,b,c] = mesh.index.slice(i,i+3).map(j => pts[j]!);
-      normals.push(new THREE.Triangle(a,b,c).getNormal(new THREE.Vector3()));
-    }
-    // Seven cap stones, five recessed joints and a continuous mortar
-    // bed beneath the stock tread share one batch in all four directions.
-    expect(normals.filter(n => n.y > .999)).toHaveLength(26);
-    const faces = normals.flatMap((n, i) => {
-      const facing = (reverse ? -1 : 1) * (vertical ? n.z : n.x);
-      return facing > .999 ? [mesh.colors[3*mesh.index[3*i]!+1]!] : [];
-    });
-    expect(Math.min(...faces)).toBeLessThan(.45);
-    expect(Math.max(...faces)).toBeGreaterThan(.54);
-    expect(normals.every(n => n.length() > .99 && n.y >= 0)).toBe(true);
   }
 });
 

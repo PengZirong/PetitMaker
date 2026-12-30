@@ -336,9 +336,5 @@ export function buildRoadTrimMeshes(
     }
     m.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
-  // The stone cap has real risers. Batch all of them as one opaque
-  // road solid, separate from decals whose normals are always +Y.
-  const caps = (landings as RoadLandings | undefined)?.caps;
-  if (caps?.index.length) out.push({ material: 'ramp-park-steps', mound: true, mesh: caps });
   return out;
 }

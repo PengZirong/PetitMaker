@@ -1,10 +1,8 @@
 import type { GridState, PlacedObject } from '../../../../core/model/types';
 import { doorOf, objectElevation, objectRect } from '../../../../state/objects/object-geometry';
-import { rampOrientation, rampSpanHolds } from '../../../../core/domain/terrain/ramp-span';
+import { rampOrientation } from '../../../../core/domain/terrain/ramp-span';
 import { ROAD_FEATHER } from '../../../shared/road/shape';
 import type { Pt } from '../../../shared/terrain/quadrant-poly';
-import { emptyMesh } from '../mesh-emit';
-import { pushStepCap } from './step-cap';
 import { ROAD_DECAL_LIFT, surfaceY } from '../coords';
 
 function deck(obj: PlacedObject): boolean {
@@ -15,12 +13,11 @@ export function hasLanding(obj: PlacedObject): boolean {
   return obj.catalogId === 'ramp-park-steps' || obj.catalogId === 'building-myhouse' || deck(obj);
 }
 
-interface Landing { axis: 0 | 1; plane: number; lo: number; hi: number; extension?: number; cap?: boolean }
+interface Landing { axis: 0 | 1; plane: number; lo: number; hi: number; extension?: number }
 
 /** Roads keep their original outline. Interrupt the inward fade only at the physical
  * tread of a same-level entrance, easing back to grass either side of the jambs. */
 export class RoadLandings {
-  readonly caps = emptyMesh();
   private levels = new Map<number, Landing[]>();
 
   constructor(state: GridState, origin: { x: number; z: number }) {
@@ -41,8 +38,7 @@ export class RoadLandings {
         const edge = highAtStart ? Math.floor(high) : Math.ceil(high);
         const lo = vertical ? x : z;
         list.push({ axis: vertical ? 1 : 0, plane: edge + (vertical ? origin.z : origin.x),
-          lo, hi: lo + (vertical ? r.w : r.h), extension: high - edge,
-          cap: Math.abs(high - edge) === .5 && rampSpanHolds(state, obj, 2, 3, 1) });
+          lo, hi: lo + (vertical ? r.w : r.h), extension: high - edge });
       } else if (deck(obj)) {
         // The first and last Lightwood boards stop .002 spans short
         // of the footprint. Tuck a sliver of paving under both boards.
@@ -70,12 +66,8 @@ export class RoadLandings {
       if (!extension || a[axis] !== plane || b[axis] !== plane || (inset[axis]-plane)*extension >= 0) continue;
       const u = a[1-axis]!, v = b[1-axis]!;
       if (Math.min(u,v) < lo || Math.max(u,v) > hi || Math.abs(u-v) < 1e-6) continue;
-      // A split feather or two adjoining road tiles still touch just one flight.
-      if (landing.cap) {
-        const mid = (lo + hi) / 2, head = plane + extension, top = y - ROAD_DECAL_LIFT;
-        pushStepCap(this.caps, axis ? [mid,top,head] : [head,top,mid], axis, Math.sign(extension));
-        landing.cap = false;
-      }
+      // Join the original road to the model boundary. Do not overlay the
+      // ramp with generated stonework, even when the next step is buried.
       const lifted = (p: Pt): Pt => {
         let along = p[1-axis]!;
         // A rounded road ends one corner radius short of the jamb on
