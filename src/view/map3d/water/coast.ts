@@ -254,7 +254,7 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float sand = smoothstep(-.078 - coastPixel, .235 + coastPixel, limit);
     vec3 mixed = mix(vec3(${grassTint.join(',')}),vec3(${sandTint.join(',')}),sand);
     diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
-    float seamLight = mix(.69,.94,sand) * (1.+fineScale*(.11*(grainTone-.5)+.18*(tips-.5)));
+    float seamLight = mix(.56,.94,sand) * (1.+fineScale*(.11*(grainTone-.5)+.18*(tips-.5)));
     landGain = mix(landGain,seamLight,overlap);
     sandShare = mix(sandShare,sand,overlap);
   }
