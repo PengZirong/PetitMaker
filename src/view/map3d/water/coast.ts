@@ -136,8 +136,10 @@ export class CoastField {
         // water. Successive fronts cross the coast at a shallow angle.
         float swashLine(vec2 s,float t) {
           float along = dot(s,vec2(.61,-.52));
-          float arc = sin(along*.89+.51*sin(along*.43));
-          return .03+.31*sin(1.52*t+along*.39+.6*arc)+.18*arc+.066*sin(along*5.+t);
+          // The broader indentation slips along the beach while the
+          // narrow tips drain back. Keep the positive reach below .65.
+          float arc = sin(along*.89+.51*sin(along*.43)-.52*t);
+          return .014+.418*sin(1.57*t+along*.38+.79*arc)+.154*arc+.055*sin(along*4.4-t);
         }
         // Break each finger into two short arcs where the wash recoils.
         // Both sides of the translucent water boundary sample the same phase.
@@ -149,13 +151,17 @@ export class CoastField {
         // sand and shallow sea in the same world-space phase. Warping
         // one standing wave by another avoids a second Voronoi search.
         float coastFroth(vec2 s, float t, float footprint) {
-          if (footprint >= .151) return 0.;
+          if (footprint >= .15) return 0.;
           vec2 q = mat2(.8,.6,-.6,.8)*s;
-          vec2 shape = q*vec2(10.8,8.5) + vec2(.8,-1.6)*t;
-          shape += 1.04*sin(shape.yx*.72+vec2(t,-.6*t));
-          float air = cos(shape.x)+sin(shape.y)+.39*cos(shape.x*1.7+shape.y);
+          vec2 shape = q*vec2(9.6,7.9) + vec2(.8,-1.6)*t;
+          // Stretch neighbouring cells in oblique directions. Use the
+          // same two eddies to open the walls between them instead of
+          // evaluating another short wave over the whole contact band.
+          vec2 eddy = sin(mat2(.24,.41,.39,-.18)*shape+vec2(.2,-.31)*t);
+          shape += 1.4*eddy;
+          float air = cos(shape.x)+sin(shape.y)+.42*(eddy.x+eddy.y);
           float aa = min(.42,footprint*3.6);
-          float net = 1.-smoothstep(.116,.452+aa,abs(air));
+          float net = 1.-smoothstep(.116,.452+.136*eddy.x+aa,abs(air));
           return net*(1.-smoothstep(.046,.15,footprint));
         }
         // Project the same broad bubble walls onto the sand under the
