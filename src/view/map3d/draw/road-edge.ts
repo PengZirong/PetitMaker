@@ -33,7 +33,15 @@ const catalogEdge = (finish: Finish) => /* glsl */ `
   vec2 p = vRoadPoint;
   float nearby = 1.-smoothstep(.02,.09,length(fwidth(p)));
   float margin = 4.*a*(1.-a);
-  if (margin > 0.) {
+  // Perspective interpolation can turn full coverage into .99999994.
+  // For either finish the noise term lies in [-.85,.52]. At these
+  // endpoints even its extrema still clamp to the same smoothstep.
+  // Keep the sampled ink alpha, including any translucent texels.
+  if (a >= .998 && a < 1.) {
+    diffuseColor.a = roadOpacity;
+  } else if (a <= .024 && a > 0.) {
+    diffuseColor.a = 0.;
+  } else if (margin > 0.) {
     float cloud = roadNoise(p*1.24);
     float tuft = nearby > 0. ? (roadNoise(p*17.)-.5)*nearby : 0.;
     tuft *= ${finish === 'earth' ? '1.' : '.57'};

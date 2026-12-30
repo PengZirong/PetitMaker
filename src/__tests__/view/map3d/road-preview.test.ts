@@ -62,6 +62,11 @@ it.each([
   expect(hook).toContain('float a = vColor.a;');
   expect(hook).toContain('diffuseColor.a = roadOpacity * smoothstep');
   if (plain) expect(hook).not.toContain('roadNoise');
+  else {
+    expect(hook).toContain('a >= .998 && a < 1.');
+    expect(hook).toContain('a <= .024 && a > 0.');
+    expect(hook.indexOf('diffuseColor.a = roadOpacity;')).toBeLessThan(hook.indexOf('roadNoise('));
+  }
   expect(hook).not.toMatch(/diffuseColor(?!\.a\b)/);
   expect(mat.map).toBe(texture);
   expect(texture.repeat.toArray()).toEqual([1 / repeat, 1 / repeat]);
@@ -308,4 +313,19 @@ it('draws only the authored dirt and prints without extra verge solids', async (
   expect(printed.map(p=>p.material)).toEqual([catalogId,'print-leaves-summer']);
   expect(printed[1]!.mesh.index).toHaveLength(16*6);
   expect(printed[1]!.mesh.uv).toEqual(buildRoadTrimMeshes(state)[1]!.mesh.uv);
+});
+
+it('keeps the original coverage for every clamped road edge even at maximum noise', () => {
+  const f = Math.fround;
+  // Include 1 minus one float ULP, not just 8-bit alpha steps.
+  const points = [f(.998), f(1 - 2 ** -24), f(.024), f(2 ** -24)];
+  for (let i = 1; i < 65536; i++) points.push(f(i / 65536));
+  let low = 0, high = 0;
+  for (const a of points) {
+    const margin = f(f(4 * a) * f(1 - a));
+    if (a <= f(.024)) low = Math.max(low, f(a + f(margin * .52001)));
+    if (a >= f(.998)) high = Math.max(high, 1 - f(a - f(margin * .85001)));
+  }
+  expect(low).toBeLessThan(.075);
+  expect(1 - high).toBeGreaterThan(.99);
 });
