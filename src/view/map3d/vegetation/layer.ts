@@ -51,6 +51,11 @@ const relief = /* glsl */ `
   outgoingLight *= mix(.78,1.23,shelter) * mix(1.,shade.b*1.97,vTreeLight.z);
   outgoingLight += reflectedLight.indirectDiffuse * (.42*vTreeLight.z-.23*(1.-shelter));
   outgoingLight = max(vec3(0.),outgoingLight);
+  // Keep the down-facing edges of a tier from emitting an unbroken
+  // strip of warm light. Use the light already sampled for each spray.
+  float underside = (1.-smoothstep(-.55,.42,dot(normal,viewMatrix[1].xyz))) * vLeafPaint.z;
+  float openings = .68+.32*smoothstep(.42,1.26,paintLight);
+  float transmission = mix(1.,(.26+.32*shelter)*openings,underside);
 `;
 
 function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade, catalog = false) {
@@ -58,7 +63,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v16-' + Number(!!fade) + '-' + Number(catalog);
+  mat.customProgramCacheKey = () => 'vegetation-v17-' + Number(!!fade) + '-' + Number(catalog);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -106,11 +111,24 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vFoliage = smoothstep(.0,.015,aFlex);
       ${catalog ? /* glsl */ `
       vTreeLight = aTreeLight;
-      vLeafPaint.y = aLeafPaint.y;
+      // Only the conifer family reads the alpha relief. All projection
+      // changes are in rest space, separate from placement and wind.
+      vLeafPaint.y = max(0.,aLeafPaint.y);
       vPlanes = normal*normal;
+      vec3 site = position * vec3(.46,.37,.46);
+      if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.) {
+        // A ginkgo fan is wider than it is tall. The three orchard
+        // crowns have smaller, rounder blades. Keep mango fruit on
+        // its original projection even though its green is high.
+        if (aLeafPaint.y > -1.5) {
+          site = position * vec3(.393,.68,.393);
+        } else if (color.g >= color.r) {
+          site = position * vec3(.556,.637,.556);
+          site.xz += position.y * vec2(.09,-.058) * (2.*variant-1.);
+        }
+      }
       vPlanes *= vPlanes;
-      // Vary the scale of the relief, never the tree's scale or pose.
-      vBranch = position * (aLeafPaint.x * (.86+.32*variant)) * vec3(.46,.37,.46)
+      vBranch = site * (aLeafPaint.x * (.86+.32*variant))
         + vec3(variant,.37*variant,.74*variant);
       ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
@@ -164,6 +182,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       ${catalog ? '' : barkChip}
     `).replace('#include <opaque_fragment>', /* glsl */ `
       ${catalog ? relief : /* glsl */ `
+      const float transmission = 1.;
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
       if (vLeafPaint.z < -.31 && vLeafPaint.z > -.43) {
         float groove = smoothstep(.70,1.17,paintLight);
@@ -177,7 +196,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
         vFoliage * uSnowDust * powdered);
       outgoingLight *= mix(1.0, paintLight, max(0.0, vLeafPaint.z) * (1.0 - .68 * uSnowDust * powdered));
-      outgoingLight += .084 * bloom * diffuseColor.rgb;
+      outgoingLight += .084 * bloom * diffuseColor.rgb * transmission;
       vec3 eyeDir = normalize(vViewPosition);
       float rim = 1.0 - abs(dot(normal, eyeDir));
       #if NUM_DIR_LIGHTS > 0
@@ -185,18 +204,21 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         // Keep it on the painted parts, and let snow suppress it.
         vec3 sunDir = directionalLights[0].direction;
         float through = smoothstep(-.05,.79,-dot(normal,sunDir));
-        outgoingLight += bloom * diffuseColor.rgb * directLight.color
-          * (.023 + .114 * through) * vec3(1.,.752,.58);
+        vec3 transmitted = diffuseColor.rgb * directLight.color * transmission;
+        outgoingLight += bloom * transmitted * (.023 + .114 * through) * vec3(1.,.752,.58);
         float forward = smoothstep(-.55,.8,-dot(eyeDir,sunDir));
         float leaf = max(0.0,vLeafPaint.z) * (1.0-uSnowDust*powdered);
+        // The stock blossom surface carries the leaf motion mask too.
+        // Do not add a second full warm lobe below a pink flower.
+        ${catalog ? 'transmitted *= 1.-.74*bloom;' : ''}
         // Reuse the shadowed sun in Lambert's final directional pass.
         // Sky fill remains cool below the overlapping lips of the crown.
         outgoingLight += leaf * (reflectedLight.indirectDiffuse * vec3(-.19,.02,.26)
-          + diffuseColor.rgb * directLight.color * vec3(1.,.95,.49)
+          + transmitted * vec3(1.,.95,.49)
           * through * (.11+.23*forward+.09*rim));
       #endif
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
-        * (.085 + .21 * rim * rim + (gl_FrontFacing ? .0 : .12));
+        * (.085 + .21 * rim * rim * transmission + (gl_FrontFacing ? .0 : .12));
       #include <opaque_fragment>
     `);
   };

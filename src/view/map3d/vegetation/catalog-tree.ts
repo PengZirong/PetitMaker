@@ -26,6 +26,11 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
   // same scale. Keep the same spacing at every camera distance.
   const frequency = id === 'tree-fir' ? 1.14 : id === 'tree-ginkgo' ? 1.22 :
     id === 'tree-mango' ? .91 : id === 'tree-peach' ? 1.17 : 1;
+  // One projection family per model. This replaces a constant in the
+  // lighting stream, so the corner-equivalence classes are unchanged.
+  const family = id === 'tree-fir' || id === 'tree-welcoming-pine' ? 1
+    : id === 'tree-ginkgo' ? -1
+    : id === 'tree-mango' || id === 'tree-apple' || id === 'tree-plum' ? -2 : 0;
   const lightField = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   const bend = new Float32Array(p.count);
   const light = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
@@ -43,7 +48,7 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     const blossom = r > green && b > green && r > b;
     const wood = !leaf && !blossom && (t < .39 || (r < .47 && r > green && green > b));
     const strength = leaf || blossom ? THREE.MathUtils.smoothstep(t, .13, .39) : 0;
-    light.setXYZ(i,frequency,id === 'tree-fir' || id === 'tree-welcoming-pine' ? 1 : 0,strength);
+    light.setXYZ(i,frequency,family,strength);
     const col = Math.round((x-min.x)/cell), row = Math.round((z-min.z)/cell);
     let shadow = 0;
     for (let k = Math.max(0,row-2); k<=Math.min(width-1,row+2); k++) {

@@ -5,7 +5,7 @@ import { CatalogLighting } from '../../../view/map3d/assets/catalog-light';
 import { addProximityFade, createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
-import { loadModels } from '../../../view/map3d/models/registry';
+import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 
 const ids = ['facility-station','decoration-sprouting-star-large-planter',
   'decoration-stone-garden-mossy-rock','decoration-moonlit-crane-plum-pavilion',
@@ -101,5 +101,72 @@ it('keeps the catalog buffers and picker on the actual models when lighting chan
     expect(mesh.raycast).toBe(pick);
     mesh.dispose();
   }
+  source.dispose();
+});
+
+
+it('keeps the twelve original house assemblies and reads each calibrated porch and roof', async () => {
+  // First pane, threshold, number of petal shingles, optional lamp.
+  const homes: [string,number,number,number,number?][] = [
+    ['myhouse',20,26,62,30],['pine-cabin',11,17,35],['peach-cabin',104,112,70],
+    ['bamboo-cabin',104,110,70],['starbay-cabin',104,112,70],
+    ['forest-cabin',134,107,0],['orchard-cabin',135,107,0],
+    ['boat-cabin',64,60,23],['plush-cabin',93,90,23],['sunset-cabin',65,63,23],
+    ['wave-cabin',123,130,92,136],['fluorite-cabin',95,92,0],
+  ];
+  await loadModels(homes.map(([name])=>'building-'+name));
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const fade = createProximityFade(), time = {value:1};
+  addProximityFade(source,fade);
+  const reset = previewMaterial(source,'object',time);
+  const pool = new CatalogLighting(), programs = new Set<string>();
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), group = new THREE.Group();
+  const other = new THREE.BoxGeometry();
+  for (const [name,paneIndex,stepIndex,leaves,lamp] of homes) {
+    const id = 'building-'+name, key = 'm:'+id;
+    const model = getSpec(id)!, geo = groupModelGeometry(key,'full')!;
+    const position = geo.getAttribute('position'), colors = geo.getAttribute('color');
+    const shaderMaterial = pool.material(key,source) as THREE.MeshLambertMaterial;
+    expect(shaderMaterial).not.toBe(source);
+    expect(shaderMaterial.color).toEqual(source.color);
+    expect(shaderMaterial.flatShading).toBe(source.flatShading);
+    const shader = compile(shaderMaterial), u = shader.uniforms;
+    programs.add(shaderMaterial.customProgramCacheKey());
+    const bind = (geometry: THREE.BufferGeometry) => shaderMaterial.onBeforeRender(
+      {} as THREE.WebGLRenderer,scene,camera,geometry,group,group);
+    bind(geo);
+    expect(u.uHomeFull!.value,id).toBe(true);
+    expect(u.uSkyTime).toBe(time);
+    expect(u.uFadeMode).toBe(fade.uniforms.uFadeMode);
+    const scale = (u.uHomeShell!.value as THREE.Vector4).w;
+    expect(geo.boundingBox!.min.y).toBeCloseTo(0,4);
+    expect(geo.boundingBox!.max.y*scale).toBeCloseTo(model.heightInLayers!,3);
+    const step = model.parts[stepIndex]!;
+    expect(u.uHomeStep!.value).toEqual(new THREE.Vector4(step.pos[2],step.size[0]/2,step.size[2]/2,step.size[1]));
+    expect((u.uHomePanes!.value as THREE.Color[])[0]).toEqual(new THREE.Color(model.parts[paneIndex]!.color));
+    expect((u.uHomeLamp!.value as THREE.Vector3).y).toBe(lamp===undefined ? 0
+      : model.parts[lamp]!.pos[1]+model.parts[lamp]!.size[1]/2);
+    const bands = (u.uHomeBands!.value as THREE.Vector3[]).filter(b=>b.y>b.x);
+    expect(bands.length).toBeGreaterThan(0);
+    expect(bands.reduce((sum,b)=>sum+b.z*(b.y-b.x)/48,0)).toBe(leaves);
+    for (const {x,y} of bands) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(position.count);
+    }
+    const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
+    expect(light).not.toMatch(/diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor|outgoingLight\s*=/);
+    const roof = shader.vertexShader.split('vCatalogLocal = position;')[1]!.split('#include <morphtarget_vertex>')[0]!;
+    expect(roof).toContain('gl_VertexID');
+    expect(roof).not.toMatch(/transformed|vColor|position\s*[*+\-/]?=/);
+    bind(other);
+    expect(u.uHomeFull!.value).toBe(false);
+    expect(geo.getAttribute('position')).toBe(position);
+    expect(geo.getAttribute('color')).toBe(colors);
+  }
+  expect(programs.size).toBe(1);
+  expect(pool.material('m:building-unknown',source)).toBe(source);
+  other.dispose();
+  pool.dispose();
+  reset();
   source.dispose();
 });

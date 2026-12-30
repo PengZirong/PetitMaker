@@ -118,25 +118,45 @@ float gravel(vec2 p, float pixel) {
   return clamp(variation,-.51,.48);
 }
 
+// Evaluate a single site with the original world-space hash and motion.
+// The centre gives an initial upper bound even before visiting row -1.
+vec2 riverSite(vec2 tile, vec2 cell, vec2 uv, float time) {
+  vec2 id = tile + cell;
+  vec3 h = fract(vec3(id.xyx)*vec3(.1531,.119,.171));
+  h += dot(h,h.yzx+23.13);
+  vec2 r = fract((h.xx+h.yz)*h.zy);
+  vec2 samplePoint = cell + .19 + .62*r + .13*sin(time+6.28*r.yx);
+  return vec2(dot(uv-samplePoint, uv-samplePoint),r.x);
+}
+
 vec4 riverCells(vec2 coord, float time) {
   vec2 tile = floor(coord);
   vec2 uv = fract(coord);
+  vec2 centre = riverSite(tile,vec2(0.),uv,time);
   float nearest = 10., nextSite = 10., third = 10., seed = .5;
   for(int row=-1;row<=1;row++) for(int col=-1;col<=1;col++) {
-    vec2 cell = vec2(float(col),float(row));
-    vec2 id = tile + cell;
-    vec3 h = fract(vec3(id.xyx)*vec3(.1531,.119,.171));
-    h += dot(h,h.yzx+23.13);
-    vec2 r = fract((h.xx+h.yz)*h.zy);
-    vec2 samplePoint = cell + .19 + .62*r + .13*sin(time+6.28*r.yx);
-    float distSq = dot(uv-samplePoint, uv-samplePoint);
+    vec2 site = centre;
+    if (row != 0 || col != 0) {
+      vec2 cell = vec2(float(col),float(row));
+      // Each animated site stays within [.06,.94] in both axes.
+      // A third site matters only within .119 of the nearest squared
+      // distance. A second matters only within .312 in linear distance
+      // (.112 + maximum .2 lens blur), including the marine bubble net.
+      // (sqrt(d) + .312)^2 <= 2*d + .194688. Round bounds outwards.
+      vec2 gap = max(abs(uv-cell-.5)-.441,vec2(0.));
+      float d = min(nearest,centre.x);
+      float limit = min(2.*d+.197,max(nextSite,d+.120));
+      if (dot(gap,gap) > limit) continue;
+      site = riverSite(tile,cell,uv,time);
+    }
+    float distSq = site.x;
     // Carry the third Voronoi site through the same search. A caustic
     // junction is where all three distances coincide.
     third = min(third, max(distSq,nextSite));
     // Keep ties with the earlier seed. A nearer sample displaces the
     // current nearest into second place without branching per site.
     nextSite = min(nextSite, max(distSq,nearest));
-    seed = distSq < nearest ? r.x : seed;
+    seed = distSq < nearest ? site.y : seed;
     nearest = min(nearest,distSq);
   }
   return vec4(sqrt(nearest),sqrt(nextSite)-sqrt(nearest),seed,third-nearest);

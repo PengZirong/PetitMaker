@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { ModelPart } from '../../../config/catalog/model-spec';
+import { getSpec } from '../models/registry';
+import { LAYER_HEIGHT } from '../geometry/coords';
 
 // Only affect reflected light on existing faces. Coordinates are measured
 // from the corresponding *.model.json, after the model builder grounds it.
@@ -230,15 +233,199 @@ const bench = /* glsl */ `
   }
 `;
 
-const facade = /* glsl */ `
-  float up = dot(normal,viewMatrix[1].xyz);
-  // Reflected skylight on the existing dark blue glass, deepest shadow
-  // at the eaves. Do not infer or draw new window frames.
-  float sky = smoothstep(.8,2.05,p.y);
-  float glass = step(c.r*1.34,c.b)*step(c.g*1.11,c.b)*step(c.r,.24);
-  outgoingLight *= (.81+.23*smoothstep(.0,.48,p.y))*(.78+.22*smoothstep(-.65,.07,up));
-  outgoingLight += glass * (.012+.091*sky+.057*rim) * vec3(.65,.89,1.) * exposure;
+// Part numbers in the catalog, never draw indices. Read the actual
+// doorway, step, lamp and pane data once when creating a variant.
+interface Home {
+  count: number;
+  // Raw roof peak above the support plane, before buildModel calibration.
+  rise: number;
+  // Half width, front wall Z, underside of the projecting roof.
+  shell: [number,number,number];
+  door: number;
+  step: number;
+  panes: [number,number];
+  lamp?: number;
+  // Shaft centre in XZ, outside radius, underside of the cap.
+  stack?: [number,number,number,number];
+  // Inclusive ranges of overlapping leaves or moulded tiles.
+  shingles: [number,number][];
+}
+
+const round = {shell:[1.4,-.75,2.27],door:102,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
+const hood = {shell:[1.33,-.67,1.47],panes:[64,6],shingles:[[30,41],[43,53]]} satisfies Partial<Home>;
+const clay = {shell:[1.44,-.66,1.13],door:132,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]]} satisfies Partial<Home>;
+const homes = new Map<string,Home>([
+  ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,step:26,
+    panes:[20,66],lamp:30,stack:[1.62,.50,.47,3.27],shingles:[[39,64],[77,94],[113,130]]}],
+  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],door:9,step:17,
+    panes:[11,25],shingles:[[38,72]]}],
+  ['m:building-peach-cabin',{...round,count:129,rise:3.60999,stack:[1.28,1.14,.34,3.01]}],
+  ['m:building-starbay-cabin',{...round,count:122,rise:3.659,stack:[1.28,1.14,.34,3.12]}],
+  ['m:building-bamboo-cabin',{...round,count:122,rise:3.577,step:110,stack:[1.675,1.16,.37,2.91]}],
+  ['m:building-forest-cabin',{...clay,count:150,rise:3.344,panes:[134,92]}],
+  ['m:building-orchard-cabin',{...clay,count:153,rise:3.342,panes:[135,92]}],
+  ['m:building-boat-cabin',{...hood,count:74,rise:3.48,door:61,step:60,stack:[1.63,.79,.31,2.40]}],
+  ['m:building-plush-cabin',{...hood,count:111,rise:3.48,door:91,step:90,panes:[93,6],stack:[1.63,.79,.31,2.40]}],
+  ['m:building-sunset-cabin',{...hood,count:83,rise:3.48,door:64,step:63,panes:[65,6],stack:[1.63,.79,.31,2.40]}],
+  ['m:building-wave-cabin',{count:179,rise:3.743,shell:[2.02,-.72,1.01],door:121,step:130,
+    panes:[123,140],lamp:136,stack:[-.77,1.54,.33,3.51],shingles:[[4,95]]}],
+  ['m:building-fluorite-cabin',{count:128,rise:4.001,shell:[1.62,-.74,.95],door:89,step:92,
+    panes:[95,104],stack:[1.52,.84,.31,3.14],shingles:[[5,73]]}],
+]);
+
+// buildModel merges full-quality triangles in part order. Limit this
+// calculation to shape families actually present on these houses.
+function corners(part: ModelPart): number {
+  switch (part.shape) {
+    case 'mesh': return 3*part.mesh!.triangles.length;
+    case 'box': return 36;
+    case 'sphere': return 60*(1+(part.detail??0))**2;
+    case 'cylinder': return (part.seg??8)*(part.taper===0 ? 6 : 12);
+    case 'cone': return (part.seg??8)*6;
+    case 'leaf': return 24;
+    case 'petal': return 48;
+    case 'pyramid': return 24; // Four side triangles and four cap triangles.
+    default: return NaN;
+  }
+}
+
+function homeLighting(key: string, profile: Home) {
+  const spec = getSpec(key.slice(2));
+  if (!spec?.heightInLayers || spec.parts.length!==profile.count || spec.fitToFootprint || spec.heightScale==='vertical') return;
+  const door = spec.parts[profile.door]!, step = spec.parts[profile.step]!;
+  const lamp = profile.lamp===undefined ? undefined : spec.parts[profile.lamp];
+  const offsets = [0];
+  for (const part of spec.parts) offsets.push(offsets[offsets.length-1]!+corners(part));
+  const count = offsets[offsets.length-1]!;
+  if (!Number.isFinite(count)) return;
+  const bands = [new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()];
+  profile.shingles.forEach(([first,last],i)=>{
+    const petal = spec.parts[first]!.shape==='petal';
+    if (spec.parts.slice(first,last+1).some(p=>p.shape!==(petal?'petal':'mesh'))) return;
+    bands[i]!.set(offsets[first]!,offsets[last+1]!,Number(petal));
+  });
+  const uniforms = {
+    uHomeShell:{value:new THREE.Vector4(...profile.shell,profile.rise/(spec.heightInLayers*LAYER_HEIGHT))},
+    uHomeDoor:{value:new THREE.Vector4(door.pos[0],door.pos[2],door.size[0]*.5,door.pos[1]+door.size[1])},
+    uHomeStep:{value:new THREE.Vector4(step.pos[2],step.size[0]*.5,step.size[2]*.5,step.size[1])},
+    uHomeLamp:{value:lamp ? new THREE.Vector3(lamp.pos[0],lamp.pos[1]+lamp.size[1]*.5,lamp.pos[2]) : new THREE.Vector3()},
+    uHomeStack:{value:profile.stack ? new THREE.Vector4(...profile.stack) : new THREE.Vector4(0,0,0,0)},
+    uHomePanes:{value:profile.panes.map(i=>new THREE.Color(spec.parts[i]!.color))},
+    uHomeBands:{value:bands},
+    uHomeFull:{value:false},
+    uHomeVilla:{value:key==='m:building-myhouse'},
+  };
+  return {uniforms,count};
+}
+
+// In the full catalog each leaf has eight pairs of triangular faces
+// around a midrib. Interpolate the degree of shelter from the buried
+// root to the exposed tip, without moving any vertex or touching albedo.
+const roofVertex = /* glsl */ `
+  vRoofReturn = vec2(0.);
+  if (uHomeFull) {
+    for (int k=0;k<3;k++) {
+      vec3 band = uHomeBands[k];
+      float id = float(gl_VertexID);
+      if (id>=band.x && id<band.y) {
+        vRoofReturn.x = 1.;
+        if (band.z>.5) {
+          float corner = mod(id-band.x,6.);
+          float side = mod(floor((id-band.x)/6.)+float(corner==2. || corner==4.),8.);
+          float tip = 1.-.25*abs(side-4.);
+          bool midrib = corner==1. || corner==5.;
+          vRoofReturn.y = midrib ? .13 : -.38+.62*tip;
+        }
+      }
+    }
+  }
 `;
+
+const homeUniforms = /* glsl */ `
+  varying vec2 vRoofReturn;
+  uniform vec4 uHomeShell,uHomeDoor,uHomeStep,uHomeStack;
+  uniform vec3 uHomeLamp,uHomePanes[2];
+  uniform bool uHomeVilla;
+`;
+
+const facade = /* glsl */ `
+  // Work in the original catalog frame, before placement or rotation.
+  p *= uHomeShell.w;
+  float up = dot(normal,viewMatrix[1].xyz);
+  float fine = 1.-smoothstep(.017,.062,aa);
+  float relief = 1.-smoothstep(.048,.16,aa);
+  float x = abs(p.x-uHomeDoor.x);
+  float wall = uHomeShell.y;
+  float top = uHomeShell.z;
+  float span = uHomeShell.x;
+  float eave = smoothstep(top-.56,top,p.y)*(1.-smoothstep(top,top+.11,p.y));
+  float corner = 1.-smoothstep(.015,.21+aa,abs(abs(p.x)-span));
+  outgoingLight *= (.70+.33*smoothstep(.0,.34,p.y))*(.80+.20*smoothstep(-.61,.09,up));
+  if (vRoofReturn.x>.5) {
+    // The lips of the rigid clay courses catch the sky. Their return
+    // faces remain sheltered. A leaf also has an exposed distal half.
+    float facing = smoothstep(-.24,.72,up);
+    outgoingLight *= 1.+relief*(vRoofReturn.y+.32*facing-.21);
+    outgoingLight += (.056*rim*rim+.022*facing)*exposure*relief;
+  } else if (p.y<2.2 && min(distance(c,uHomePanes[0]),distance(c,uHomePanes[1]))<.002) {
+    // Match the two original pane paints, including the villa's grey
+    // glazing. Rotate the reflected sky with the view, not the house.
+    float sky = smoothstep(-.57,.52,dot(reflect(-normalize(vViewPosition),normal),viewMatrix[1].xyz));
+    float lift = smoothstep(.78,1.94,p.y);
+    outgoingLight *= .77+.34*lift;
+    outgoingLight += vec3(.68,.86,1.)*(.034+.14*sky+.084*lift+.14*rim*rim)*exposure;
+  } else if (p.z<wall+.115 && p.y<uHomeDoor.w+.18 && x<uHomeDoor.z+.49) {
+    float h = uHomeDoor.w-p.y;
+    float edge = abs(x-uHomeDoor.z);
+    float frame = 1.-smoothstep(.014,.119+aa,edge);
+    float under = 1.-smoothstep(.04,.28+aa,abs(h));
+    float rebate = 1.-smoothstep(.0,.14+aa,abs(p.z-uHomeDoor.y));
+    float wood = sin(p.x*81.+.81*sin(5.1*p.y+p.x*14.));
+    float foot = smoothstep(.05,.33,p.y);
+    if (p.y>uHomeStep.w+.003) {
+      outgoingLight *= (1.-.35*rebate*frame-.26*under)*(.82+.18*foot);
+      outgoingLight *= 1.+.081*fine*wood;
+      // Indirect light enters through the open porch and returns from
+      // the landing. Do not darken already shaded deeply recessed doors.
+      outgoingLight += reflectedLight.indirectDiffuse*(.39+.61*frame+.29*(1.-foot));
+      outgoingLight += vec3(.031,.022,.014)*relief*exposure*(.29+.71*frame);
+    }
+  } else {
+    outgoingLight *= 1.-.32*eave-.17*corner*(1.-smoothstep(top-.1,top+.2,p.y));
+    outgoingLight += reflectedLight.indirectDiffuse*(.094+.33*eave);
+  }
+  if (abs(p.z-uHomeStep.x)<uHomeStep.z+.004 && x<uHomeStep.y+.004 && p.y<=uHomeStep.w+.004) {
+    float lip = 1.-smoothstep(.006,.067+aa,p.z-uHomeStep.x+uHomeStep.z);
+    outgoingLight *= .84+.39*max(0.,up)+.28*lip*relief;
+  }
+  if (uHomeVilla && p.y<.075 && p.z<-.95) {
+    // The three original slabs are coplanar. Model their rolled edges
+    // and the contact at the feet of the two existing portico posts.
+    float joint = abs(fract((p.z+1.19)/.49)-.5)*.49;
+    float pillar = abs(x-.94);
+    float occlusion = 1.-smoothstep(.15,.36+aa,length(vec2(pillar,p.z+1.04)));
+    outgoingLight *= (1.-.42*occlusion)*(1.+.27*relief*(1.-smoothstep(.004,.046+aa,joint)));
+    outgoingLight += reflectedLight.indirectDiffuse*.47*max(0.,up);
+  }
+  if (uHomeLamp.y>0. && p.z<wall+.08) {
+    vec3 delta = p-uHomeLamp;
+    float dist = length(delta*vec3(1.,.72,1.));
+    float pool = 1.-smoothstep(.11,1.28,dist);
+    float apron = 1.-smoothstep(.0,1.45,length(delta.xz));
+    float lantern = 1.-smoothstep(.11,.21,dist);
+    outgoingLight += vec3(1.,.58,.19)*(.47*pool*pool+.42*lantern+
+      .19*apron*max(0.,up)*(1.-smoothstep(.12,.4,p.y)));
+  }
+  if (uHomeStack.z>0. && p.y>uHomeStack.w-.79) {
+    vec2 offset = abs(p.xz-uHomeStack.xy);
+    float side = max(offset.x,offset.y);
+    float lip = 1.-smoothstep(.007,.113+aa,abs(p.y-uHomeStack.w));
+    float shaft = 1.-smoothstep(uHomeStack.z,uHomeStack.z+.085,side);
+    outgoingLight *= 1.-.41*shaft*lip*relief;
+    outgoingLight += reflectedLight.indirectDiffuse*.28*shaft*rim;
+  }
+`;
+
 const lantern = /* glsl */ `
   float glass = smoothstep(.62,.82,c.r)*smoothstep(.52,.7,c.g);
   outgoingLight *= .78+.28*smoothstep(0.,.32,p.y)+.36*rim*rim;
@@ -351,22 +538,35 @@ export class CatalogLighting {
   private variants = new Map<string, { source: THREE.Material; variant: THREE.Material }>();
 
   material(key: string, source: THREE.Material | THREE.Material[]): THREE.Material | THREE.Material[] {
-    const family = key.startsWith('m:building-') ? 'facade' : key.startsWith('m:flower-') ? 'petals' : key;
+    const home = homes.get(key);
+    const family = home ? 'facade' : key.startsWith('m:flower-') ? 'petals' : key;
     const surface = family === 'facade' ? {light:facade} : family === 'petals' ? {light:petals} : response.get(key);
     if (!surface || !(source instanceof THREE.MeshLambertMaterial) || !source.vertexColors || source.map) return source;
     const cached = this.variants.get(key);
     if (cached?.source === source) return cached.variant;
     cached?.variant.dispose();
+    const house = home && homeLighting(key,home);
+    if (home && !house) return source;
     const variant = source.clone();
     variant.userData.rigidCatalog = true;
     if (surface.normal) variant.flatShading = false;
     variant.customProgramCacheKey = () => source.customProgramCacheKey()+'|catalog-light:'+family;
     variant.onBeforeRender = source.onBeforeRender;
+    if (house) variant.onBeforeRender = function (renderer,scene,camera,geometry,object,group) {
+      source.onBeforeRender.call(this,renderer,scene,camera,geometry,object,group);
+      house.uniforms.uHomeFull.value = !geometry.index && geometry.getAttribute('position').count===house.count;
+    };
     variant.onBeforeCompile = (shader, renderer) => {
       source.onBeforeCompile(shader,renderer);
       const varying = 'varying vec3 vCatalogLocal;\n';
       shader.vertexShader = varying+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nvCatalogLocal = position;');
+      if (house) {
+        Object.assign(shader.uniforms,house.uniforms);
+        shader.vertexShader = 'varying vec2 vRoofReturn;\nuniform vec3 uHomeBands[3];\nuniform bool uHomeFull;\n'
+          + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
+        shader.fragmentShader = homeUniforms+shader.fragmentShader;
+      }
       if (surface.normal) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>',
         '#include <beginnormal_vertex>\n{'+surface.normal+'}');
       if (surface.pier) shader.fragmentShader = '#define HQ_PIER\n'+shader.fragmentShader;
