@@ -150,3 +150,24 @@ export function ensureFadeRadius(geo: THREE.BufferGeometry, center?: THREE.Vecto
   geo.setAttribute('aObjFade', fade);
   releaseOnUpload(fade);
 }
+
+/** A stock span inherits the catalog shader, including its per-object
+ * fade. Replace only the distance calculation on a private material.
+ * Stretching a six-cell deck must not enlarge its vertical fade range. */
+export function fitSpanFade(variant: THREE.Material): void {
+  const render = variant.onBeforeRender;
+  const bounds = bindBox(variant);
+  const bind = variant.onBeforeRender;
+  variant.onBeforeRender = function (...args) {
+    render.apply(this,args);
+    bind.apply(this,args);
+  };
+  const compile = variant.onBeforeCompile;
+  variant.onBeforeCompile = function (shader, renderer) {
+    compile.call(this,shader,renderer);
+    if (!shader.vertexShader.includes(sphereDistance)) return;
+    Object.assign(shader.uniforms,bounds);
+    shader.vertexShader = 'uniform vec3 uFadeCenter;\nuniform vec3 uFadeHalf;\n'
+      + shader.vertexShader.replace(sphereDistance,boxDistance);
+  };
+}

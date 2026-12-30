@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fitSpanFade } from '../draw/proximity-fade';
 
 // Vary the return from the exposed fibres. Filter both rays and rings
 // as their local repeat length approaches a pixel.
@@ -121,7 +122,27 @@ const floral = /* glsl */ `
   outgoingLight += vec3(.26,.144,.038)*glow*glow;
 `;
 
+// Fourteen pale slats carry fibres across the stream. The slim
+// uprights reflect light along the vertical axis instead.
+const garden = /* glsl */ `
+  float across = p.x*14.+7.;
+  float board = floor(across);
+  float edge = abs(fract(across)-.5);
+  float near = 1.-smoothstep(.07,.34,fwidth(across));
+  bool deck = abs(p.z)<.441 && c.r>.5 && abs(dot(normal,viewMatrix[1].xyz))>.48;
+  float coord = deck ? across*3.+.09*sin(p.z*11.+board) : 60.*(p.x+p.z)+.19*sin(p.y*12.);
+  float grain = sin(6.283*coord)*(.55+.45*cos(8.1*coord));
+  outgoingLight *= 1.+near*.127*grain;
+  if (deck) {
+    outgoingLight *= 1.+.18*near*smoothstep(.37,.485,edge);
+  } else if (c.r>.5) {
+    float foot = abs(across-7.)>6. ? 0. : .427;
+    outgoingLight *= .71+.33*smoothstep(foot,foot+.15,p.y);
+  }
+`;
+
 const programs = new Map([
+  ['m:bridge-light-wood',garden],
   ['m:bridge-plank',crossing],
   ['m:decoration-wildwood-bonfire',bonfire],
   ['m:decoration-meadow-nap-tent',meadow],
@@ -158,5 +179,6 @@ export function stockLight(
       #include <opaque_fragment>
     `);
   };
+  if (response===crossing || response===garden) fitSpanFade(variant);
   return variant;
 }
