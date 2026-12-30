@@ -332,3 +332,55 @@ it('uses opaque depth rejection only when every tree is clear of the free-view f
   geo.dispose();
   original.dispose();
 });
+
+it('samples tuft paint only in snow and keeps both solid and fading meadow lighting', () => {
+  const scene = new THREE.Scene(), state = makeState(64,64);
+  const fade = createProximityFade();
+  const layer = new VegetationLayer(scene, fade, { value: 3 });
+  const focus = new THREE.Vector3(), camera = new THREE.PerspectiveCamera(55, 1.5, .1, 100);
+  camera.position.set(0, 15, 12);
+  camera.lookAt(focus);
+  const update = (snow = false, remodel = false) => layer.update(state, new Map(), focus, 16,
+    { grass: true, trees: false, wind: true, camera, snow, remodel });
+  const compile = () => {
+    const mesh = scene.getObjectByName('meadow:grass') as THREE.InstancedMesh;
+    const mat = mesh.material as THREE.Material;
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    return { ...shader, key: mat.customProgramCacheKey() };
+  };
+  update();
+  const tags = new Set<number>();
+  for (const mesh of scene.children as THREE.InstancedMesh[]) {
+    const paint = mesh.geometry.getAttribute('aLeafPaint');
+    for (let i=0; i<paint.count; i++) tags.add(paint.getZ(i));
+  }
+  expect(tags).toEqual(new Set([-2,-3]));
+  const solid = compile();
+  expect(solid.fragmentShader).not.toContain('fadeDither');
+  fade.atLens(.95, 3);
+  update(true);
+  const fading = compile();
+  expect(fading.key).not.toBe(solid.key);
+  expect(fading.fragmentShader).toContain('fadeDither');
+  for (const shader of [solid, fading]) {
+    expect(shader.uniforms.uSnowDust!.value).toBe(1);
+    expect(shader.vertexShader).toContain('vLeafPaint.z = 0.0');
+    const body = shader.fragmentShader;
+    const snow = body.match(/if \(uSnowDust > 0\.\) \{([^}]*)\}/)?.[1];
+    expect(snow).toContain('texture2D(uLeafPaint,vLeafPaint.xy)');
+    expect(snow).toContain('vFoliage * uSnowDust * powdered');
+    expect(body.match(/texture2D\(uLeafPaint/g)).toHaveLength(1);
+    expect(body).not.toMatch(/float groove|float chip|vec3 transmitted/);
+    expect(body).toContain('rim * rim * transmission');
+    expect(body).toContain('gl_FrontFacing');
+  }
+  update(false, true);
+  expect(solid.uniforms.uSnowDust!.value).toBe(0);
+  const shared = compile();
+  expect(shared.key).not.toBe(fading.key);
+  expect(shared.fragmentShader).toContain('vec3 transmitted');
+  update();
+  expect(compile().key).toBe(fading.key);
+  layer.dispose();
+});

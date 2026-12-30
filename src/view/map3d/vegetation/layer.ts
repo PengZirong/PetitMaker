@@ -78,12 +78,38 @@ const relief = /* glsl */ `
   float transmission = mix(1.,(.26+.32*shelter)*openings,underside);
 `;
 
-function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade, catalog = false) {
+const snowDeposit = /* glsl */ `
+        float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
+        float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
+        outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
+          vFoliage * uSnowDust * powdered);
+`;
+const rimLight = /* glsl */ `
+      vec3 eyeDir = normalize(vViewPosition);
+      float rim = 1.0 - abs(dot(normal, eyeDir));
+`;
+
+// groundShape writes -2 or -3 at every vertex, remapped to exactly
+// zero in vLeafPaint.z. No bark, blossoms or tree transmission can
+// contribute. Only snow needs the filtered leaf texture on these tufts.
+const meadowLight = /* glsl */ `
+      const float transmission = 1.;
+      if (uSnowDust > 0.) {
+        const float bloom = 0.;
+        float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
+        ${snowDeposit}
+      }
+      ${rimLight}
+`;
+
+function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade,
+  kind: 'catalog' | 'remodel' | 'meadow' = 'remodel') {
+  const catalog = kind === 'catalog';
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: catalog ? THREE.FrontSide : THREE.DoubleSide });
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v19-' + Number(!!fade) + '-' + Number(catalog);
+  mat.customProgramCacheKey = () => 'vegetation-v20-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -212,8 +238,9 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       uniform sampler2D uLeafPaint;
     `).replace('#include <color_fragment>', /* glsl */ `
       #include <color_fragment>
-      ${catalog ? '' : barkChip}
+      ${kind === 'remodel' ? barkChip : ''}
     `).replace('#include <opaque_fragment>', /* glsl */ `
+      ${kind === 'meadow' ? meadowLight : /* glsl */ `
       ${catalog ? relief : /* glsl */ `
       const float transmission = 1.;
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
@@ -227,17 +254,13 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       float leaf = max(0.0,vLeafPaint.z);
       float reliefWeight = leaf;
       if (uSnowDust > 0.) {
-        float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
-        float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
-        outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
-          vFoliage * uSnowDust * powdered);
+        ${snowDeposit}
         reliefWeight *= 1.0 - .68 * uSnowDust * powdered;
         leaf *= 1.0 - uSnowDust * powdered;
       }
       outgoingLight *= mix(1.0, paintLight, reliefWeight);
       outgoingLight += .084 * bloom * diffuseColor.rgb * transmission;
-      vec3 eyeDir = normalize(vViewPosition);
-      float rim = 1.0 - abs(dot(normal, eyeDir));
+      ${rimLight}
       #if NUM_DIR_LIGHTS > 0
         // Thin foliage transmits warm light when viewed against the sun.
         // Keep it on the painted parts, and let snow suppress it.
@@ -255,6 +278,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
           + transmitted * vec3(1.,.95,.49)
           * through * (.11+.23*forward+.09*rim));
       #endif
+      `}
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim * transmission + (gl_FrontFacing ? .0 : .12));
       #include <opaque_fragment>
@@ -444,6 +468,8 @@ export class VegetationLayer {
   private range = new GroveRange();
   private snow = { value: 0 };
   private wind = { value: 0 };
+  private meadowMat: THREE.MeshLambertMaterial;
+  private meadowSolid: THREE.MeshLambertMaterial;
   private mat: THREE.MeshLambertMaterial;
   private solid: THREE.MeshLambertMaterial;
   private paint = leafPaint();
@@ -467,11 +493,13 @@ export class VegetationLayer {
 
   constructor(private scene: THREE.Scene, private fade: ProximityFade, time: THREE.IUniform<number>) {
     const inputs = { paint: this.paint, time, wind: this.wind, snow: this.snow, meadowFocus: this.meadowFocus };
+    this.meadowMat = foliageMaterial(inputs, fade, 'meadow');
+    this.meadowSolid = foliageMaterial(inputs, undefined, 'meadow');
     this.mat = foliageMaterial(inputs, fade);
     this.solid = foliageMaterial(inputs);
     inputs.paint = this.relief;
-    this.catalogMat = foliageMaterial(inputs, fade, true);
-    this.catalogSolid = foliageMaterial(inputs, undefined, true);
+    this.catalogMat = foliageMaterial(inputs, fade, 'catalog');
+    this.catalogSolid = foliageMaterial(inputs, undefined, 'catalog');
   }
 
   update(state: GridState, groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3,
@@ -543,10 +571,10 @@ export class VegetationLayer {
       }
     } else this.restoreTrees();
     if (options.grass && detail >= 2) {
-      this.meadow ??= new Meadow(this.scene, this.mat, this.remodel);
+      this.meadow ??= new Meadow(this.scene, this.remodel ? this.mat : this.meadowMat, this.remodel);
       this.meadowFocus.value.set(focus.x, focus.z, 1 - THREE.MathUtils.smoothstep(distance, 25, 34));
       this.meadow.update(state, focus, options.camera);
-      this.meadow.selectMaterial(this.fade, this.solid, options.camera?.position);
+      this.meadow.selectMaterial(this.fade, this.remodel ? this.solid : this.meadowSolid, options.camera?.position);
     } else {
       this.meadow?.dispose();
       this.meadow = undefined;
@@ -577,6 +605,8 @@ export class VegetationLayer {
     this.catalog.clear();
     this.catalogMat.dispose();
     this.catalogSolid.dispose();
+    this.meadowMat.dispose();
+    this.meadowSolid.dispose();
     this.mat.dispose();
     this.solid.dispose();
     this.canopyDepth.dispose();

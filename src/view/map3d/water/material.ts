@@ -126,6 +126,10 @@ float gravel(vec2 p, float pixel) {
     q.y *= 1.+.43*rnd.x;
     float d = length(q);
     float size = .116+.376*rnd.z;
+    // Both masks must vanish. The upstream shadow can extend beyond
+    // the visible stone, even at zero blur. Use the same displaced
+    // distances as the two ramps and keep a float guard at their rims.
+    if (d > size+blur+.001 && d+light*.27 > size+.045+blur+.001) continue;
     float surface = 1.-smoothstep(size*.69-blur,size+blur,d);
     // Low relief instead of a dark ring. Light hits the upstream face,
     // with a soft penumbra on the opposite side only.

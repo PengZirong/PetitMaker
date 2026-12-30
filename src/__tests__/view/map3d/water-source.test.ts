@@ -82,3 +82,38 @@ it.each(['water', 'ocean', 'fall'] as const)('filters lit %s while leaving the L
   expect(material.onBeforeCompile).toBe(original);
   material.dispose();
 });
+
+it('rejects gravel shading only beyond both the filtered surface and its displaced shadow', () => {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const undo = previewMaterial(material, 'water', { value: 1 });
+  const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<typeof material.onBeforeCompile>[0];
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  const gravel = shader.fragmentShader.split('float gravel(')[1]!.split('return clamp(variation')[0]!;
+  const cull = gravel.indexOf('if (d > size+blur+.001 && d+light*.27 > size+.045+blur+.001) continue;');
+  expect(cull).toBeGreaterThan(gravel.indexOf('float d = length(q)'));
+  expect(cull).toBeLessThan(gravel.indexOf('float surface ='));
+  expect(gravel).toContain('smoothstep(size*.69-blur,size+blur,d)');
+  expect(gravel).toContain('smoothstep(size*.67-blur,size+.045+blur,d+light*.27)');
+  undo();
+  material.dispose();
+
+  // Probe the smallest and largest stones, including the zone where
+  // a surface-only rejection would erase the upstream contact shadow.
+  const smooth = THREE.MathUtils.smoothstep;
+  let rejected = 0, shadowOnly = 0, error = 0;
+  for (const size of [.116,.304,.492]) for (const blur of [0,.041,.115]) {
+    for (let i=-24; i<=24; i++) for (let j=-24; j<=24; j++) {
+      const x = i/24, y = j/24;
+      const d = Math.hypot(x,y), light = -.91*x+.24*y;
+      const surface = 1-smooth(d,size*.69-blur,size+blur);
+      const shadow = 1-smooth(d+light*.27,size*.67-blur,size+.045+blur);
+      if (d > size+blur+.001 && d+light*.27 > size+.045+blur+.001) {
+        rejected++;
+        error = Math.max(error,surface,shadow);
+      } else if (surface === 0 && shadow > 0 && light < 0) shadowOnly++;
+    }
+  }
+  expect(rejected).toBeGreaterThan(0);
+  expect(shadowOnly).toBeGreaterThan(0);
+  expect(error).toBe(0);
+});
