@@ -6,8 +6,107 @@ import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 import { modelGeometry } from '../../../view/map3d/models/build-model';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
 import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
-import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { createProximityFade, ensureFadeRadius } from '../../../view/map3d/draw/proximity-fade';
 import { writeInstance } from '../../../view/map3d/layers/object-layer';
+
+function stockTreeMaterial() {
+  return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+}
+
+it('picks the inside of the original fir trunk in both the fading and solid colour passes', async () => {
+  await loadModels(['tree-fir']);
+  const geo = modelGeometry('tree-fir')!.clone();
+  ensureFadeRadius(geo);
+  const stock = stockTreeMaterial();
+  const mesh = new THREE.InstancedMesh(geo,stock,1);
+  mesh.name = 'm:tree-fir';
+  mesh.setMatrixAt(0,new THREE.Matrix4());
+  const group = { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false };
+  const groups = new Map([[mesh.name,group]]);
+  const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const camera = new THREE.PerspectiveCamera();
+  const ray = new THREE.Raycaster(new THREE.Vector3(0,.22,0),new THREE.Vector3(.93,0,.37).normalize());
+  const inside = ray.intersectObject(mesh,false)[0]!;
+  expect(inside.face!.normal.dot(ray.ray.direction)).toBeGreaterThan(0);
+  const update = (z: number) => {
+    camera.position.set(0,.22,z);
+    layer.update(makeState(),groups,new THREE.Vector3(),12,{camera,trees:true,grass:false,wind:false});
+    const hit = ray.intersectObject(mesh,false)[0]!;
+    expect(hit.instanceId).toBe(0);
+    expect(hit.faceIndex).toBe(inside.faceIndex);
+    expect(hit.distance).toBeCloseTo(inside.distance,7);
+    expect(mesh.material.side).toBe(stock.side);
+    expect(mesh.material.shadowSide).toBe(stock.shadowSide);
+    expect(mesh.material.flatShading).toBe(true);
+    expect(hit.normal?.distanceTo(inside.normal!)).toBeLessThan(1e-6);
+    expect(mesh.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+    return mesh.material;
+  };
+  const near = update(0), far = update(50);
+  expect(near).not.toBe(far);
+  expect(update(0)).toBe(near);
+  layer.dispose();
+  expect(mesh.material).toBe(stock);
+  expect(mesh.customDepthMaterial).toBeUndefined();
+  geo.dispose();
+  stock.dispose();
+  mesh.dispose();
+});
+
+it('leaves custom tree surfaces alone, including a live replacement or an edited source', async () => {
+  await loadModels(['tree-apple']);
+  const geo = modelGeometry('tree-apple')!;
+  const stock = stockTreeMaterial(), custom = stockTreeMaterial();
+  const mesh = new THREE.InstancedMesh(geo,custom,1);
+  mesh.name = 'm:tree-apple';
+  const groups = new Map([[mesh.name,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
+  const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const state = makeState();
+  const update = () => layer.update(state,groups,new THREE.Vector3(),12,{trees:true,grass:false,wind:true});
+  const before = mesh.onBeforeRender;
+  const unchanged = (surface: THREE.Material) => {
+    update();
+    expect(mesh.material).toBe(surface);
+    expect(mesh.geometry).toBe(geo);
+    expect(mesh.onBeforeRender).toBe(before);
+    expect(mesh.customDepthMaterial).toBeUndefined();
+  };
+  custom.side = THREE.FrontSide;
+  unchanged(custom);
+  custom.side = THREE.DoubleSide;
+  custom.flatShading = false;
+  unchanged(custom);
+  mesh.material = stock;
+  update();
+  expect(mesh.geometry.hasAttribute('aCrownAxis')).toBe(true);
+  mesh.material = custom;
+  unchanged(custom);
+  mesh.material = stock;
+  update();
+  stock.flatShading = false;
+  unchanged(stock);
+  layer.dispose();
+  mesh.dispose();
+  stock.dispose();
+  custom.dispose();
+});
+
+it('reuses identical corners of coplanar triangles but never across a sharp face', () => {
+  // A stock bough may have no coplanar faces. This fixture has a
+  // shared diagonal on each face, and hard edges between faces.
+  const box = new THREE.BoxGeometry();
+  const geo = box.toNonIndexed();
+  box.dispose();
+  const p = geo.getAttribute('position');
+  geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(p.count*3).fill(1),3));
+  const canopy = catalogTree(geo,'tree-fir');
+  const indices = canopy.index!.array;
+  expect(new Set(indices).size).toBeLessThan(p.count);
+  const n = geo.getAttribute('normal');
+  expect(indices.every((j,i) => n.getX(i) === n.getX(j) && n.getY(i) === n.getY(j) && n.getZ(i) === n.getZ(j))).toBe(true);
+  canopy.dispose();
+  geo.dispose();
+});
 
 it('requires an explicit opt-in for alternative meshes even when loading an older preset', () => {
   expect(defaultProfile.remodel).toBe(false);
@@ -22,8 +121,7 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   await loadModels(ids);
   const layer = new VegetationLayer(new THREE.Scene(), createProximityFade(), { value: 0 });
   const state = makeState();
-  const material = new THREE.MeshLambertMaterial();
-  let reused = 0;
+  const material = stockTreeMaterial();
   for (const id of ids) {
     const geo = modelGeometry(id)!;
     const mesh = new THREE.InstancedMesh(geo, material, 1);
@@ -40,11 +138,14 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
     const canopy = mesh.geometry;
     expect(canopy).not.toBe(geo);
     expect(canopy.getAttribute('aFlex').count).toBe(geo.getAttribute('position').count);
-    for (const key of ['position','color','aDepthRank','aObjFade']) {
+    for (const key of ['position','normal','color','aDepthRank','aObjFade']) {
       const src = geo.getAttribute(key);
       if (src) expect(canopy.getAttribute(key).array).toEqual(src.array);
     }
     expect(canopy.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    const axis = canopy.getAttribute('aCrownAxis'), normal = geo.getAttribute('normal');
+    expect(axis.normalized).toBe(true);
+    expect(axis.array.some((value,i) => Math.abs(value / 127 - normal.array[i]!) > .05)).toBe(true);
     const light = canopy.getAttribute('aTreeLight');
     expect(light.count).toBe(geo.getAttribute('position').count);
     expect(light.array.every(x => x >= 0 && x <= 1)).toBe(true);
@@ -52,7 +153,6 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
     if (canopy.index) {
       const indices = canopy.index.array;
       expect(indices.length).toBe(geo.getAttribute('position').count);
-      reused += indices.length - new Set(indices).size;
       for (const a of Object.values(canopy.attributes)) {
         expect(indices.every((v,i) => {
           for (let k = 0; k < a.itemSize; k++) {
@@ -76,7 +176,6 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
     expect(mesh.geometry).toBe(geo);
     mesh.dispose();
   }
-  expect(reused).toBeGreaterThan(0);
   layer.dispose();
   material.dispose();
 });
@@ -121,7 +220,7 @@ it('shades the lower ginkgo fans without changing the crown top, wood, motion or
   const tree = catalogTree(source,'tree-ginkgo');
   const generic = catalogTree(source,'generic');
   const sky = tree.getAttribute('aTreeLight'), before = generic.getAttribute('aTreeLight');
-  const p = source.getAttribute('position'), n = tree.getAttribute('normal');
+  const p = source.getAttribute('position'), n = tree.getAttribute('aCrownAxis');
   const {min,max} = tree.boundingBox!;
   let shaded = 0, clear = 0;
   for (let i = 0; i < sky.count; i++) {
@@ -169,7 +268,7 @@ it.each(['full','lite'] as const)('applies the %s shadow mask only where the act
   const ids = species.flatMap(name => ['tree-'+name,'tree-'+name+'-sapling']);
   await loadModels(ids);
   const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
-  const stock = new THREE.MeshLambertMaterial();
+  const stock = stockTreeMaterial();
   const state = makeState();
   const groups = new Map(ids.map(id => {
     const geo = modelGeometry(id,quality)!;
@@ -214,7 +313,7 @@ it.each(['full','lite'] as const)('applies the %s shadow mask only where the act
 it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
   await loadModels(['tree-fir']);
   const geo = modelGeometry('tree-fir')!;
-  const stock = new THREE.MeshLambertMaterial();
+  const stock = stockTreeMaterial();
   const mesh = new THREE.InstancedMesh(geo,stock,1);
   mesh.name = 'm:tree-fir';
   mesh.setMatrixAt(0,new THREE.Matrix4());
@@ -229,13 +328,27 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   mesh.material.onBeforeCompile(lit,{} as THREE.WebGLRenderer);
   expect(lit.vertexShader).toContain('vec2 plant = instanceMatrix[3].xz');
   expect(lit.vertexShader).toContain('dot(position.xz,opening)');
-  expect(lit.vertexShader).toContain('dot(normal.xz,opening)');
+  expect(lit.vertexShader).toContain('dot(aCrownAxis.xz,opening)');
+  expect(lit.vertexShader).toContain('vPlanes = aCrownAxis*aCrownAxis');
+  expect(lit.vertexShader).not.toContain('objectNormal');
+  expect(lit.fragmentShader).toContain('#include <normal_fragment_begin>');
+  expect(lit.fragmentShader).not.toMatch(/#undef FLAT_SHADED|\bnormal\s*[-+*/]?=/);
   expect(lit.vertexShader).toMatch(/float flutter = sin\(phase \* \([^)]*variant/);
   // The warm-fruit correction is downstream of wind, never an edit
   // to the authored colour or to the depth shader's motion mask.
   expect(lit.vertexShader.indexOf('vLeafPaint.z = 0.;')).toBeGreaterThan(lit.vertexShader.indexOf('transformed.xz += drift'));
   expect(lit.vertexShader).not.toContain('vColor.rgb *=');
   expect(lit.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
+  // Soft return operates after normal Lambert shading, only on
+  // non-wood tissue. It cannot brighten a completely occluded sun.
+  expect(lit.vertexShader).toContain('vBranch.w = .5+.5*aCrownAxis.y');
+  const light = lit.fragmentShader.split('#include <lights_fragment_end>')[1]!;
+  const scatter = light.slice(light.indexOf('float tissue'),light.indexOf('float grainLight'));
+  expect(scatter).toContain('vFoliage * (1.-vTreeLight.z)');
+  expect(scatter).toContain('NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0');
+  expect(scatter).toContain('diffuseColor.rgb * directLight.color');
+  expect(scatter).toContain('scattered - reflectedLight.directDiffuse');
+  expect(scatter).not.toMatch(/directionalLights\[|texture2D|\bnormal\b/);
   const snow = lit.fragmentShader.match(/if \(uSnowDust > 0\.\) \{([^}]*)\}/);
   expect(snow?.[1]).toContain('float deposit');
   expect(snow?.[1]).toContain('float powdered');
