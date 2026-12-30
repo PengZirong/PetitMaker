@@ -96,7 +96,7 @@ it('limits the planter and rock sky return to reflections after the original Lam
       const reflection = fragmentShader.split('vec3 p = vCatalogLocal;')[1]!;
       expect(reflection).toContain('normalize(vCatalogReturn)*faceDirection');
       expect(reflection).toContain('if (aa < .029)');
-      expect(reflection).not.toMatch(/\bnormal\s*[*+\-/]?=|directLight|directDiffuse|outgoingLight \*= [^;]*(?:skyAxis|skyUp|edgeReturn)/);
+      expect(reflection).not.toMatch(/\bnormal\s*[*+\-/]?=|\bdirectLight\b|\bdirectDiffuse\b|outgoingLight \*= [^;]*(?:skyAxis|skyUp|edgeReturn)/);
       if (id.endsWith('-rock')) {
         expect(reflection).toContain('reflectedLight.indirectDiffuse*(.37*skyUp+.25*edgeReturn)');
       } else {
