@@ -326,6 +326,27 @@ for(const map of maps){
      })
      request=await exchange({ms})
    }
+   // Read the live material bindings only after the last timed draw. A
+   // matching vertex stream cannot detect an unexpected texture or tint.
+   const bindings=()=>page.evaluate(()=>{
+     const s=liveScene()
+     const materials=m=>Array.isArray(m)?m:[m]
+     return Object.fromEntries([...s.instances.groups].map(([key,group])=>{
+       const mesh=group.mesh
+       const source=s.vegetation?.originals?.get(group)?.material??s.assets?.originals?.get(group)??mesh.material
+       const original=materials(source)
+       const paints=materials(mesh.material).map((m,i)=>({
+         type:m.type,color:m.color?.toArray()??null,opacity:m.opacity,
+         vertexColors:m.vertexColors,mapped:!!m.map,
+         sourceMap:!!original[i]&&(original[i].map??null)===(m.map??null),
+       }))
+       const tint=mesh.instanceColor
+       // Ignore unused capacity, but retain the order and full precision
+       // of live instance colours rather than a visual approximation.
+       return [key,{paints,colors:tint?Array.from(tint.array.subarray(0,mesh.count*tint.itemSize)):null}]
+     }))
+   })
+   if(request==='bindings')request=await exchange({bindings:await bindings()})
    if(request?.classic){
      // Reuse the first editor after the interleaved HQ draws. Switching,
      // the first Classic draw and PNG encoding are outside the samples.
@@ -335,7 +356,7 @@ for(const map of maps){
      if(stock.lite||stock.time!==metrics.time||JSON.stringify([stock.matrix,stock.projection])!==pose)
        throw Error('Classic timing camera or profile changed')
      writeFileSync(out+'/'+map+'-medium-classic.png',Buffer.from(archive.split(',')[1],'base64'))
-     request=await exchange({stock})
+     request=await exchange({stock,bindings:request.bindings?await bindings():undefined})
    }
    if(request!=='next')throw Error('Unexpected controller message')
  }

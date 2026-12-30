@@ -5,7 +5,7 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
-const end=Number(process.argv[2]||57)
+const end=Number(process.argv[2]||60)
 assert(Number.isInteger(end)&&end>=52)
 const root=process.env.ARTIFACTS||'artifacts'
 const visual=join(root,'visual-regression')
@@ -46,11 +46,14 @@ for(const key of 'ABCDEFGHIJKL'){
     }
     shots.push({view,ref,ids,files})
   }
-  const rows=reviews.map(({list},i)=>{
-    const {score,scores,perf,observations}=list.find(x=>x.key===key)
+  const rows=reviews.map(({list,terrain},i)=>{
+    const {score,scores,perf,observations,audit}=list.find(x=>x.key===key)
     const {a,b,delta,wins,classic}=perf
     assert([score,a,b,delta,wins,classic.median].every(Number.isFinite))
-    return {n:52+i,score,scores,a,b,delta,wins,classic:classic.median,observations,reverse:perf.reverse}
+    const material=audit.materials
+    const dry=terrain?.find(x=>x.round===i+52)?.hq
+    const check=material&&dry?{groups:material.groups,changed:material.changes.length,dry}:undefined
+    return {n:52+i,score,scores,a,b,delta,wins,samples:perf.times.length,classic:classic.median,observations,reverse:perf.reverse,check}
   })
   scenes.push({key,name,shots,rows})
 }
@@ -67,6 +70,7 @@ button[aria-pressed=true],tr.on{background:#ffda9c;color:#13241e;border-color:tr
 table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:6px 12px;border-bottom:1px solid #36534a}th:first-child,td:first-child{text-align:left}
 section{overflow:auto}summary{cursor:pointer;padding:4px 0}#reasons{margin:12px 0}details p{margin-left:1em}#angle{margin-right:auto}
 @media(max-width:690px){#grid{grid-template-columns:1fr}body{padding-top:12px}button,select{font-size:14px;padding:6px 9px}td,th{padding:5px}}
+#versions{display:flex;gap:4px;flex-wrap:wrap}#proof{color:#d1e6d0}
 </style>
 <small>PETITMAKER　 /　原始资产复核　 /　12 景 · 32 机位</small>
 <h1>从 R51 到 R${end}</h1>
@@ -76,8 +80,8 @@ section{overflow:auto}summary{cursor:pointer;padding:4px 0}#reasons{margin:12px 
 <div id="grid"></div><small id="source"></small>
 <h2 id="heading"></h2>
 <section><table><thead><tr><th>轮次</th><th>独立评分</th><th>Classic</th><th>上轮高清</th><th>本轮高清</th><th>中位耗时变化</th><th>本轮更快</th></tr></thead><tbody id="timing"></tbody></table></section>
-<p>1280 × 720 完整档中景，Chromium SwiftShader 软件渲染。每列为 6 个热帧的中位毫秒数，负值代表耗时下降。只在同一行比较，不代表硬件 GPU 帧率。评分结合该景全部机位和转镜，缺测项不参与加权。目标为每景 95 分。</p>
-<p id="repeat"></p><div id="reasons"></div>
+<p>1280 × 720 完整档中景，Chromium SwiftShader 软件渲染。各行按最后一列的样本数取热帧中位毫秒数，负值代表耗时下降。只在同一行比较，不代表硬件 GPU 帧率。评分结合该景全部机位和转镜，缺测项不参与加权。目标为每景 95 分。</p>
+<p id="repeat"></p><p id="proof"></p><div id="reasons"></div>
 <small>R52–53 仍有本地重建部件。R54 起严格校验默认物件原网格与树木位置、色值。光照、风动和后处理会影响最终画面。此页使用预览图，逐轮报告另附转镜与每帧耗时。</small>
 <script>
 const scenes=${JSON.stringify(scenes).replaceAll('<','\\u003c')};
@@ -105,9 +109,11 @@ function show(){
  el('timing').replaceChildren();
  for(const r of scene.rows){
   const row=el('timing').insertRow();if(r.n===round)row.className='on';
-  for(const value of ['R'+r.n,r.score.toFixed(2),r.classic.toFixed(1),r.a.toFixed(1),r.b.toFixed(1),(r.delta>0?'+':'')+r.delta.toFixed(1)+'%',r.wins+'/6'])row.insertCell().textContent=value;
+  for(const value of ['R'+r.n,r.score.toFixed(2),r.classic.toFixed(1),r.a.toFixed(1),r.b.toFixed(1),(r.delta>0?'+':'')+r.delta.toFixed(1)+'%',r.wins+'/'+r.samples])row.insertCell().textContent=value;
  }
  const test=review.reverse;
+ const check=review.check;
+ el('proof').textContent=check?'原资产复核　中景 '+check.groups+' 组物件，材质绑定差异 '+check.changed+' 组。另在十级地形、沙地和边界色上读取照明前底色，'+check.dry.pixels+' 个点中 '+check.dry.changed+' 个偏离色表。这个测试不覆盖岸边混合与断面。':'';
  el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+test.rounds[0]+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
  el('reasons').replaceChildren();
  review.observations.forEach((o,i)=>{

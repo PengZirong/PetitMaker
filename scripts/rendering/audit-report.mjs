@@ -1,5 +1,6 @@
 // Generate an offline review and machine-readable metrics from checked captures.
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import sharp from 'sharp'
@@ -12,6 +13,29 @@ const stage=process.env.ARTIFACTS || 'artifacts'
 const read=path=>JSON.parse(readFileSync(path+'.json','utf8'))
 const dims=['地形与草皮','植被与树木','水体与瀑布','建筑与物体','光照与阴影','色彩与材质','相机与空间','环境氛围','动态表现']
 const weights=[15,20,15,15,15,8,5,4,3]
+function dryLand(round){
+  const rows=read(join(stage,'catalog-audit','dry-land-R'+round))
+  const summarize=hq=>{
+    const group=rows.filter(x=>x.hq===hq)
+    assert.equal(new Set(group.map(x=>x.tier+'/'+x.width)).size,36)
+    assert.equal(group.length,36)
+    return {pixels:group.reduce((s,x)=>s+x.pixels,0),changed:group.reduce((s,x)=>s+x.changed,0),
+      maxError:Math.max(...group.map(x=>x.maxError))}
+  }
+  let seam
+  const samples=join(stage,'catalog-audit','seam-R'+round)
+  if(existsSync(samples+'.json')){
+    const region=read(samples)
+    assert.equal(new Set(region.map(x=>x.width+'/'+x.field)).size,15)
+    seam={pixels:region.reduce((s,x)=>s+x.pixels,0),changed:region.reduce((s,x)=>s+x.changed,0),
+      maxError:Math.max(...region.map(x=>x.maxError))}
+  }
+  return {round,classic:summarize(false),hq:summarize(true),seam}
+}
+const terrain=n>=58?[dryLand(n-1),dryLand(n)]:[]
+const terrainNote=!terrain.length?'':'<h2>干燥平面的底色复核</h2><p>十级地形、沙地和边界色，在三个尺度读回照明前的 RGB。未包括海浪、土层断面、岸边混合或道路。最终画面的明暗和饱和度仍需看图评估。</p>'+
+  terrain.map(({round,classic,hq,seam})=>'<p>R'+round+'　每档 '+hq.pixels+' 个采样点。偏离原版色表的点数，Classic 为 '+classic.changed+'，高清为 '+hq.changed+'。高清最大通道误差 '+hq.maxError+'。'+
+    (seam?'另测沙草过渡带中心，同一位置分别从草地和沙地的三角形受光，'+seam.pixels+' 个点有 '+seam.changed+' 个不同，最大通道误差 '+seam.maxError+'。':'')+'</p>').join('')
 function rating(list){
   assert.equal(list.length,9)
   let total=0,weight=0
@@ -101,12 +125,40 @@ for(const key of selection){
   const score=rating(review.scores)
   assert(review.observations.length&&review.priorities.length)
   const timing=join(root,'audit-pairs'+(process.env.TIMING||n),key)
-  let perf
+  let perf,paintNote=''
   if(!process.env.PRELIMINARY){
     const raw=read(timing)
     const i=raw.rounds.indexOf(n)
     assert(i>0&&raw.rounds[i-1]===n-1)
     const a=raw.medians[i-1],b=raw.medians[i]
+    if(n>=58){
+      assert.equal(raw.key,key)
+      // A subsequent docs / test commit can identify the very same
+      // renderer. Accept that only if the complete runtime tree agrees.
+      for(const [j,revision] of evidence[0].versions.entries()){
+        const timed=raw.sha[i-1+j]
+        if(timed===revision)continue
+        for(const id of [timed,revision])assert.match(id,/^[a-f0-9]{40}$/)
+        execFileSync('git',['diff','--exit-code','--quiet',revision,timed,'--','.',':(exclude)docs/rendering',':(exclude)scripts/rendering'])
+      }
+      for(const field of ['calls','triangles'])assert.deepEqual(raw[field].slice(i-1,i+1),evidence[0][field])
+      assert(raw.materials)
+      const count=raw.classic.times.length
+      assert(count>=4&&count%2===0)
+      for(const [j,samples] of raw.series.entries()){
+        assert.equal(samples.length,count)
+        assert(samples.every(v=>v>0&&Number.isFinite(v)))
+        const sorted=samples.slice().sort((x,y)=>x-y)
+        assert.equal(raw.medians[j],(sorted[count/2-1]+sorted[count/2])/2)
+      }
+    }
+    if(raw.materials){
+      const material=raw.materials.find(x=>x.round===n)
+      assert(material)
+      audit.materials=material
+      paintNote='<p>中景另查 '+material.groups+' 组材质，比较基础色、贴图引用、顶点色开关、实例染色、透明度及材质类型。与 Classic 有差异的组数为 '+material.changes.length+
+        (material.changes.length?'（'+material.changes.map(x=>esc(x.id)).join('、')+'）':'')+'。此项不检查光照着色器的最终输出。</p>'
+    }
     perf={a,b,classic:raw.classic,resources:raw.resources,versions:raw.rounds,medians:raw.medians,previousTimes:raw.series[i-1],delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
   }
   let repeat=''
@@ -129,10 +181,23 @@ for(const key of selection){
   for(const frame of evidence){
     const {view}=frame
     const file=round=>join(root,'audit'+round,key+'-'+view+'-hq.png')
-    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,stats:await metrics(file(n),file(n-1))})
+    const stock=round=>join(root,'audit'+round,key+'-'+view+'-classic')
+    let classicPixels
+    if(existsSync(stock(n)+'.json')){
+      const original=read(stock(51)),current=read(stock(n))
+      for(const field of ['map','view','mode','objects','time','renderer','width','height','matrix','projection','lite','calls','triangles']){
+        assert.notEqual(original[field],undefined)
+        assert.deepEqual(current[field],original[field],key+' '+view+' Classic '+field)
+      }
+      assert.equal(current.sha,frame.versions[1])
+      classicPixels=(await metrics(stock(n)+'.png',stock(51)+'.png')).changed
+    }
+    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,stats:await metrics(file(n),file(n-1))})
   }
-  const classic=round=>join(root,'audit'+round,key+'-medium-classic.png')
-  const classicChanged=existsSync(classic(n))?(await metrics(classic(n),classic(51))).changed:undefined
+  const classicChanged=data.find(x=>x.view==='medium').classicPixels
+  const matches=data.filter(x=>x.classicPixels!==undefined)
+  if(matches.length)paintNote+='<p>本版 Classic 与 R51 Classic 的 RGB 差异像素数（每张 921600 像素）　'+
+    matches.map(x=>x.view+' '+x.classicPixels).join(' · ')+'。</p>'
   const count=Object.values(counts).reduce((x,y)=>x+y)
   const previous=n>52?rating(read(join(stage,'judge'+(n-1),key)).scores):null
   list.push({key,name,count,score,previous,classicChanged,audit,perf,data,...review})
@@ -146,7 +211,7 @@ for(const key of selection){
   cards+='<section id="'+key+'"><a class="back" href="#top">回到总表 ↑</a><h2>'+key+'　'+name+'　'+score.toFixed(2)+'</h2>'+
     '<div class="strip">'+parts+'</div><figure><img loading="lazy" alt="'+name+'多机位对比，可点击放大" src="data:image/jpeg;base64,'+thumb.toString('base64')+'"></figure>'+
     '<p>点击图片切换原尺寸。转镜为确定时钟下采集的 8 帧，不能反映实时帧率。</p>'+
-    inventory+'<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
+    paintNote+inventory+'<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
     (perf?'<p>完整档同步读回（毫秒）<br>Classic　'+perf.classic.times.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+(n-1)+'　'+perf.previousTimes.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+n+'　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
@@ -157,10 +222,10 @@ const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="
 *{box-sizing:border-box}html{background:#e8efeb;color:#18332d;font-family:system-ui,"Noto Sans CJK SC",sans-serif}body{max-width:1720px;margin:auto;padding:2.8vw}table{width:100%;border-collapse:collapse;background:#fff}td,th{text-align:right;padding:10px 14px;border-bottom:1px solid #d8e3df;white-space:nowrap}th,figure{background:#102723;color:#fff}td:first-child,th:first-child{text-align:left}a{color:#097462;text-decoration:none}p,li{line-height:1.65}li{margin-bottom:7px}section{margin:48px auto;padding:2vw;background:#fff}h1,h2{letter-spacing:.02em}h3{font-weight:600}.back{float:right}figure,.scroll{overflow:auto;margin:0}img,video{display:block;width:100%}img{cursor:zoom-in}img.zoom{width:auto;max-width:none;cursor:zoom-out}.strip{display:flex;gap:16px;flex-wrap:wrap;margin:18px auto}.strip div{flex:1;white-space:nowrap}small{color:#597369}strong{display:block;font-size:1.45rem}.body{display:grid;grid-template-columns:39% auto;gap:2vw}.body>ul{margin-top:0}details{padding:14px;background:#f3f7f4;margin:14px 0 24px}summary{cursor:pointer;color:#17624b}video{background:#122c27;aspect-ratio:16/9}@media(max-width:820px){.body{display:block}section{padding:16px}h1{font-size:1.6rem}.strip div{flex:1 1 27%;font-size:.77rem}}
 </style><main id="top"><small>PETITMAKER　/　R${n}　·　资产一致性复核</small><h1>原版、玩家实机与高清预览</h1>
 <p>已复评 ${list.length} 景，${list.filter(d=>d.score>=95).length} 景达到 95 分。九项独立目测评分按项目权重汇总，缺测项不计入分母。评分反映本轮内部判断。玩家图来自其他存档，仅供构图、光影和细节参考。后三列来自相同地图、相机矩阵、投影、时钟与分辨率。</p>
-<p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回六次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
+<p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回'+list[0].perf.times.length+'次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
 <div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+(n-1)+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
+${terrainNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
 const target=join(stage,'PetitMaker-R'+n+(process.env.PRELIMINARY?'-progress':'-review'))
-writeFileSync(target+'.json',JSON.stringify({weights,dims,list},null,2))
+writeFileSync(target+'.json',JSON.stringify({weights,dims,terrain,list},null,2))
 writeFileSync(target+'.html',html)
 console.table(list.map(({key,name,score,classicChanged,perf})=>({key,name,score,classicChanged,ms:perf?.b})))

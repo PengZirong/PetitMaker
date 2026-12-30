@@ -10,7 +10,8 @@ try {
   const url = new URL('/terrain-pigment-check', process.env.EDITOR_URL || 'http://127.0.0.1:5173').href
   await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>Land colour</title>' }))
   await page.goto(url)
-  const checks = await page.evaluate(async () => {
+  const seam = process.env.COAST_PROBE === '1'
+  const checks = await page.evaluate(async seam => {
     const THREE = await import('/node_modules/three/build/three.module.js')
     const { previewMaterial } = await import('/src/view/map3d/draw/preview-material.ts')
     const { addGridOverlay, createGridUniforms } = await import('/src/view/map3d/draw/grid-drape.ts')
@@ -30,6 +31,53 @@ try {
     const colors = new THREE.BufferAttribute(new Float32Array(12),3)
     geometry.setAttribute('color',colors)
     const samples = []
+    if(seam){
+      // In the fully mixed strip the two source triangles at the same
+      // coordinates should get the same light. Keep water out of the probe.
+      const { CoastField } = await import('/src/view/map3d/water/coast.ts')
+      const texture = new THREE.DataTexture(new Uint8Array([0,128]),1,1,THREE.RGFormat)
+      const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true})
+      addGridOverlay(mat,createGridUniforms())
+      const restore = previewMaterial(mat,'ground',{value:2})
+      CoastField.prototype.bind.call({texture,size:new THREE.Vector2(64,64)},mat,false)
+      const mesh = new THREE.Mesh(geometry,mat)
+      mesh.position.y=GROUND_SLAB_Y
+      for(let i=0;i<4;i++)geometry.attributes.uv.setXY(i,GROUND_SLAB_Y,0)
+      const sun = new THREE.DirectionalLight(0xffffff,2)
+      sun.position.set(0,1,0)
+      scene.add(mesh,sun,new THREE.AmbientLight(0xffffff,1))
+      function read(paint){
+        const c=new THREE.Color(paint)
+        for(let i=0;i<4;i++)colors.setXYZ(i,c.r,c.g,c.b)
+        colors.needsUpdate=true
+        renderer.render(scene,camera)
+        const out=new Uint8Array(size*size*4)
+        gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,out)
+        if(gl.getError()!==gl.NO_ERROR||gl.isContextLost()||out[3]!==255)throw Error('Invalid seam sample')
+        return out
+      }
+      for(const width of [1.5,8,48])for(const field of [92,112,128,144,168]){
+        camera.zoom=2/width
+        camera.updateProjectionMatrix()
+        texture.image.data[1]=field
+        texture.needsUpdate=true
+        const a=read(PALETTE.elevation[0]), b=read(ZONES[SAND_ZONE].color)
+        let maxError=0,changed=0,total=0
+        for(let i=0;i<a.length;i+=4){
+          const d=Math.max(...[0,1,2].map(k=>Math.abs(a[i+k]-b[i+k])))
+          maxError=Math.max(maxError,d)
+          changed+=Number(d!==0)
+          total+=d
+        }
+        samples.push({width,field,pixels:size*size,changed,maxError,total})
+      }
+      restore()
+      mat.dispose()
+      texture.dispose()
+      geometry.dispose()
+      renderer.dispose()
+      return samples
+    }
     for (const hq of [false,true]) {
       const mat = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true})
       addGridOverlay(mat,createGridUniforms())
@@ -80,11 +128,17 @@ try {
     geometry.dispose()
     renderer.dispose()
     return samples
-  })
+  },seam)
   assert.deepEqual(errors,[])
   console.log(JSON.stringify(checks))
-  assert(checks.length>=72)
-  assert.equal(checks.filter(x=>x.changed).length,0,'Flat dry ground no longer matches the source palette')
+  if(seam){
+    assert.equal(checks.length,15)
+    assert.equal(checks.filter(x=>x.changed).length,0,'Different light at identical fully blended locations')
+  }
+  else{
+    assert(checks.length>=72)
+    assert.equal(checks.filter(x=>x.changed).length,0,'Flat dry ground no longer matches the source palette')
+  }
 } finally {
   await browser.close()
 }

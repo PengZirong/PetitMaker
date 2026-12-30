@@ -5,6 +5,7 @@ import {once} from 'node:events'
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import assert from 'node:assert/strict'
+import {isDeepStrictEqual} from 'node:util'
 
 const [round,other,selection='ABCDEFGHIJKL']=process.argv.slice(2)
 const n=Number(round)
@@ -17,10 +18,24 @@ const reverse=process.env.REVERSE_CLIENTS==='1'
 const root=resolve(process.env.REVIEW_ROOT||'artifacts/visual-regression','audit-pairs'+n+(reverse?'-reverse':''))
 mkdirSync(root,{recursive:true})
 const stage=process.env.CANDIDATE_DIR
-const rounds=stage?[n-1,n,n+1]:[n-1,n], clients=[]
+const fourth=process.env.FOURTH_DIR
+if(fourth)assert(stage&&process.env.FOURTH_URL)
+const rounds=[n-1,n], clients=[]
 const worktrees=[resolve(other),process.cwd()]
-if(stage)worktrees.push(resolve(stage))
+if(stage){worktrees.push(resolve(stage));rounds.push(n+1)}
+if(fourth){worktrees.push(resolve(fourth));rounds.push(n+2)}
 const urls=[process.env.PREVIOUS_URL||'http://127.0.0.1:5191',process.env.EDITOR_URL||'http://127.0.0.1:5173',process.env.CANDIDATE_URL||'http://127.0.0.1:5193']
+if(fourth)urls.push(process.env.FOURTH_URL)
+// Williams design for four versions. Each one occupies each slot once,
+// and each ordered pair occurs once within the four sequences.
+const orders=fourth?[[0,1,3,2],[1,2,0,3],[2,3,1,0],[3,0,2,1]]
+  :stage?[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]:[[0,1],[1,0]]
+assert.equal(count%orders.length,0)
+for(const row of orders)assert.deepEqual(row.slice().sort(),rounds.map((_,i)=>i))
+if(fourth){
+  for(let i=0;i<4;i++)assert.equal(new Set(orders.map(row=>row[i])).size,4)
+  assert.equal(new Set(orders.flatMap(row=>row.slice(1).map((n,i)=>10*row[i]+n))).size,12)
+}
 const read=path=>JSON.parse(readFileSync(path+'.json'))
 const median=a=>{const b=a.slice().sort((x,y)=>x-y);return (b[count/2-1]+b[count/2])/2}
 function exchange(c,command){
@@ -56,10 +71,6 @@ try{
       assert.equal(f.calls,shot.calls,key+' calls')
     }
     for(const frame of frames.slice(1))assert.deepEqual({...frames[0].profile,remodel:false},frame.profile)
-    // Cover all six permutations when timing three builds. Each one
-    // follows each of the other two equally often.
-    const orders=stage?[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]:[[0,1],[1,0]]
-    assert.equal(count%orders.length,0)
     const series=rounds.map(()=>[]),order=[]
     for(let i=0;i<count;i++)for(const slot of orders[(i+j+Number(reverse))%orders.length]){
       const {ms}=await exchange(clients[slot],'draw')
@@ -72,7 +83,22 @@ try{
       from:rounds[index],to:version,changePct:100*(medians[index+1]/medians[index]-1),
       wins:series[index+1].filter((v,i)=>v<series[index][i]).length,
     }))
-    const {stock}=await exchange(clients[0],{classic:count})
+    const inspect=n>=58
+    const hq=inspect?await Promise.all(clients.map(c=>exchange(c,'bindings'))):[]
+    const {stock,bindings:stockPaint}=await exchange(clients[0],{classic:count,bindings:inspect})
+    let materials
+    if(inspect){
+      assert(stockPaint&&Object.keys(stockPaint).length)
+      materials=hq.map(({bindings},i)=>{
+        const keys=new Set([...Object.keys(bindings),...Object.keys(stockPaint)])
+        const mismatches=[...keys].filter(id=>!isDeepStrictEqual(bindings[id],stockPaint[id])||
+          bindings[id].paints.some(p=>!p.sourceMap))
+        const changes=mismatches.map(id=>({id,classic:stockPaint[id],actual:bindings[id]}))
+        return {round:rounds[i],groups:keys.size,changes}
+      })
+      writeFileSync(join(root,key+'-bindings.json'),JSON.stringify({stockPaint,hq,materials},null,2))
+      console.log('BINDINGS',key,materials.map(m=>[m.round,m.groups,m.changes.length]))
+    }
     const original=read(join(root,'..','audit51',key+'-medium-classic'))
     for(const k of ['objects','time','renderer','width','height','matrix','projection','lite','calls','triangles']){
       assert.deepEqual(stock[k],original[k],key+' Classic '+k)
@@ -80,7 +106,7 @@ try{
     assert.equal(stock.times.length,count)
     assert(stock.times.every(t=>Number.isFinite(t)&&t>0))
     const classic={...stock,median:median(stock.times),sha:frames[0].sha}
-    const record={key,rounds,launch:launch.map(([i])=>rounds[i]),order,series,medians,comparisons,classic,
+    const record={key,rounds,launch:launch.map(([i])=>rounds[i]),order,series,medians,comparisons,classic,materials,
       resources:frames.map(({memory,loadMs,switchMs})=>({memory,loadMs,switchMs})),
       sha:frames.map(f=>f.sha),calls:frames.map(f=>f.calls),triangles:frames.map(f=>f.triangles)}
     writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))
