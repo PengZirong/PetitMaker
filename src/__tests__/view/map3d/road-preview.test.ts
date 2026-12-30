@@ -43,7 +43,7 @@ it.each([
     mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
     return { key: mat.customProgramCacheKey(), ...shader };
   }
-  softenRoadEdge(mat);
+  softenRoadEdge(mat, false, undefined, clock);
   const classic = source();
   const finish = roadFinish(image, { kind: 'image', image, repeat });
   const plain = image === 'path-urban-asphalt' || image === 'print-leaves-summer';
@@ -66,8 +66,14 @@ it.each([
   expect(mat.map).toBe(texture);
   expect(texture.repeat.toArray()).toEqual([1 / repeat, 1 / repeat]);
   expect(texture.flipY).toBe(false);
-  softenRoadEdge(mat, false, finish);
-  expect(source()).toEqual(classic);
+  softenRoadEdge(mat, false, finish, clock);
+  const returned = source();
+  expect(returned).toEqual(classic);
+  expect(returned.fragmentShader).not.toContain('uRoadTime');
+  expect(returned.uniforms.uRoadTime).toBe(clock);
+  clock.value = 2;
+  expect(hq.uniforms.uRoadTime.value).toBe(2);
+  expect(returned.uniforms.uRoadTime.value).toBe(2);
   mat.dispose();
   texture.dispose();
 });

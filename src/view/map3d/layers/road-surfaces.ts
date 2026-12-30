@@ -87,7 +87,7 @@ export class RoadSurfaces3D {
     this.material = new THREE.MeshLambertMaterial({
       vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, depthWrite: false,
     });
-    softenRoadEdge(this.material);
+    softenRoadEdge(this.material, false, undefined, host.clock);
     host.paint?.(this.material);
   }
 

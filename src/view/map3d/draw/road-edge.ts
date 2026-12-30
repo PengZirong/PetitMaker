@@ -44,6 +44,10 @@ const catalogEdge = (finish: Finish) => /* glsl */ `
 /** A continuous field in map coordinates, independent of the camera and of mesh batching. */
 export function softenRoadEdge(material: Material, preview = false, finish?: Finish, clock = { value: 0 }): void {
   material.onBeforeCompile = (shader) => {
+    // Three reuses a material's latest uniform table when it returns
+    // to a cached program. Keep the same clock through Classic even
+    // though only the preview shader declares and reads this uniform.
+    shader.uniforms.uRoadTime = clock;
     if (!preview) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
@@ -58,7 +62,6 @@ export function softenRoadEdge(material: Material, preview = false, finish?: Fin
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadPoint = (modelMatrix * vec4(transformed, 1.)).xz;\n');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + field);
     }
-    shader.uniforms.uRoadTime = clock;
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uRoadTime\nuniform float uRoadTime;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
         float roadOpacity = diffuseColor.a;
