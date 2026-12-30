@@ -552,8 +552,9 @@ export class CatalogLighting {
     if (surface.normal) variant.flatShading = false;
     variant.customProgramCacheKey = () => source.customProgramCacheKey()+'|catalog-light:'+family;
     variant.onBeforeRender = source.onBeforeRender;
-    if (house) variant.onBeforeRender = function (renderer,scene,camera,geometry,object,group) {
-      source.onBeforeRender.call(this,renderer,scene,camera,geometry,object,group);
+    if (house) variant.onBeforeRender = function (...args) {
+      source.onBeforeRender.apply(this,args);
+      const geometry = args[3];
       house.uniforms.uHomeFull.value = !geometry.index && geometry.getAttribute('position').count===house.count;
     };
     variant.onBeforeCompile = (shader, renderer) => {
