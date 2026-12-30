@@ -1,3 +1,4 @@
+import { CatalogLighting } from './catalog-light';
 import { coastDetailRange } from './coast-detail';
 import { indexCorners } from './corner-index';
 import * as THREE from 'three';
@@ -21,6 +22,7 @@ const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?ur
  * ownership. A missing, loading or failed external model continues to use the local catalog. */
 export class AssetLayer {
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
+  private catalogLight = new CatalogLighting();
   private materials = new Map<Surface, THREE.Material>();
   private solids = new Map<Surface, THREE.Material>();
   private hearth?: THREE.Material;
@@ -125,23 +127,24 @@ export class AssetLayer {
     let fireMesh: THREE.Mesh | undefined;
     this.animated = false;
     for (const [key, group] of groups) {
-      // Preserve the stock material, shadows and picker. Restore these
-      // even while a temporarily culled group has no visible slots.
+      // Restore stock geometry, shadows and picking, including when a group is
+      // culled. Light only the original surfaces of full-quality visible groups.
       if (!remodel && remodelOnly(key)) {
-        const original = this.originals.get(group);
-        if (original) {
-          const { mesh } = group;
+        const {mesh} = group;
+        const original = this.originals.get(group) ?? mesh.material;
+        if (mesh.geometry !== group.geo) {
           recast ||= mesh.castShadow;
           mesh.geometry = group.geo;
-          mesh.material = original;
           group.boundsStale = true;
-          this.originals.delete(group);
-          const pick = this.pickers.get(mesh);
-          if (pick) {
-            mesh.raycast = pick;
-            this.pickers.delete(mesh);
-          }
         }
+        const pick = this.pickers.get(mesh);
+        if (pick) {
+          mesh.raycast = pick;
+          this.pickers.delete(mesh);
+        }
+        mesh.material = mesh.count && distance < 86 ? this.catalogLight.material(key,original) : original;
+        if (mesh.material !== original) this.originals.set(group,original);
+        else this.originals.delete(group);
         continue;
       }
       const flower = gardenFlower(key);
@@ -246,6 +249,7 @@ export class AssetLayer {
       group.boundsStale = true;
     }
     this.originals.clear();
+    this.catalogLight.dispose();
     for (const geo of this.detailed.values()) geo?.dispose();
     for (const mat of this.solids.values()) mat.dispose();
     this.solids.clear();
