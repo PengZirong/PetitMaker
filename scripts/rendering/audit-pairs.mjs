@@ -1,4 +1,4 @@
-// Two Vite worktrees, two warmed editor contexts. No build, recording or other
+// A previous and current Vite worktree, optionally a third candidate. No build, recording or other
 // rendering should run concurrently. Capture SHA values come from the worktrees.
 import {fork,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -13,8 +13,11 @@ const count=Number(process.env.PAIRS||6)
 assert(Number.isInteger(count)&&count>=4&&count%2===0)
 const root=resolve(process.env.REVIEW_ROOT||'artifacts/visual-regression','audit-pairs'+n)
 mkdirSync(root,{recursive:true})
-const rounds=[n-1,n], clients=[]
-const urls=[process.env.PREVIOUS_URL||'http://127.0.0.1:5191',process.env.EDITOR_URL||'http://127.0.0.1:5173']
+const stage=process.env.CANDIDATE_DIR
+const rounds=stage?[n-1,n,n+1]:[n-1,n], clients=[]
+const worktrees=[resolve(other),process.cwd()]
+if(stage)worktrees.push(resolve(stage))
+const urls=[process.env.PREVIOUS_URL||'http://127.0.0.1:5191',process.env.EDITOR_URL||'http://127.0.0.1:5173',process.env.CANDIDATE_URL||'http://127.0.0.1:5193']
 const read=path=>JSON.parse(readFileSync(path+'.json'))
 const median=a=>{const b=a.slice().sort((x,y)=>x-y);return (b[count/2-1]+b[count/2])/2}
 function exchange(c,command){
@@ -23,7 +26,7 @@ function exchange(c,command){
   return Promise.race([reply,c.done.then(()=>{throw Error('Early exit '+c.folder)})])
 }
 try{
-  for(const [i,cwd] of [resolve(other),process.cwd()].entries()){
+  for(const [i,cwd] of worktrees.entries()){
     execFileSync('git',['diff','--quiet','HEAD','--','src'],{cwd})
     const folder=join(root,'R'+rounds[i])
     const env={...process.env,EDITOR_URL:urls[i],SCENES:resolve(process.env.SCENES||'artifacts/twelve'),
@@ -47,21 +50,27 @@ try{
       assert.equal(f.triangles,shot.triangles,key+' triangle count')
       assert.equal(f.calls,shot.calls,key+' calls')
     }
-    assert.deepEqual({...frames[0].profile,remodel:false},frames[1].profile)
-    const series=[[],[]],order=[]
-    for(let i=0;i<count;i++)for(let p=0;p<2;p++){
-      const slot=(i+j+p)%2
+    for(const frame of frames.slice(1))assert.deepEqual({...frames[0].profile,remodel:false},frame.profile)
+    // Cover all six permutations when timing three builds. Each one
+    // follows each of the other two equally often.
+    const orders=stage?[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]:[[0,1],[1,0]]
+    assert.equal(count%orders.length,0)
+    const series=rounds.map(()=>[]),order=[]
+    for(let i=0;i<count;i++)for(const slot of orders[(i+j)%orders.length]){
       const {ms}=await exchange(clients[slot],'draw')
       assert(Number.isFinite(ms)&&ms>0)
       order.push(rounds[slot])
       series[slot].push(ms)
     }
     const medians=series.map(median)
-    const record={key,rounds,order,series,medians,changePct:100*(medians[1]/medians[0]-1),
-      wins:series[1].filter((v,i)=>v<series[0][i]).length,
+    const comparisons=rounds.slice(1).map((version,index)=>({
+      from:rounds[index],to:version,changePct:100*(medians[index+1]/medians[index]-1),
+      wins:series[index+1].filter((v,i)=>v<series[index][i]).length,
+    }))
+    const record={key,rounds,order,series,medians,comparisons,
       sha:frames.map(f=>f.sha),calls:frames.map(f=>f.calls),triangles:frames.map(f=>f.triangles)}
     writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))
-    console.log('PAIRED',key,...medians.map(t=>t.toFixed(1)),record.changePct.toFixed(1)+'%',record.wins+'/'+count)
+    console.log('PAIRED',key,...medians.map(t=>t.toFixed(1)),comparisons.map(c=>c.changePct.toFixed(1)+'% '+c.wins+'/'+count).join(' | '))
   }
   for(const {child} of clients)child.send('next')
   for(const c of clients)assert.equal((await c.done)[0],0)
