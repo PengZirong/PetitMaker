@@ -105,7 +105,9 @@ const meadowLight = /* glsl */ `
 function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade,
   kind: 'catalog' | 'remodel' | 'meadow' = 'remodel') {
   const catalog = kind === 'catalog';
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: catalog ? THREE.FrontSide : THREE.DoubleSide });
+  // A catalogue tree can surround a lens or a pick ray. PCF also
+  // derives the caster side from this material, even with custom depth.
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;

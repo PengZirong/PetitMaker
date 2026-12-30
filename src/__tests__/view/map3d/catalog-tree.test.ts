@@ -6,8 +6,50 @@ import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 import { modelGeometry } from '../../../view/map3d/models/build-model';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
 import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
-import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { createProximityFade, ensureFadeRadius } from '../../../view/map3d/draw/proximity-fade';
 import { writeInstance } from '../../../view/map3d/layers/object-layer';
+
+function stockTreeMaterial() {
+  return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+}
+
+it('picks the inside of the original fir trunk in both the fading and solid colour passes', async () => {
+  await loadModels(['tree-fir']);
+  const geo = modelGeometry('tree-fir')!.clone();
+  ensureFadeRadius(geo);
+  const stock = stockTreeMaterial();
+  const mesh = new THREE.InstancedMesh(geo,stock,1);
+  mesh.name = 'm:tree-fir';
+  mesh.setMatrixAt(0,new THREE.Matrix4());
+  const group = { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false };
+  const groups = new Map([[mesh.name,group]]);
+  const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const camera = new THREE.PerspectiveCamera();
+  const ray = new THREE.Raycaster(new THREE.Vector3(0,.22,0),new THREE.Vector3(.93,0,.37).normalize());
+  const inside = ray.intersectObject(mesh,false)[0]!;
+  expect(inside.face!.normal.dot(ray.ray.direction)).toBeGreaterThan(0);
+  const update = (z: number) => {
+    camera.position.set(0,.22,z);
+    layer.update(makeState(),groups,new THREE.Vector3(),12,{camera,trees:true,grass:false,wind:false});
+    const hit = ray.intersectObject(mesh,false)[0]!;
+    expect(hit.instanceId).toBe(0);
+    expect(hit.faceIndex).toBe(inside.faceIndex);
+    expect(hit.distance).toBeCloseTo(inside.distance,7);
+    expect(mesh.material.side).toBe(stock.side);
+    expect(mesh.material.shadowSide).toBe(stock.shadowSide);
+    expect(mesh.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+    return mesh.material;
+  };
+  const near = update(0), far = update(50);
+  expect(near).not.toBe(far);
+  expect(update(0)).toBe(near);
+  layer.dispose();
+  expect(mesh.material).toBe(stock);
+  expect(mesh.customDepthMaterial).toBeUndefined();
+  geo.dispose();
+  stock.dispose();
+  mesh.dispose();
+});
 
 it('requires an explicit opt-in for alternative meshes even when loading an older preset', () => {
   expect(defaultProfile.remodel).toBe(false);
@@ -22,7 +64,7 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   await loadModels(ids);
   const layer = new VegetationLayer(new THREE.Scene(), createProximityFade(), { value: 0 });
   const state = makeState();
-  const material = new THREE.MeshLambertMaterial();
+  const material = stockTreeMaterial();
   let reused = 0;
   for (const id of ids) {
     const geo = modelGeometry(id)!;
@@ -169,7 +211,7 @@ it.each(['full','lite'] as const)('applies the %s shadow mask only where the act
   const ids = species.flatMap(name => ['tree-'+name,'tree-'+name+'-sapling']);
   await loadModels(ids);
   const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
-  const stock = new THREE.MeshLambertMaterial();
+  const stock = stockTreeMaterial();
   const state = makeState();
   const groups = new Map(ids.map(id => {
     const geo = modelGeometry(id,quality)!;
@@ -214,7 +256,7 @@ it.each(['full','lite'] as const)('applies the %s shadow mask only where the act
 it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
   await loadModels(['tree-fir']);
   const geo = modelGeometry('tree-fir')!;
-  const stock = new THREE.MeshLambertMaterial();
+  const stock = stockTreeMaterial();
   const mesh = new THREE.InstancedMesh(geo,stock,1);
   mesh.name = 'm:tree-fir';
   mesh.setMatrixAt(0,new THREE.Matrix4());
