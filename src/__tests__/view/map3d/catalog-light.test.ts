@@ -76,6 +76,34 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
   source.dispose();
 });
 
+it('shades six separate pavilion feet, leaving the gaps open to the sky', async () => {
+  const id = 'decoration-moonlit-crane-plum-pavilion';
+  await loadModels([id]);
+  const {parts} = getSpec(id)!;
+  const feet = parts.filter(p=>p.shape==='cylinder' && p.pos[1]===.1417);
+  expect(feet).toHaveLength(6);
+  const distance = (x:number,z:number) => {
+    const [px,pz] = Math.abs(z)<.57735*Math.abs(x) ? [1.2767,0] as const : [.6383,1.1057] as const;
+    return Math.hypot(Math.abs(x)-px,Math.abs(z)-pz);
+  };
+  for (const {pos:[x,,z]} of feet) {
+    expect(distance(x,z)).toBeLessThan(.001);
+    // Half a sector away, the old radial shadow still darkened the
+    // landing, even though the nearest footing was over .6 units away.
+    expect(distance(.866025*x-.5*z,.5*x+.866025*z)).toBeGreaterThan(.33+.27);
+    const post = parts.find(p=>p.pos[0]===x && p.pos[2]===z && p.pos[1]===.4083);
+    expect(post?.size[1]).toBe(1.8);
+  }
+  const pool = new CatalogLighting();
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const shader = compile(pool.material('m:'+id,source) as THREE.Material);
+  expect(shader.fragmentShader).toContain('vec2(1.2767,0.) : vec2(.6383,1.1057)');
+  expect(shader.fragmentShader).toContain('length(q-post)');
+  expect(shader.fragmentShader).not.toContain('abs(length(p.xz)-1.28)');
+  pool.dispose();
+  source.dispose();
+});
+
 it('limits the planter and rock sky return to reflections after the original Lambert and shadow paths', () => {
   for (const flatShading of [true, false]) for (const side of [THREE.DoubleSide, THREE.FrontSide, THREE.BackSide] as const) {
     const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading,side});
@@ -301,6 +329,22 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(size.y,id).toBeCloseTo(frame.w,2);
     expect(frame.z).toBeGreaterThan((u.uHomeDoor!.value as THREE.Vector4).z);
     expect(bounds.max.z,id).toBeLessThan(0);
+    // Both the six- and eight-segment arches have two nested outlines.
+    // Check the calibrated corners on both sides of the spring line.
+    const leaf = u.uHomeDoor!.value as THREE.Vector4;
+    const edges = new Set<string>();
+    let minWidth = Infinity, maxError = 0;
+    for (let i=frame.x; i<frame.y; i++) {
+      const h = position.getY(i)*scale-(frame.w-frame.z);
+      const radius = Math.hypot(position.getX(i)*scale-leaf.x,Math.max(0,h));
+      const inner = radius<.5*(leaf.z+frame.z);
+      if (inner) minWidth = Math.min(minWidth,frame.z-radius);
+      else maxError = Math.max(maxError,Math.abs(frame.z-radius));
+      edges.add(String(inner)+':'+(h>.1 ? 'arch' : 'leg'));
+    }
+    expect(edges.size,id).toBe(4);
+    expect(minWidth,id).toBeGreaterThan(.12);
+    expect(maxError,id).toBeLessThan(.004);
     const caps = u.uCapFaces!.value as THREE.Vector4;
     const porch = u.uLampFaces!.value as THREE.Vector4;
     expect(porch.w>0,id).toBe(lamp!==undefined);
@@ -325,7 +369,9 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     const roof = shader.vertexShader.split('vCatalogLocal = position;')[1]!.split('#include <morphtarget_vertex>')[0]!;
     expect(roof).toContain('gl_VertexID');
     expect(roof).toContain('uHomePanes');
-    expect(roof).toContain('vPaneLocal = uFrameFaces.zw;');
+    expect(roof).toContain('arch.x -= uHomeDoor.x;');
+    expect(roof).toContain('vPaneLocal = vec2(inner*(uFrameFaces.z-radius),inner);');
+    expect(light).toContain('float shade = smoothstep(.43,1.,vPaneLocal.y);');
     expect(roof).toContain('vPaneLocal = midrib ?');
     expect(light).not.toContain('uHomePanes');
     expect(roof).not.toMatch(/transformed|vColor|position\s*[*+\-/]?=/);

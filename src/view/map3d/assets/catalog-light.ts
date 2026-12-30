@@ -189,10 +189,23 @@ const stone = /* glsl */ `
 `;
 
 const pavilion = /* glsl */ `
-  float rail = 1.-smoothstep(.0,.19+aa,abs(length(p.xz)-1.28));
-  float foot = 1.-smoothstep(.14,.48,p.y);
-  float eave = smoothstep(1.69,2.21,p.y)*(1.-smoothstep(2.22,2.48,p.y));
-  outgoingLight *= 1.-.37*eave-.38*rail*foot;
+  // The stone bases are six separate octagons. Fold into the nearest
+  // post's sector so the open paving between them receives daylight.
+  if (p.y<.4083) {
+    vec2 q = abs(p.xz);
+    vec2 post = q.y<.57735*q.x ? vec2(1.2767,0.) : vec2(.6383,1.1057);
+    float foot = 1.-smoothstep(.18,.33+aa,length(q-post));
+    outgoingLight *= 1.-.42*foot*(1.-smoothstep(.1417,.36,p.y));
+  } else if (p.y<2.1833) {
+    // Return from the paving falls off up the lacquered shafts,
+    // sheltered at the upper joint by the overhanging cross beams.
+    float open = 1.-smoothstep(1.36,2.1833,p.y);
+    float bounce = 1.-smoothstep(.4083,1.84,p.y);
+    outgoingLight *= .65+.35*open;
+    outgoingLight += reflectedLight.indirectDiffuse*(.67*bounce+.58*open*rim*rim);
+  } else {
+    outgoingLight *= .63+.37*smoothstep(2.22,2.48,p.y);
+  }
 `;
 
 // Local light falloff only. Work in the original mesh's coordinate frame
@@ -391,8 +404,16 @@ const roofVertex = /* glsl */ `
     // The jamb uses the actual surround, never the adjacent wall or
     // the projecting grille. Reuse the pane varying on disjoint faces.
     if (id>=uFrameFaces.x && id<uFrameFaces.y) {
-      vRoofReturn.x = -.25;
-      vPaneLocal = uFrameFaces.zw;
+      vRoofReturn.x = .25;
+      // Each of the two nested arches has a straight leg, then a
+      // rounded head. Classify their actual vertices once, continuing
+      // the edge light around the faceted crown by interpolation.
+      vec2 arch = position.xy*uHomeShell.w;
+      arch.x -= uHomeDoor.x;
+      arch.y = max(0.,arch.y-(uFrameFaces.w-uFrameFaces.z));
+      float radius = length(arch);
+      float inner = 1.-step(.5*(uHomeDoor.z+uFrameFaces.z),radius);
+      vPaneLocal = vec2(inner*(uFrameFaces.z-radius),inner);
     }
     if ((id>=uLampFaces.x && id<uLampFaces.y) ||
         (id>=uLampFaces.z && id<uLampFaces.w)) vRoofReturn.y = 1.;
@@ -505,6 +526,19 @@ const facade = /* glsl */ `
     outgoingLight *= .64+.36*openSky;
     outgoingLight += daylight*(vec3(.61,.81,1.)*(.041+.205*sky+.095*rim*rim)
       *(.42+.58*openSky)+vec3(.14)*trim);
+  } else if (vRoofReturn.x>.1) {
+    // Across the full arch, X measures inset in model units and Y
+    // measures progress from the outer rim to the recessed door leaf.
+    float outer = vPaneLocal.x;
+    float edgeLight = 1.-smoothstep(.003,.053+aa,outer);
+    float shade = smoothstep(.43,1.,vPaneLocal.y);
+    float bounce = 1.-smoothstep(.32,uHomeDoor.w,p.y);
+    outgoingLight *= (.74+.26*smoothstep(.0,.25,p.y))*(1.+relief*(.39*edgeLight-.41*shade));
+    outgoingLight += reflectedLight.indirectDiffuse*(.65+.82*bounce+.79*edgeLight)*(1.-.39*shade);
+    if (aa<.054) {
+      float fibre = outer*78.+p.y*(2.3-p.y);
+      outgoingLight *= 1.+.12*sin(fibre)*(1.-smoothstep(.016,.054,aa));
+    }
   } else if (p.z<wall+.115 && p.y<uHomeDoor.w+.18 && x<uHomeDoor.z+.49) {
     float h = uHomeDoor.w-p.y;
     float edge = abs(x-uHomeDoor.z);
@@ -534,19 +568,6 @@ const facade = /* glsl */ `
           float along = p.x-uHomeDoor.x;
           float grain = sin(along*(63.+14.*along)+.44*p.y);
           outgoingLight *= 1.+.092*(1.-smoothstep(.015,.045,aa))*grain;
-        }
-      }
-      if (vRoofReturn.x<-.1 && vRoofReturn.x>-.5) {
-        float outer = vPaneLocal.x-x;
-        float jamb = 1.-smoothstep(uHomeDoor.w*.62,vPaneLocal.y,p.y);
-        float edgeLight = 1.-smoothstep(.003,.048+aa,abs(outer));
-        float shade = 1.-smoothstep(.0,.068+aa,abs(x-uHomeDoor.z));
-        float returnLight = smoothstep(.0,.31,foot)*(1.-smoothstep(.51,1.,foot));
-        outgoingLight *= 1.+jamb*relief*(.42*edgeLight-.35*shade+.15*returnLight);
-        outgoingLight += reflectedLight.indirectDiffuse*(.43+.61*edgeLight)*jamb;
-        if (aa<.054) {
-          float fibre = outer*78.+1.3*sin(3.7*p.y+19.*outer);
-          outgoingLight *= 1.+.113*sin(fibre)*jamb*(1.-smoothstep(.016,.054,aa));
         }
       }
       // Indirect light enters through the open porch and returns from
@@ -828,7 +849,7 @@ export class CatalogLighting {
       if (house) {
         Object.assign(shader.uniforms,house.uniforms);
         shader.vertexShader = 'varying vec2 vRoofReturn;\nuniform vec3 uHomeBands[3];\nuniform bool uHomeFull;\n'
-          + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell;\nuniform vec3 uHomePanes[2];\n'
+          + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell,uHomeDoor;\nuniform vec3 uHomePanes[2];\n'
           + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9];\n'
           + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces,uFrameFaces;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
