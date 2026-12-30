@@ -127,7 +127,14 @@ export class ContactLayer {
           // Project a continuous, mip-filtered field. Local coordinates
           // rotate with the crown and the two wind harmonics bend it gently.
           vec2 q = coord - .012*vGust*vec2(1.,-.48);
-          float gap = texture2D(uGaps, vPatch.xy + .394*q).r;
+          // Sample only where the projection can darken the receiver.
+          // The R8 gap is nonnegative, so radius alone bounds the rim.
+          // Derive the UV gradient before the test for fragments sharing
+          // a quad with the transparent margin.
+          vec2 patchUV = vPatch.xy + .394*q;
+          vec2 dx = dFdx(patchUV), dy = dFdy(patchUV);
+          if (dot(q,q) >= .96*.96) return vec4(0.);
+          float gap = textureGrad(uGaps,patchUV,dx,dy).r;
           float radius = length(q);
           float rim = vPatch.z*(1.-smoothstep(.55,.96,radius+.15*gap));
           if (shape == 11.) {

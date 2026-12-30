@@ -41,6 +41,11 @@ it('keeps each crown anchored during a pan and releases its shared tile on dispo
   const geo = new THREE.BoxGeometry(3,4,2), mesh = new THREE.InstancedMesh(geo,new THREE.MeshBasicMaterial(),1);
   const groups = new Map([['m:tree-peach', {mesh, geo, capacity:1, isModel:true, instances:[], boundsStale:false}]]);
   const batch = scene.children[0] as THREE.InstancedMesh;
+  const fragment = (batch.material as THREE.ShaderMaterial).fragmentShader;
+  const cutoff = fragment.indexOf('dot(q,q) >= .96*.96');
+  expect(cutoff).toBeGreaterThan(fragment.indexOf('dFdy(patchUV)'));
+  expect(fragment.indexOf('textureGrad(uGaps,patchUV,dx,dy)')).toBeGreaterThan(cutoff);
+  expect(fragment).toContain('smoothstep(.55,.96,radius+.15*gap)');
   const uniforms = (batch.material as THREE.ShaderMaterial).uniforms;
   const texture = uniforms.uGaps!.value as THREE.DataTexture;
   const original = new THREE.Matrix4(), shifted = new THREE.Matrix4();
