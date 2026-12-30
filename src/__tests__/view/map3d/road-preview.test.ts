@@ -268,7 +268,7 @@ it('tucks the facing cobbles under both lightwood end boards only within the bri
       expect(land.tread(a,b,inset,y+1)).toBeUndefined();
       expect(land.tread(a,p(plane,3),inset,y)).toBeUndefined();
     }
-    expect(land.caps.index).toHaveLength(0);
+    expect(land).not.toHaveProperty('caps');
   }
 });
 
