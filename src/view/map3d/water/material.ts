@@ -338,7 +338,7 @@ if (uWaterFlags.x > .5) {
     // Share the depth field with the sea strips at the edge of the map.
     pool *= 1. - vec3(.31,.09,.04)*windowLight;
     pool *= 1.-vec3(.26,.17,.12)*windowLight*(1.-smoothstep(.21,.69,swell+.26*grad.y));
-    pool += vec3(.238,.487,.207)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast))
+    pool += vec3(.124,.287,.173)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast))
       * (.31+.97*smoothstep(.22,.74,swell+.42*grad.y));
     // Outside the furthest crest and its wake all terms below vanish.
     // Keep the low-frequency swell and sky reflections in open water.
@@ -349,7 +349,7 @@ if (uWaterFlags.x > .5) {
       float bore = coast*3.34 + t*2.14 + crossSea;
       float crest = .5+.5*cos(bore+.44*sin(crossSea));
       float travel = 1.14+.53*sin(t*1.45 + crossSea*.71)+.63*grad.x+.23*grad.y;
-      float aa = min(.18,.48*footprint);
+      float aa = min(.21,.68*footprint);
       float wash = 1.-smoothstep(travel-.37-aa,travel+.14+aa,coast);
       float backwash = 1.-smoothstep(.05,.22+aa,abs(coast-travel));
       float breaker = smoothstep(.89,.998,crest)*smoothstep(.31,.78,crossWave+.4*grad.x);
@@ -358,7 +358,7 @@ if (uWaterFlags.x > .5) {
       float rimWidth = .23 + .31*lace;
       float band = smoothstep(.18,.63,coast) * (1.-smoothstep(1.08,3.28,coast));
       float sheet = 1.-smoothstep(.012,.125+aa,abs(coast-travel+.19*grad.y));
-      float froth = bubbleNet * band * (.073 + .32*lace + .113*crest);
+      float froth = bubbleNet * band * (.045 + .21*lace + .072*crest);
       // Break reflected light at the crest, keeping foam in connected
       // patches and exposing turquoise windows between wave sets.
       surf = max(surf,(.51+.34*lace)*sheet) + froth;
@@ -400,9 +400,9 @@ if (uWaterFlags.x > .5) {
       float gap = abs(signedGap);
       float crestLight = smoothstep(.17,.79,.41+.36*bow+.39*(swell-.5)+.33*crossWave);
 
-      float waveTip = 1.-smoothstep(.052+.033*group,.255+.117*group+aa,gap);
+      float waveTip = 1.-smoothstep(.074+.051*group,.314+.125*group+aa,gap);
       float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
-      float bubbles = mix(.14+.41*lace,.94,bubbleNet);
+      float bubbles = mix(.11+.32*lace,.65,bubbleNet);
       float breakerFoam = max(.95*waveTip,wake*bubbles)*(.28+.72*crestLight);
       // A continuous, asymmetric hem binds the broken inner arcs.
       float shoreLip = coast-.78-.29*bow-.32*grad.y;
@@ -414,7 +414,10 @@ if (uWaterFlags.x > .5) {
       // only needs these forks within two cells of the travelling lips.
       float apron = max(1.-smoothstep(.27,1.67,abs(shoreLip-.24)),
                         1.-smoothstep(.21,1.52,abs(signedGap-.35)));
-      float forks = raft*apron*(.72+.25*lace);
+      // Concentrate the bubbles on the receding side of the curl.
+      // In open water leave darker glass between the two white lips.
+      float wakeMask = max(.82*ribbon + .31*wash, wake);
+      float forks = raft*apron*(.43+.38*lace)*(.34+.66*wakeMask);
       float front = max(max(shoreFoam,breakerFoam),forks);
       front += group*(1.-front)*(.26*ribbon+.37*waveTip);
       // Do this last. At the sand intersection only the shared foam

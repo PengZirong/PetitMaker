@@ -63,9 +63,14 @@ export function reefs(width: number, height: number, environment: RenderProfile[
         const u = length*(shift+1.61*x);
         const fog = .56+.16*rand(8)+.09*rand(220+k);
         const base = cliff.clone().lerp(mist,.84);
-        point(u,11,SEA_Y,base);
-        point(u,19+4*rand(240+k),SEA_Y+y,cliff.clone().lerp(mist,fog));
-        point(u,31,SEA_Y,base);
+        // Let the sea cover the foot of the ridge. The old flat apron
+        // overlapped the sea plane for its full rectangular width.
+        const spine = 19+4*rand(240+k);
+        const shelf = Math.sqrt(1-x*x);
+        const inlet = .55+.36*rand(260+k);
+        point(u,spine-1-8*inlet*shelf,SEA_Y-.61-1.2*(1-shelf),base);
+        point(u,spine,SEA_Y+y,cliff.clone().lerp(mist,fog));
+        point(u,spine+1+7*shelf,SEA_Y-.83,base);
         if (k) joinSection();
       }
     }

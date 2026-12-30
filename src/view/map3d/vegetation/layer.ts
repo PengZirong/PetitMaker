@@ -5,7 +5,7 @@ import { addProximityFade, type ProximityFade } from '../draw/proximity-fade';
 import type { InstanceGroup } from '../layers/object-layer';
 import { hasVisiblePrefix } from '../layers/visible-models';
 import { crown, treeDetail, type TreeDetail } from './trees';
-import { leafPaint } from './leaves';
+import { crownLight, leafPaint } from './leaves';
 import { barkChip, orchardPaint } from './fruit-stock';
 import { catalogTree } from './catalog-tree';
 import { varyTrees } from './variation';
@@ -29,8 +29,27 @@ interface FoliageInputs {
   meadowFocus: THREE.IUniform<THREE.Vector3>;
 }
 
+// Three local projections avoid smearing the same vertical stripe over
+// the entire side of a rounded bough. Normal weights stay in rest space.
+const crownInputs = /* glsl */ `
+  varying vec3 vBranch;
+  varying vec3 vPlanes;
+  varying vec3 vTreeLight;
+`;
+const relief = /* glsl */ `
+  vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
+  vec3 shade = texture2D(uLeafPaint,vBranch.zy).rgb * weights.x
+    + texture2D(uLeafPaint,vBranch.xz).rgb * weights.y
+    + texture2D(uLeafPaint,vBranch.xy).rgb * weights.z;
+  float paintLight = mix(shade.r,shade.g,vTreeLight.y) * 1.91;
+  float shelter = vTreeLight.x;
+  outgoingLight *= mix(.72,1.28,shelter) * mix(1.,shade.b*1.91,vTreeLight.z);
+  outgoingLight -= reflectedLight.indirectDiffuse * (.39*(1.-shelter));
+  outgoingLight = max(vec3(0.),outgoingLight);
+`;
+
 function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade, catalog = false) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: catalog ? THREE.FrontSide : THREE.DoubleSide });
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
@@ -45,6 +64,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     shader.uniforms.uSnowDust = snow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
+      ${catalog ? 'attribute vec3 aTreeLight;\n' + crownInputs : ''}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
       varying vec3 vLeafPaint;
@@ -79,7 +99,12 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       #include <begin_vertex>
       transformed.xz += drift;
       vFoliage = smoothstep(.0,.015,aFlex);
-      ${catalog ? '' : /* glsl */ `
+      ${catalog ? /* glsl */ `
+      vTreeLight = aTreeLight;
+      vPlanes = normal*normal;
+      vPlanes *= vPlanes;
+      vBranch = position * aLeafPaint.x * vec3(.47,.39,.47) + vec3(variant,.37*variant,.74*variant);
+      ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
         // Use one hue across neighbouring flowers. The palette is tied
         // to world position and survives instance compaction and panning.
@@ -122,20 +147,23 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
       varying float vFoliage;
+      ${catalog ? crownInputs : ''}
       uniform float uSnowDust;
       varying vec3 vLeafPaint;
       uniform sampler2D uLeafPaint;
     `).replace('#include <color_fragment>', /* glsl */ `
       #include <color_fragment>
-      ${barkChip}
+      ${catalog ? '' : barkChip}
     `).replace('#include <opaque_fragment>', /* glsl */ `
+      ${catalog ? relief : /* glsl */ `
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
       if (vLeafPaint.z < -.31 && vLeafPaint.z > -.43) {
         float groove = smoothstep(.70,1.17,paintLight);
         outgoingLight *= mix(vec3(.61,.68,.74),vec3(1.16,1.18,1.09),groove);
         outgoingLight += vec3(.039,.021,.005)*smoothstep(1.17,1.53,paintLight);
       }
-      float bloom = step(.5, -vLeafPaint.z);
+      `}
+      float bloom = ${catalog ? 'vTreeLight.y' : 'step(.5, -vLeafPaint.z)'};
       float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
       float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
       outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
@@ -309,6 +337,7 @@ export class VegetationLayer {
   private mat: THREE.MeshLambertMaterial;
   private solid: THREE.MeshLambertMaterial;
   private paint = leafPaint();
+  private relief = crownLight(this.paint);
   private fadeRange = new TreeFadeRange();
   private cache = new Map<string, THREE.BufferGeometry | null>();
   private originals = new Map<InstanceGroup, {
@@ -329,6 +358,7 @@ export class VegetationLayer {
     const inputs = { paint: this.paint, time, wind: this.wind, snow: this.snow, meadowFocus: this.meadowFocus };
     this.mat = foliageMaterial(inputs, fade);
     this.solid = foliageMaterial(inputs);
+    inputs.paint = this.relief;
     this.catalogMat = foliageMaterial(inputs, fade, true);
     this.catalogSolid = foliageMaterial(inputs, undefined, true);
   }
@@ -367,7 +397,7 @@ export class VegetationLayer {
         } else {
           if (!group.geo.hasAttribute('color')) continue;
           const cached = this.catalog.get(group.geo);
-          geometry = cached ?? catalogTree(group.geo);
+          geometry = cached ?? catalogTree(group.geo, key.slice(2));
           if (!cached) this.catalog.set(group.geo, geometry);
         }
         const previous = this.originals.get(group);
@@ -429,6 +459,7 @@ export class VegetationLayer {
     this.catalogSolid.dispose();
     this.mat.dispose();
     this.solid.dispose();
+    this.relief.dispose();
     this.paint.dispose();
   }
 }

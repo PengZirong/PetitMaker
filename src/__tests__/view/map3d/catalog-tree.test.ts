@@ -43,6 +43,10 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
       if (src) expect(canopy.getAttribute(key).array).toEqual(src.array);
     }
     expect(canopy.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    const light = canopy.getAttribute('aTreeLight');
+    expect(light.count).toBe(geo.getAttribute('position').count);
+    expect(light.array.every(x => x >= 0 && x <= 1)).toBe(true);
+    expect(light.array.some(x => x > .45 && x < .96)).toBe(true);
     expect(geo.hasAttribute('aFlex')).toBe(false);
     expect(mesh.instanceMatrix.array).toEqual(original);
     update(80);
