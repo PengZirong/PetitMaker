@@ -11,11 +11,21 @@ const catalog='src/config/catalog'
 const source=process.env.BASELINE||'e2a582f6'
 const read=path=>JSON.parse(readFileSync(path,'utf8'))
 const digest=path=>createHash('sha256').update(readFileSync(path)).digest('hex')
-execFileSync('git',['diff','--exit-code','--quiet',source,'--',catalog,'src/assets/surfaces','src/assets/icons/catalog'])
+// Pin the original project too. R51 alone cannot detect an older file
+// substitution. Include untracked sources picked up by Vite's glob.
+const directories=[catalog,'src/assets']
+const revisions={}
+for(const ref of new Set([source,'17e7b239'])){
+  execFileSync('git',['diff','--exit-code','--quiet',ref,'--',...directories])
+  revisions[ref]=Object.fromEntries(directories.map(path=>[path,
+    execFileSync('git',['rev-parse',ref+':'+path],{encoding:'utf8'}).trim()]))
+}
+assert.equal(execFileSync('git',['ls-files','--others','--exclude-standard','--',...directories],{encoding:'utf8'}),'')
 const index=new Map()
 for(const file of readdirSync(catalog,{recursive:true})){
   if(!file.endsWith('.json')||file.endsWith('.model.json')||!file.includes('/'))continue
   const key=basename(file,'.json')
+  assert(!index.has(key),'Ambiguous catalog key '+key)
   index.set(key,join(catalog,file))
 }
 const entries={},scenes={}
@@ -60,5 +70,5 @@ for(const key of 'ABCDEFGHIJKL'){
 }
 const sum=k=>Object.values(scenes).reduce((s,a)=>s+a[k],0)
 const totals={distinct:Object.keys(entries).length,objects:sum('objects'),roadCells:sum('roadCells'),modeled:sum('modeled'),trees:sum('trees'),custom:sum('custom')}
-writeFileSync(join(out,'catalog.json'),JSON.stringify({source,totals,scenes,entries},null,2))
+writeFileSync(join(out,'catalog.json'),JSON.stringify({source,revisions,totals,scenes,entries},null,2))
 console.table(totals)

@@ -57,6 +57,7 @@ async function metrics(path,baseline){
   return {hist,luma:sum/count,contrast:Math.sqrt(m2/count-(sum/count)**2),saturation:sat/count,
     dark:shadow/count,green:green/count,edge:edge/count,high:high/count,changed:c?changed:undefined}
 }
+const catalog=read(join(stage,'catalog-audit/catalog'))
 const list=[]
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const line=items=>'<tr>'+items.map(t=>'<td>'+t+'</td>').join('')+'</tr>'
@@ -64,6 +65,29 @@ let cards='',rows=''
 for(const key of selection){
   const board=join(root,'audit-board'+n,key)
   const {counts,name,evidence}=read(board)
+  assert.deepEqual(catalog.scenes[key].counts,counts)
+  const {roadCells,trees,modeled}=catalog.scenes[key]
+  const variants=new Map()
+  for(const {view} of evidence){
+    const current=read(join(root,'audit'+n,key+'-'+view+'-hq'))
+    assert.deepEqual(current.replacements,[])
+    for(const [id,m] of Object.entries(current.inventory.meshes)){
+      if(m.sameSource)continue
+      const status=m.positions&&m.colors?'原坐标与顶点色':'细化或分级网格'
+      const row=variants.get(id)||{id,views:{}}
+      row.views[view]=status
+      variants.set(id,row)
+    }
+  }
+  const audit={roadCells,trees,modeled,variants:[...variants.values()]}
+  const describe=({id,views})=>{
+    const name=catalog.entries[id.replace(/^m:/,'').split('|')[0]]?.name||''
+    return line([esc(name)+' <small>'+esc(id)+'</small>',...evidence.map(e=>views[e.view]||'—')])
+  }
+  const inventory='<details><summary>核对存档与实际绘制　道路 '+roadCells+' 格 · 模型 '+modeled+' 件（树 '+trees+' 棵）</summary>'+
+    '<p>仅列出与原网格引用不同的组，含本帧被裁剪的缓存。坐标和顶点色相同仍可能有不同的法线、着色或风动。细化或分级网格的顶点流有别于原版，需逐项核对。横线代表该机位没有记录到不同的网格。</p>'+
+    '<div class="scroll"><table><thead><tr><th>物件与组 ID</th>'+evidence.map(e=>'<th>'+({medium:'中景',player:'玩家构图',focus:'近景',side:'侧视'}[e.view])+'</th>').join('')+
+    '</tr></thead><tbody>'+audit.variants.map(describe).join('')+'</tbody></table></div></details>'
   const review=read(join(stage,'judge'+n,key))
   const score=rating(review.scores)
   assert(review.observations.length&&review.priorities.length)
@@ -74,7 +98,7 @@ for(const key of selection){
     const i=raw.rounds.indexOf(n)
     assert(i>0&&raw.rounds[i-1]===n-1)
     const a=raw.medians[i-1],b=raw.medians[i]
-    perf={a,b,delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
+    perf={a,b,classic:raw.classic,resources:raw.resources,versions:raw.rounds,medians:raw.medians,previousTimes:raw.series[i-1],delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
   }
   const data=[]
   for(const frame of evidence){
@@ -86,8 +110,8 @@ for(const key of selection){
   const classicChanged=existsSync(classic(n))?(await metrics(classic(n),classic(51))).changed:undefined
   const count=Object.values(counts).reduce((x,y)=>x+y)
   const previous=n>52?rating(read(join(stage,'judge'+(n-1),key)).scores):null
-  list.push({key,name,count,score,previous,classicChanged,perf,data,...review})
-  rows+=line(['<a href="#'+key+'">'+key+' · '+name+'</a>',count,previous?.toFixed(2)??'—','<b>'+score.toFixed(2)+'</b>',perf?perf.a.toFixed(1):'—',perf?perf.b.toFixed(1):'—',perf?(perf.delta>0?'+':'')+perf.delta.toFixed(1)+'%':'—',data[0].calls.join(' → '),data[0].triangles.join(' → ')])
+  list.push({key,name,count,score,previous,classicChanged,audit,perf,data,...review})
+  rows+=line(['<a href="#'+key+'">'+key+' · '+name+'</a>',count,previous?.toFixed(2)??'—','<b>'+score.toFixed(2)+'</b>',perf?.classic?.median.toFixed(1)??'—',perf?perf.a.toFixed(1):'—',perf?perf.b.toFixed(1):'—',perf?(perf.delta>0?'+':'')+perf.delta.toFixed(1)+'%':'—',data[0].calls.join(' → '),data[0].triangles.join(' → ')])
   const thumb=await sharp(board+'.png').jpeg({quality:91,chromaSubsampling:'4:4:4'}).toBuffer()
   const shot=join(root,'audit'+n,key+'-medium-hq')
   const clip=readFileSync(shot+'.mp4').toString('base64')
@@ -97,17 +121,17 @@ for(const key of selection){
   cards+='<section id="'+key+'"><a class="back" href="#top">回到总表 ↑</a><h2>'+key+'　'+name+'　'+score.toFixed(2)+'</h2>'+
     '<div class="strip">'+parts+'</div><figure><img loading="lazy" alt="'+name+'多机位对比，可点击放大" src="data:image/jpeg;base64,'+thumb.toString('base64')+'"></figure>'+
     '<p>点击图片切换原尺寸。转镜为确定时钟下采集的 8 帧，不能反映实时帧率。</p>'+
-    '<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
+    inventory+'<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
     (perf?'<p>六次热帧耗时（毫秒）　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
     '<h3>优先调整</h3><ul>'+review.priorities.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div><ul>'+review.observations.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div></section>'
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · R${n} 原资产复核</title><style>
-*{box-sizing:border-box}html{background:#e8efeb;color:#18332d;font-family:system-ui,"Noto Sans CJK SC",sans-serif}body{max-width:1720px;margin:auto;padding:2.8vw}table{width:100%;border-collapse:collapse;background:#fff}td,th{text-align:right;padding:10px 14px;border-bottom:1px solid #d8e3df;white-space:nowrap}th,figure{background:#102723;color:#fff}td:first-child,th:first-child{text-align:left}a{color:#097462;text-decoration:none}p,li{line-height:1.65}li{margin-bottom:7px}section{margin:48px auto;padding:2vw;background:#fff}h1,h2{letter-spacing:.02em}h3{font-weight:600}.back{float:right}figure,.scroll{overflow:auto;margin:0}img,video{display:block;width:100%}img{cursor:zoom-in}img.zoom{width:auto;max-width:none;cursor:zoom-out}.strip{display:flex;gap:16px;flex-wrap:wrap;margin:18px auto}.strip div{flex:1;white-space:nowrap}small{color:#597369}strong{display:block;font-size:1.45rem}.body{display:grid;grid-template-columns:39% auto;gap:2vw}.body>ul{margin-top:0}video{background:#122c27;aspect-ratio:16/9}@media(max-width:820px){.body{display:block}section{padding:16px}h1{font-size:1.6rem}.strip div{flex:1 1 27%;font-size:.77rem}}
+*{box-sizing:border-box}html{background:#e8efeb;color:#18332d;font-family:system-ui,"Noto Sans CJK SC",sans-serif}body{max-width:1720px;margin:auto;padding:2.8vw}table{width:100%;border-collapse:collapse;background:#fff}td,th{text-align:right;padding:10px 14px;border-bottom:1px solid #d8e3df;white-space:nowrap}th,figure{background:#102723;color:#fff}td:first-child,th:first-child{text-align:left}a{color:#097462;text-decoration:none}p,li{line-height:1.65}li{margin-bottom:7px}section{margin:48px auto;padding:2vw;background:#fff}h1,h2{letter-spacing:.02em}h3{font-weight:600}.back{float:right}figure,.scroll{overflow:auto;margin:0}img,video{display:block;width:100%}img{cursor:zoom-in}img.zoom{width:auto;max-width:none;cursor:zoom-out}.strip{display:flex;gap:16px;flex-wrap:wrap;margin:18px auto}.strip div{flex:1;white-space:nowrap}small{color:#597369}strong{display:block;font-size:1.45rem}.body{display:grid;grid-template-columns:39% auto;gap:2vw}.body>ul{margin-top:0}details{padding:14px;background:#f3f7f4;margin:14px 0 24px}summary{cursor:pointer;color:#17624b}video{background:#122c27;aspect-ratio:16/9}@media(max-width:820px){.body{display:block}section{padding:16px}h1{font-size:1.6rem}.strip div{flex:1 1 27%;font-size:.77rem}}
 </style><main id="top"><small>PETITMAKER　/　R${n}　·　资产一致性复核</small><h1>原版、玩家实机与高清预览</h1>
 <p>已复评 ${list.length} 景，${list.filter(d=>d.score>=95).length} 景达到 95 分。九项独立目测评分按项目权重汇总，缺测项不计入分母。评分反映本轮内部判断。玩家图来自其他存档，仅供构图、光影和细节参考。后三列来自相同地图、相机矩阵、投影、时钟与分辨率。</p>
-<p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回六次中景，表内取中位数。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
-<div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','R'+(n-1)+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+<p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回六次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
+<div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+(n-1)+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
 ${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
 const target=join(stage,'PetitMaker-R'+n+(process.env.PRELIMINARY?'-progress':'-review'))
 writeFileSync(target+'.json',JSON.stringify({weights,dims,list},null,2))

@@ -67,7 +67,16 @@ try{
       from:rounds[index],to:version,changePct:100*(medians[index+1]/medians[index]-1),
       wins:series[index+1].filter((v,i)=>v<series[index][i]).length,
     }))
-    const record={key,rounds,order,series,medians,comparisons,
+    const {stock}=await exchange(clients[0],{classic:count})
+    const original=read(join(root,'..','audit51',key+'-medium-classic'))
+    for(const k of ['objects','time','renderer','width','height','matrix','projection','lite','calls','triangles']){
+      assert.deepEqual(stock[k],original[k],key+' Classic '+k)
+    }
+    assert.equal(stock.times.length,count)
+    assert(stock.times.every(t=>Number.isFinite(t)&&t>0))
+    const classic={...stock,median:median(stock.times),sha:frames[0].sha}
+    const record={key,rounds,order,series,medians,comparisons,classic,
+      resources:frames.map(({memory,loadMs,switchMs})=>({memory,loadMs,switchMs})),
       sha:frames.map(f=>f.sha),calls:frames.map(f=>f.calls),triangles:frames.map(f=>f.triangles)}
     writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))
     console.log('PAIRED',key,...medians.map(t=>t.toFixed(1)),comparisons.map(c=>c.changePct.toFixed(1)+'% '+c.wins+'/'+count).join(' | '))

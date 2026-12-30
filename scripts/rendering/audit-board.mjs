@@ -61,7 +61,9 @@ for(const key of selection){
     const runtime={...after.inventory.counts}
     for(const extra of ['__plaza__','facility-station'])if(!counts[extra] && runtime[extra]===1)delete runtime[extra]
     assert.deepEqual(runtime,counts)
+    if(current>=54)assert.equal(after.inventory.strict,true)
     const groups=Object.entries(after.inventory.meshes)
+    if(current>=54)for(const [id,m] of groups)assert(m.sameSource||id.startsWith('m:tree-'),id+' switched geometry')
     const trees=groups.filter(([id])=>id.startsWith('m:tree-'))
     for(const [id,m] of trees)assert(m.colors&&m.positions,id+' palette or shape mismatch')
     const top=110+i*(h+56)

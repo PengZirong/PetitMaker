@@ -191,7 +191,7 @@ for(const map of maps){
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
  },count)
  const data=await snapshot(views==='audit' && (view!=='medium'||mode!=='hq') ? 1 : Number(process.env.SAMPLES||3))
- if(views==='audit')data.inventory=await page.evaluate(async()=>{
+ if(views==='audit')data.inventory=await page.evaluate(async strict=>{
    const s=liveScene()
    const counts={}
    for(const o of store.getState().gridState.objects.values())counts[o.catalogId]=(counts[o.catalogId]??0)+1
@@ -207,11 +207,27 @@ for(const map of maps){
        if(['m:decoration-stone-garden-mossy-rock','m:decoration-sprouting-star-large-planter','m:facility-station','m:decoration-moonlit-crane-plum-pavilion'].includes(k.split(/[|:]/).slice(0,2).join(':'))
          && !sameSource)throw Error('Unexpected replacement: '+k)
      }
+     if(strict && !sameSource){
+       if(!k.startsWith('m:tree-')) throw Error('Unexpected mesh variant: '+k)
+       const total=a=>a.index?.count??a.attributes.position.count
+       if(total(g)!==total(geo))throw Error('Changed triangle count: '+k)
+       for(const name of ['position','color','aDepthRank','aObjFade']){
+         if(!exact(name))throw Error('Changed vertex stream: '+k+'/'+name)
+         const a=g.getAttribute(name)
+         if(!a || g.index===geo.index)continue
+         for(let i=0;i<total(g);i++){
+           const u=g.index?.getX(i)??i,v=geo.index?.getX(i)??i
+           if(u===v)continue
+           for(let c=0;c<a.itemSize;c++)if(!Object.is(a.array[u*a.itemSize+c],a.array[v*a.itemSize+c]))
+             throw Error('Changed triangle order or attributes: '+k+'/'+name)
+         }
+       }
+     }
      return [k,{name:mesh.name,count:mesh.count,vertices:g.attributes.position.count,material:mesh.material.type,
        sameSource,positions:exact('position'),colors:exact('color')}]
    }))
-   return {counts,meshes}
- })
+   return {counts,meshes,strict}
+ },!!process.env.STRICT_CATALOG)
  const {png,...metrics}=data
  const base=out+'/'+map+'-'+view+'-'+mode
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
@@ -309,6 +325,17 @@ for(const map of maps){
        return performance.now()-start
      })
      request=await exchange({ms})
+   }
+   if(request?.classic){
+     // Reuse the first editor after the interleaved HQ draws. Switching,
+     // the first Classic draw and PNG encoding are outside the samples.
+     await page.evaluate(()=>store.getState().setHighQualityPreview(false))
+     await page.waitForFunction(()=>!liveScene().original.length)
+     const {png:archive,...stock}=await snapshot(request.classic)
+     if(stock.lite||stock.time!==metrics.time||JSON.stringify([stock.matrix,stock.projection])!==pose)
+       throw Error('Classic timing camera or profile changed')
+     writeFileSync(out+'/'+map+'-medium-classic.png',Buffer.from(archive.split(',')[1],'base64'))
+     request=await exchange({stock})
    }
    if(request!=='next')throw Error('Unexpected controller message')
  }
