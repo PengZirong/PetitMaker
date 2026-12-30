@@ -42,7 +42,9 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     const key = x + '/' + y + '/' + z;
     const t = (y - min.y) / height;
     // One bend per point, including the seam between adjacent parts.
-    bend[i] = .054 * t * t;
+    // A flexible crown and a rooted trunk. treeBounds derives its
+    // conservative wind envelope from this same per-point amplitude.
+    bend[i] = .092 * t * t;
     const r = c.getX(i), green = c.getY(i), b = c.getZ(i);
     const leaf = green >= r || (green > b * 2.2 && green > r * .42);
     const blossom = r > green && b > green && r > b;

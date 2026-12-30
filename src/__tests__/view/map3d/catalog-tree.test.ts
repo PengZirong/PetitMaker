@@ -79,3 +79,51 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   layer.dispose();
   material.dispose();
 });
+
+it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
+  await loadModels(['tree-fir']);
+  const geo = modelGeometry('tree-fir')!;
+  const stock = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo,stock,1);
+  mesh.name = 'm:tree-fir';
+  mesh.setMatrixAt(0,new THREE.Matrix4());
+  const group = { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false };
+  const groups = new Map([[mesh.name,group]]);
+  const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const state = makeState();
+  const update = (trees: boolean, remodel = false) => layer.update(state,groups,new THREE.Vector3(),12,
+    { trees, remodel, wind:true, grass:false });
+  update(true);
+  const depth = mesh.customDepthMaterial!;
+  expect(depth).toBeInstanceOf(THREE.MeshDepthMaterial);
+  const shader = { ...THREE.ShaderLib.depth, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+  depth.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+  expect(shader.vertexShader).toContain('mvPosition.xy');
+  expect(shader.fragmentShader).toContain('if (vSunPatch.z > .75)');
+  expect(shader.fragmentShader).not.toContain('uPlantTime');
+  const wood = mesh.geometry.getAttribute('aTreeLight'), paint = mesh.geometry.getAttribute('aLeafPaint');
+  const pos = mesh.geometry.getAttribute('position'), bend = mesh.geometry.getAttribute('aFlex');
+  let roots = 0, trunk = 0;
+  for (let i = 0; i < pos.count; i++) {
+    if (wood.getZ(i) === 1) { trunk++; expect(paint.getZ(i)).toBe(0); }
+    if (pos.getY(i) === 0) { roots++; expect(bend.getX(i)).toBe(0); }
+  }
+  expect(roots).toBeGreaterThan(0);
+  expect(trunk).toBeGreaterThan(0);
+  update(true,true);
+  expect(mesh.customDepthMaterial).toBeUndefined();
+  update(true);
+  expect(mesh.customDepthMaterial).toBe(depth);
+  update(false);
+  expect(mesh.customDepthMaterial).toBeUndefined();
+  const prior = new THREE.MeshDepthMaterial();
+  mesh.customDepthMaterial = prior;
+  update(true);
+  expect(mesh.customDepthMaterial).toBe(prior);
+  layer.dispose();
+  expect(mesh.customDepthMaterial).toBe(prior);
+  expect(mesh.material).toBe(stock);
+  prior.dispose();
+  stock.dispose();
+  mesh.dispose();
+});

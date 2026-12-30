@@ -46,10 +46,21 @@ const relief = /* glsl */ `
     + texture2D(uLeafPaint,vBranch.xy) * weights.z;
   float paintLight = mix(mix(shade.r,shade.a,vLeafPaint.y),shade.g,vTreeLight.y) * 1.91;
   float shelter = vTreeLight.x;
+  // The lower conifer tiers face away from the sky. Lift exposed
+  // shoots within them without lifting the entire shadow or the tip.
+  float spray = vLeafPaint.y * (1.-smoothstep(.64,.98,shelter));
+  paintLight += spray * (.065+.51*(paintLight-1.));
+  // Sunlight through short gaps follows the same moving normals as
+  // the branch. Preserve the original albedo and the snow response.
+  paintLight *= 1.+vLeafPaint.x;
+
   // Retain reflected sky underneath the canopy and bounce from the
   // ground on sheltered wood. Leaf occlusion must not blacken the bark.
   outgoingLight *= mix(.78,1.23,shelter) * mix(1.,shade.b*1.97,vTreeLight.z);
-  outgoingLight += reflectedLight.indirectDiffuse * (.42*vTreeLight.z-.23*(1.-shelter));
+  // Diffuse return through gaps underneath the crown. Use the bark
+  // channel already sampled in rest space, even in dense groves.
+  float bounce = .29+.66*smoothstep(.42,.69,shade.b);
+  outgoingLight += reflectedLight.indirectDiffuse * (bounce*vTreeLight.z-.23*(1.-shelter));
   outgoingLight = max(vec3(0.),outgoingLight);
   // Keep the down-facing edges of a tier from emitting an unbroken
   // strip of warm light. Use the light already sampled for each spray.
@@ -63,7 +74,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v17-' + Number(!!fade) + '-' + Number(catalog);
+  mat.customProgramCacheKey = () => 'vegetation-v18-' + Number(!!fade) + '-' + Number(catalog);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -87,6 +98,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vec2 plant = instanceMatrix[3].xz;
       float variant = fract(sin(dot(plant, vec2(78.233, 12.9898))) * 4375.545);
       vLeafPaint = aLeafPaint + vec3(variant, .57 * variant, 0.0);
+      ${catalog ? 'vLeafPaint.x = .16*(variant-.5);' : ''}
       vec2 drift = vec2(0.);
       if (uWind > 0.0 && aFlex > 0.) {
         ${windBasis}
@@ -97,6 +109,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         // The edge catches light while the branch is changing direction.
         if (aLeafPaint.z > 0.0) {
           float flutter = sin(phase * 2.3 + variant * 6.28 + position.z * 5.0) * aLeafPaint.z;
+          ${catalog ? 'vLeafPaint.x += .104*flutter;' : ''}
           drift += vec2(-.065,.166) * aFlex * flutter;
           vec2 slope = windToLocal * vec2(-.058,.16) * flutter;
           objectNormal += vec3(slope.x*objectNormal.y,-dot(slope,objectNormal.xz),slope.y*objectNormal.y);
@@ -108,7 +121,8 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>
       transformed.xz += drift;
-      vFoliage = smoothstep(.0,.015,aFlex);
+      // Keep root lighting independent of the wind envelope.
+      vFoliage = smoothstep(.0,${catalog ? '.02556' : '.015'},aFlex);
       ${catalog ? /* glsl */ `
       vTreeLight = aTreeLight;
       // Only the conifer family reads the alpha relief. All projection
@@ -122,6 +136,8 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         // its original projection even though its green is high.
         if (aLeafPaint.y > -1.5) {
           site = position * vec3(.393,.68,.393);
+          // A ginkgo fan sees less of the low sun beneath its lip.
+          vTreeLight.x *= .79+.21*smoothstep(-.18,.52,normal.y);
         } else if (color.g >= color.r) {
           site = position * vec3(.556,.637,.556);
           site.xz += position.y * vec2(.09,-.058) * (2.*variant-1.);
@@ -225,7 +241,48 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   return mat;
 }
 
-function installTreePasses(mesh: THREE.InstancedMesh): () => void {
+/** Project a continuous pair of irregular leaf fields along the light
+ * ray. All layers of one crown share the openings. Other trees have a
+ * different offset, so overlapping crowns still cast a denser shadow.
+ * This runs only when the existing directional shadow map is rebuilt.
+ * The visible tree, its trunk shadow and its picking mesh stay opaque. */
+function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
+  const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  material.customProgramCacheKey = () => 'catalog-crown-depth-v1';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uCanopy = { value: paint };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
+      #include <common>
+      attribute vec3 aLeafPaint;
+      attribute vec3 aTreeLight;
+      varying vec3 vSunPatch;
+    `).replace('#include <project_vertex>', /* glsl */ `
+      #include <project_vertex>
+      vec2 anchor = instanceMatrix[3].xz;
+      vec2 offset = fract(mat2(.457,.243,-.183,.721)*anchor);
+      vSunPatch = vec3(mvPosition.xy * vec2(.238,.297)+offset,
+                       aLeafPaint.z*(1.-aTreeLight.z));
+    `);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
+      #include <common>
+      uniform sampler2D uCanopy;
+      varying vec3 vSunPatch;
+    `).replace('#include <alphatest_fragment>', /* glsl */ `
+      #include <alphatest_fragment>
+      if (vSunPatch.z > .75) {
+        vec2 uvA = vSunPatch.xy;
+        vec2 uvB = mat2(1.43,.96,-.96,1.43)*uvA+.39;
+        float light = .64*texture2D(uCanopy,uvA).r + .36*texture2D(uCanopy,uvB).r;
+        if (light > .65) discard;
+      }
+    `);
+  };
+  return material;
+}
+
+function installTreePasses(mesh: THREE.InstancedMesh, depth?: THREE.MeshDepthMaterial): () => void {
+  const previousDepth = mesh.customDepthMaterial;
+  if (depth && !previousDepth) mesh.customDepthMaterial = depth;
   // Fill depth with the opaque canopy before the terrain (-1). The
   // turf, moss and flowers behind it can then fail depth before shading.
   // Custom overlay orders are owned by the editor, not the foliage pass.
@@ -268,6 +325,7 @@ function installTreePasses(mesh: THREE.InstancedMesh): () => void {
     after.apply(this, args);
   };
   return () => {
+    if (depth && mesh.customDepthMaterial === depth) mesh.customDepthMaterial = previousDepth;
     if (mesh.renderOrder === -2) mesh.renderOrder = priorOrder;
     mesh.onBeforeRender = beforeDraw;
     mesh.onAfterRender = afterDraw;
@@ -368,6 +426,7 @@ export class VegetationLayer {
   private solid: THREE.MeshLambertMaterial;
   private paint = leafPaint();
   private relief = crownLight(this.paint);
+  private canopyDepth = crownDepth(this.paint);
   private fadeRange = new TreeFadeRange();
   private cache = new Map<string, THREE.BufferGeometry | null>();
   private originals = new Map<InstanceGroup, {
@@ -435,7 +494,9 @@ export class VegetationLayer {
           // ObjectLayer can grow the buffer by replacing the mesh in place.
           previous?.restorePasses();
           const mesh = group.mesh;
-          this.originals.set(group, { mesh, material: mesh.material, restorePasses: installTreePasses(mesh) });
+          const depth = !this.remodel && /^m:tree-(fir|ginkgo|mango|apple|plum|peach|flame|avocado)$/.test(key)
+            ? this.canopyDepth : undefined;
+          this.originals.set(group, { mesh, material: mesh.material, restorePasses: installTreePasses(mesh,depth) });
         }
         if (group.mesh.geometry !== geometry) {
           group.mesh.geometry = geometry;
@@ -489,6 +550,7 @@ export class VegetationLayer {
     this.catalogSolid.dispose();
     this.mat.dispose();
     this.solid.dispose();
+    this.canopyDepth.dispose();
     this.relief.dispose();
     this.paint.dispose();
   }
