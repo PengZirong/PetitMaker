@@ -278,3 +278,59 @@ it('ships a self-contained vertex-coloured moss stone inside the editable catalo
   expect(asset.geometry.boundingBox!.max.distanceTo(bounds.max)).toBeLessThan(1e-5);
   asset.dispose();
 });
+
+it('keeps original assemblies by default and restores their pickers even when culled', async () => {
+  const ids = ['facility-station', 'decoration-sprouting-star-large-planter',
+    'decoration-moonlit-crane-plum-pavilion', 'decoration-stone-garden-mossy-rock'];
+  await loadModels(ids);
+  const mat = new THREE.MeshLambertMaterial();
+  const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => {});
+  layer.setBreeze(1,true);
+  for (const id of ids) {
+    const key = 'm:'+id;
+    const geo = groupModelGeometry(key,'full')!;
+    const mesh = new THREE.InstancedMesh(geo,mat,1);
+    mesh.name = key;
+    const pick = mesh.raycast;
+    const group = {geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false};
+    const groups = new Map([[key,group]]);
+    for (const range of [9,38,86]) {
+      layer.update(groups,range);
+      expect(detailedModel(key)).toBeNull();
+      expect(mesh.geometry).toBe(geo);
+      expect(mesh.material).toBe(mat);
+      expect(mesh.raycast).toBe(pick);
+      expect(layer.animated).toBe(false);
+    }
+    if (id !== 'decoration-stone-garden-mossy-rock') {
+      layer.update(groups,12,undefined,55,true);
+      expect(mesh.geometry).not.toBe(geo);
+      expect(mesh.raycast).not.toBe(pick);
+      mesh.count = 0;
+      group.boundsStale = false;
+      layer.update(groups,12);
+      expect(mesh.geometry).toBe(geo);
+      expect(mesh.material).toBe(mat);
+      expect(mesh.raycast).toBe(pick);
+      expect(group.boundsStale).toBe(true);
+      expect(layer.animated).toBe(false);
+    }
+    mesh.dispose();
+  }
+  layer.dispose();
+  mat.dispose();
+});
+
+it('keeps the streetlamp catalogue palette at the base, shade, glass and finial', async () => {
+  const id = 'decoration-laneway-streetlamp';
+  await loadModels([id]);
+  const expected = new Set(getSpec(id)!.parts.map(p => p.color.slice(1)));
+  const detail = detailedModel('m:'+id)!;
+  const colors = detail.getAttribute('color');
+  const actual = new Set<string>();
+  for (let i=0; i<colors.count; i++) {
+    actual.add(new THREE.Color().fromBufferAttribute(colors as THREE.BufferAttribute,i).getHexString());
+  }
+  expect(actual).toEqual(expected);
+  detail.dispose();
+});

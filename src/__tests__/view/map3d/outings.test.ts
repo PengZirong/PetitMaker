@@ -65,3 +65,30 @@ it('binds both valances, reshapes only the upper fly and exposes every cut log',
   }
   expect(fire!.filter(p=>p.color==='#957245')).toHaveLength(12);
 });
+
+it.each(['furniture-bazaar-stall','furniture-food-stall'])('keeps %s free of added goods after a remodel round trip', async id => {
+  await loadModels([id]);
+  const key = 'm:'+id;
+  const parts = getSpec(id)!.parts;
+  const empty = dressOuting(key,parts.map(p=>({...p})));
+  expect(empty.slice(0,parts.length).map(p=>p.color)).toEqual(parts.map(p=>p.color));
+  const goods = dressOuting(key,parts.map(p=>({...p})),true).slice(empty.length);
+  expect(goods.length).toBeGreaterThan(0);
+  const geo = groupModelGeometry(key,'full')!;
+  const mat = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.InstancedMesh(geo,mat,1);
+  mesh.name = key;
+  const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
+  const layer = new AssetLayer({} as THREE.WebGLRenderer,createProximityFade(),()=>{});
+  layer.update(groups,10);
+  const catalog = mesh.geometry;
+  expect(catalog).not.toBe(geo);
+  layer.update(groups,10,undefined,55,true);
+  expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(catalog.getAttribute('position').count);
+  layer.update(groups,10);
+  expect(mesh.geometry).toBe(catalog);
+  layer.dispose();
+  expect(mesh.geometry).toBe(geo);
+  mesh.dispose();
+  mat.dispose();
+});
