@@ -24,7 +24,10 @@ mkdirSync(root,{recursive:true})
 const stage=process.env.CANDIDATE_DIR
 const fourth=process.env.FOURTH_DIR
 if(fourth)assert(stage&&process.env.FOURTH_URL)
-const rounds=[n-1,n], clients=[]
+const start=Number(process.env.BASELINE_ROUND??n-1)
+assert(Number.isInteger(start)&&start>=51&&start<n)
+if(start!==n-1)assert(reverse&&!stage&&!middle,'Use separate reverse runs for earlier baselines')
+const rounds=[start,n], clients=[]
 const worktrees=[resolve(other),process.cwd()]
 if(stage){worktrees.push(resolve(stage));rounds.push(n+1)}
 if(fourth){worktrees.push(resolve(fourth));rounds.push(n+2)}
@@ -72,7 +75,7 @@ try{
       assert.equal(f.sha,commit)
       const endpoint=rounds[i]==='intermediate'?n:rounds[i]
       const shot=read(join(root,'..','audit'+endpoint,key+'-medium-hq'))
-      if(middle&&rounds[i]!=='intermediate')assert.equal(f.sha,shot.sha)
+      if((middle||start!==n-1)&&rounds[i]!=='intermediate')assert.equal(f.sha,shot.sha)
       for(const k of ['map','objects','view','time','renderer','width','height','matrix','projection','mode','lite']){
         assert.notEqual(f[k],undefined)
         assert.deepEqual(f[k],frames[0][k],key+' '+k)

@@ -48,13 +48,18 @@ for(const key of 'ABCDEFGHIJKL'){
     shots.push({view,ref,ids,files})
   }
   const rows=reviews.map(({list,terrain},i)=>{
-    const {score,scores,perf,observations,audit}=list.find(x=>x.key===key)
+    const {score,scores,perf,observations,audit,data}=list.find(x=>x.key===key)
     const {a,b,delta,wins,classic}=perf
     assert([score,a,b,delta,wins,classic.median].every(Number.isFinite))
     const material=audit.materials
     const dry=terrain?.find(x=>x.round===i+52)?.hq
     const check=material&&dry?{groups:material.groups,changed:material.changes.length,dry,banks:banks.get(i+52)}:undefined
-    return {n:52+i,score,scores,a,b,delta,wins,samples:perf.times.length,classic:classic.median,observations,reverse:perf.reverse,check}
+    if(check&&audit.roads){
+      const {solid,flags,batches,errors,changedTransforms}=audit.roads
+      check.roads={solid,flags,batches:batches.length,errors:errors.length,changedTransforms:changedTransforms.length}
+    }
+    const inland=Object.fromEntries(data.filter(x=>x.inland).map(x=>[x.view,x.inland]))
+    return {n:52+i,score,scores,a,b,delta,wins,samples:perf.times.length,classic:classic.median,observations,reverse:perf.reverse,check,inland}
   })
   scenes.push({key,name,shots,rows})
 }
@@ -119,6 +124,12 @@ function show(){
    const {land,distinct}=check.banks;
    el('proof').textContent+='　追加检查中，断面与湿地有 '+land.changed+' / '+land.pixels+' 点偏色。切换边界和沙滩专色后有 '+distinct.changed+' / '+distinct.pixels+' 点可分辨。';
  }
+ const control=review.inland[shot.view];
+ if(check?.roads){
+   const {solid,batches,errors,flags,changedTransforms}=check.roads;
+   el('proof').textContent+='　中景道路层 '+batches+' 批，额外实体 '+solid+' 个三角形，异常 '+errors+' 项。物件实例矩阵差异 '+changedTransforms+' 组。'+(flags.length?'扩展检查差异字段 '+flags.join('、')+'。':'');
+ }
+ if(control)el('proof').textContent+='　'+labels[shot.view]+'将 '+control.batches+' 批内陆地块切回完整岸线着色重绘，'+control.pixels+' 个像素中有 '+control.changed+' 个不同。最大通道差为 '+control.maxError+'。';
  el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+test.rounds[0]+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
  el('reasons').replaceChildren();
  review.observations.forEach((o,i)=>{

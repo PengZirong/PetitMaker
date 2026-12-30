@@ -2,6 +2,7 @@
 import { once } from 'node:events'
 import { regression } from './regression.mjs'
 import { video } from './video.mjs'
+import inspectRoads from './audit-road-bindings.mjs'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -266,6 +267,12 @@ for(const map of maps){
  }
  const {png,...metrics}=data
  const base=out+'/'+map+'-'+view+'-'+mode
+ const checkRoads=async name=>{
+   const live=await page.evaluate(inspectRoads)
+   console.log('ROAD',map,name,live.roads.map(r=>r.id||'solid').join(','),live.errors.join(' | '))
+   writeFileSync(out+'/'+map+'-'+view+'-'+name+'-roads.json',JSON.stringify({sha,map,view,mode:name,...live},null,2))
+ }
+ if(process.env.CHECK_ROADS==='1'&&view==='medium'&&!process.env.INTERLEAVE)await checkRoads(mode)
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
  writeFileSync(base+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...metrics},null,2))
  console.log(base,metrics.width,metrics.height,metrics.calls,metrics.fps)
@@ -390,6 +397,7 @@ for(const map of maps){
        return Object.fromEntries([...(s.vegetation.meadow?.batches??[])].map(([kind,b])=>
          [kind,{placed:b.count,visible:b.mesh.count}]))
      })
+     if(process.env.CHECK_ROADS==='1')await checkRoads(mode)
      request=await exchange({bindings:await bindings(),meadow})
    }
    if(request?.classic){
@@ -401,6 +409,7 @@ for(const map of maps){
      if(stock.lite||stock.time!==metrics.time||JSON.stringify([stock.matrix,stock.projection])!==pose)
        throw Error('Classic timing camera or profile changed')
      writeFileSync(out+'/'+map+'-medium-classic.png',Buffer.from(archive.split(',')[1],'base64'))
+     if(process.env.CHECK_ROADS==='1')await checkRoads('classic')
      request=await exchange({stock,bindings:request.bindings?await bindings():undefined})
    }
    if(request!=='next')throw Error('Unexpected controller message')

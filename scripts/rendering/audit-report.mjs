@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process'
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import sharp from 'sharp'
+import {compare as compareRoads} from './audit-road-bindings.mjs'
 
 const [version,selection='ABCDEFGHIJKL']=process.argv.slice(2)
 const n=Number(version)
@@ -193,22 +194,62 @@ for(const key of selection){
         }).join(' · ')+'</p>'
       }
     }
+    if(n>=63){
+      const live=(round,mode)=>{
+        const file=join(root,'audit-pairs'+(process.env.TIMING||n),'R'+round,key+'-medium-'+mode)
+        const record=read(file+'-roads')
+        assert.equal(record.sha,raw.sha[raw.rounds.indexOf(round)])
+        assert.deepEqual([record.map,record.view,record.mode],[key,'medium',mode])
+        return record
+      }
+      const hq=live(n,'hq'),classic=live(raw.rounds[0],'classic')
+      const result=compareRoads(hq,classic)
+      const ids=x=>x.roads.filter(r=>r.id).map(r=>[r.id,r.sha256]).sort()
+      assert.deepEqual(ids(hq),ids(classic),key+' road images')
+      const solid=hq.roads.filter(r=>r.extraSolid).reduce((sum,r)=>sum+r.triangles,0)
+      const alt=join(root,'audit'+n,key+'-medium-hq-roads')
+      if(existsSync(alt+'.json')){
+        const frame=read(alt)
+        assert.equal(frame.sha,hq.sha)
+        assert.deepEqual(ids(frame),ids(hq))
+        assert.deepEqual(frame.errors,hq.errors)
+      }
+      const flags=new Set()
+      for(const id of result.changedSurfaces){
+        const a=hq.surfaces[id]||[],b=classic.surfaces[id]||[]
+        for(let j=0;j<Math.max(a.length,b.length);j++){
+          for(const prop of new Set([...Object.keys(a[j]||{}),...Object.keys(b[j]||{})])){
+            if(JSON.stringify(a[j]?.[prop])!==JSON.stringify(b[j]?.[prop]))flags.add(prop)
+          }
+        }
+      }
+      audit.roads={...result,solid,flags:[...flags],batches:hq.roads,classic:classic.roads}
+      paintNote+='<p>道路层独立检查　中景原画与采样参数检查 '+ids(hq).length+' 批，额外实体 '+solid+' 个三角形。'+
+        (result.errors.length?'需复查 '+result.errors.map(esc).join(' · ')+'。':'未发现贴图、采样、着色或额外实体异常。')+
+        '此项允许高清轮廓和边缘覆盖率变化。</p><p>另查物件实例矩阵，差异 '+result.changedTransforms.length+' 组。扩展材质与世界变换检查有 '+
+        result.changedSurfaces.length+' 组差异'+(flags.size?'，涉及 '+[...flags].map(esc).join('、'):'')+'。</p>'
+    }
     perf={a,b,classic:raw.classic,resources:raw.resources,versions:raw.rounds,medians:raw.medians,previousTimes:raw.series[i-1],delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
   }
   let repeat=''
   const supplement=join(root,'audit-pairs'+n+'-reverse',key)
   if(perf&&existsSync(supplement+'.json')){
     const extra=read(supplement)
-    assert.deepEqual(extra.rounds,[n-1,n])
-    assert.deepEqual(extra.launch,[n,n-1])
+    const baseline=extra.rounds[0]
+    assert(Number.isInteger(baseline)&&baseline>=51&&baseline<n)
+    assert.deepEqual(extra.rounds,[baseline,n])
+    assert.deepEqual(extra.launch,[n,baseline])
     assert.equal(extra.key,key)
-    assert.deepEqual(extra.calls,evidence[0].calls)
-    assert.deepEqual(extra.triangles,evidence[0].triangles)
+    for(const field of ['calls','triangles']){
+      const first=read(join(root,'audit'+baseline,key+'-medium-hq'))
+      assert.deepEqual(extra[field],[first[field],evidence[0][field][1]])
+      if(baseline!==n-1)assert.deepEqual(extra.sha,[first.sha,evidence[0].versions[1]])
+    }
     assert.equal(extra.series[0].length,extra.series[1].length)
     const [a,b]=extra.medians
     const change=100*(b/a-1)
     perf.reverse=extra
-    repeat='<p>另批复测 · 反转进程启动及首对顺序<br>R'+(n-1)+' 中位 '+a.toFixed(1)+' 毫秒　R'+n+' 中位 '+b.toFixed(1)+
+    repeat='<p>另批复测 · 反转进程启动及首对顺序<br>R'+baseline+' 中位 '+a.toFixed(1)+' 毫秒　R'+n+' 中位 '+b.toFixed(1)+
       ' 毫秒<br>变化 '+(change>0?'+':'')+change.toFixed(1)+'%　'+extra.comparisons[0].wins+'/'+extra.series[0].length+' 次更快。两批分别统计。</p>'
   }
   const data=[]
@@ -226,8 +267,25 @@ for(const key of selection){
       assert.equal(current.sha,frame.versions[1])
       classicPixels=(await metrics(stock(n)+'.png',stock(51)+'.png')).changed
     }
-    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,stats:await metrics(file(n),file(n-1))})
+    const current=read(join(root,'audit'+n,key+'-'+view+'-hq'))
+    const {inland}=current
+    if(inland || n===63){
+      assert.equal(current.sha,frame.versions[1])
+      assert.equal(inland.pixels,current.width*current.height)
+      assert(Number.isInteger(inland.batches)&&inland.batches>=0)
+      assert(Number.isInteger(inland.changed)&&inland.changed>=0&&inland.changed<=inland.pixels)
+      assert(Number.isInteger(inland.maxError)&&inland.maxError>=0&&inland.maxError<=255)
+      assert.equal(!inland.changed,!inland.maxError)
+      if(inland.changed){
+        const control=join(root,'audit'+n,key+'-'+view+'-coast-control.png')
+        assert.equal((await metrics(file(n),control)).changed,inland.changed)
+      }
+    }
+    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,inland,stats:await metrics(file(n),file(n-1))})
   }
+  const controls=data.filter(x=>x.inland)
+  if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
+    controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
   const classicChanged=data.find(x=>x.view==='medium').classicPixels
   const matches=data.filter(x=>x.classicPixels!==undefined)
   if(matches.length)paintNote+='<p>本版 Classic 与 R51 Classic 的 RGB 差异像素数（每张 921600 像素）　'+
