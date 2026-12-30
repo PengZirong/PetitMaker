@@ -218,7 +218,7 @@ export class Meadow {
   private cells = -1;
   private window = '';
 
-  constructor(private scene: THREE.Scene, private mat: THREE.Material) {}
+  constructor(private scene: THREE.Scene, private mat: THREE.Material, private readonly remodel = false) {}
 
   private batch(kind: Kind): MeadowBatch {
     let batch = this.batches.get(kind);
@@ -281,10 +281,12 @@ export class Meadow {
           + .73*Math.cos(wz*.54-wx*.29) + .46*Math.sin(.28*wx-.19*wz);
         const density = sweep + .36*(hashInts01(seed+12,x,z)-.5);
         const spray = density > 1.02;
-        if (spray) {
+        // Keep the placement of each grass blade and the gaps between
+        // clumps stable when optional decorations are switched off.
+        const flowers = density > 1.53 && hashInts01(seed+24,x,z) > .23;
+        if (spray && (!flowers || this.remodel)) {
           const y = grassHeight(state, this.blocked, x, z);
           if (y === null) continue;
-          const flowers = density > 1.53 && hashInts01(seed+24,x,z) > .23;
           const patch = this.batch(flowers ? 'flowers' : 'sedge');
           const size = flowers ? .38 + .33*hashInts01(seed+23,x,z) + .06*Math.min(1,(density-1.53)*2.7)
             : .73 + .26*hashInts01(seed+14,x,z);
@@ -323,6 +325,7 @@ export class Meadow {
         if (y === null) continue;
         const p = hashInts01(seed + 2, x, z);
         const kind = p < 0.032 ? 'shrub' : p > 0.962 ? 'litter' : 'grass';
+        if (!this.remodel && kind !== 'grass') continue;
         const batch = this.batch(kind);
         const scale = 0.63 + 0.47 * hashInts01(seed + 3, x, z);
         m.makeRotationY(hashInts01(seed + 4, x, z) * 2 * Math.PI).multiplyScalar(scale);

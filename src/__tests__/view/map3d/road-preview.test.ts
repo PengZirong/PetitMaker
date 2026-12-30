@@ -294,7 +294,8 @@ it('tucks the facing cobbles under both lightwood end boards only within the bri
   }
 });
 
-it('keeps dirt verge solids inside standing dirt, away from prints, motion and hidden layers', () => {
+it('draws only the authored dirt and prints without extra verge solids', async () => {
+  await roadMaterialSettled();
   const state = makeState(20,20);
   const catalogId = 'path-rustic-dirt';
   for (let x=2; x<18; x++) {
@@ -302,22 +303,25 @@ it('keeps dirt verge solids inside standing dirt, away from prints, motion and h
     state.objects.set(id, { id, catalogId, position: { x, y: 7 }, rotation: 0, elevation: 0 });
   }
   const build = (hidden?: Set<number>, offsets?: Map<string, { dx: number; dz: number }>) =>
-    buildRoadTrimMeshes(state,hidden,offsets,undefined,{ surface: previewRoadSurface }).find(p => p.mound);
-  expect(buildRoadTrimMeshes(state).some(p => p.mound)).toBe(false);
-  expect(build(new Set([0]))).toBeUndefined();
-  expect(build(undefined,new Map([...state.objects.keys()].map(id => [id,{ dx: 0, dz: .4 }])))).toBeUndefined();
-  const batch = build()!.mesh;
-  expect(batch.index.length).toBeGreaterThan(0);
-  expect(batch).toEqual(build()!.mesh);
-  for (let i=0; i<batch.positions.length; i+=3) {
-    const [x,y,z] = batch.positions.slice(i,i+3);
-    expect(x! > -8 && x! < 8 && z! > -3 && z! < -2).toBe(true);
-    expect(y! >= surfaceY(0) && y! < surfaceY(0)+.17).toBe(true);
+    buildRoadTrimMeshes(state,hidden,offsets,undefined,{ surface: previewRoadSurface });
+  const moving = new Map([...state.objects.keys()].map(id => [id,{ dx: 0, dz: .4 }]));
+  expect(build(new Set([0]))).toHaveLength(0);
+  for (const parts of [buildRoadTrimMeshes(state),build(),build(undefined,moving)]) {
+    expect(parts).toHaveLength(1);
+    const road = parts[0]!;
+    expect(road.mound).toBeFalsy();
+    expect(road.pattern).toMatchObject({ kind:'image',image:catalogId,repeat:2 });
+    expect(road.mesh.index.length).toBeGreaterThan(0);
+    const y = surfaceY(0)+ROAD_DECAL_LIFT;
+    expect(road.mesh.positions.every((v,i)=>i%3!==1 || v===y)).toBe(true);
   }
   for (let x=2; x<18; x++) {
     const id = 'print'+x;
     state.objects.set(id, { id, catalogId: 'print-leaves-summer', position: { x, y: 7 }, rotation: 0, elevation: 0 });
   }
   state.objectsVersion++;
-  expect(build()).toBeUndefined();
+  const printed = build();
+  expect(printed.map(p=>p.material)).toEqual([catalogId,'print-leaves-summer']);
+  expect(printed[1]!.mesh.index).toHaveLength(16*6);
+  expect(printed[1]!.mesh.uv).toEqual(buildRoadTrimMeshes(state)[1]!.mesh.uv);
 });

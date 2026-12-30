@@ -201,6 +201,43 @@ it('restores the same crown after layer changes and releases cached LODs on tear
   material.dispose();
 });
 
+it('keeps only wind-blown blades in an empty meadow and clears optional props on reset', () => {
+  const scene = new THREE.Scene(), state = makeState(64,64);
+  const plants = new VegetationLayer(scene, createProximityFade(), { value: 0 });
+  const flags = { trees: false, wind: true, grass: true };
+  const focus = new THREE.Vector3();
+  const batches = () => scene.children.map(m=>m.name).sort();
+  const mesh = (kind: string) => scene.getObjectByName('meadow:'+kind) as THREE.InstancedMesh;
+  plants.update(state,new Map(),focus,12,flags);
+  expect(batches()).toEqual(['meadow:grass','meadow:sedge']);
+  expect(plants.animated).toBe(true);
+  const grass = ['grass','sedge'].map(kind=>{
+    const batch = mesh(kind);
+    expect(batch.count).toBeGreaterThan(0);
+    expect(batch.geometry.getAttribute('aFlex').array.some(v=>v>0)).toBe(true);
+    // Positive paint.x selects the optional flower palette in long grass.
+    const paint = batch.geometry.getAttribute('aLeafPaint');
+    for (let i=0; i<paint.count; i++) expect(paint.getX(i)).toBe(0);
+    return batch.instanceMatrix.array.slice(0,16*batch.count);
+  });
+  plants.update(state,new Map(),focus,12,{...flags,remodel:true});
+  let released = 0;
+  for (const kind of ['flowers','shrub','litter']) {
+    const batch = mesh(kind);
+    expect(batch.count).toBeGreaterThan(0);
+    batch.geometry.addEventListener('dispose',()=>released++);
+  }
+  plants.update(state,new Map(),focus,12,flags);
+  expect(released).toBe(3);
+  expect(batches()).toEqual(['meadow:grass','meadow:sedge']);
+  for (const [i,kind] of ['grass','sedge'].entries()) {
+    const batch = mesh(kind);
+    expect(batch.instanceMatrix.array.slice(0,16*batch.count)).toEqual(grass[i]);
+  }
+  expect(state.objects.size).toBe(0);
+  plants.dispose();
+});
+
 it('confines rim tufts to exposed mountain faces and drops them with their hidden layer', () => {
   const state = makeState();
   setTerrain(state, 5, 5, TerrainType.Mountain, 2);
