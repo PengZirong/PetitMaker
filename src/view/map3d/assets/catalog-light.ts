@@ -699,10 +699,15 @@ export class CatalogLighting {
     const home = homes.get(key);
     const family = home ? 'facade' : key.startsWith('m:flower-') ? 'petals' : key;
     const surface = family === 'facade' ? {light:facade} : family === 'petals' ? {light:petals} : response.get(key);
-    if (!surface || !(source instanceof THREE.MeshLambertMaterial) || !source.vertexColors || source.map) return source;
+    if (!surface) return source;
+    const eligible = source instanceof THREE.MeshLambertMaterial && source.vertexColors && !source.map;
     const cached = this.variants.get(key);
-    if (cached?.source === source) return cached.variant;
-    cached?.variant.dispose();
+    if (eligible && cached?.source === source) return cached.variant;
+    if (cached) {
+      cached.variant.dispose();
+      this.variants.delete(key);
+    }
+    if (!eligible) return source;
     const house = home && homeLighting(key,home);
     if (home && !house) return source;
     const variant = source.clone();

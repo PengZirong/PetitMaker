@@ -4,7 +4,7 @@ import { indexCorners } from './corner-index';
 import * as THREE from 'three';
 import type { InstanceGroup } from '../layers/object-layer';
 import { outsideFade } from '../draw/solid-range';
-import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
+import { ensureFadeRadius, solidSphereMaterial, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
 import { campMaterial, hearthDepth } from './camp-material';
@@ -24,17 +24,48 @@ const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?ur
 export class AssetLayer {
   private stock = new Map<string,{source:THREE.Material; material:THREE.Material}>();
   private illuminate(key:string, source:THREE.Material | THREE.Material[]) {
-    if (Array.isArray(source)) return source;
     const cache = this.stock.get(key);
-    if (cache?.source === source) return cache.material;
+    if (cache?.source === source && source instanceof THREE.MeshLambertMaterial && source.vertexColors && !source.map) {
+      return cache.material;
+    }
     if (cache) {
       cache.material.dispose();
       this.stock.delete(key);
     }
+    if (Array.isArray(source)) return this.catalogLight.material(key,source);
     const material = stockLight(key,source,this.breeze);
     if (material === source || Array.isArray(material)) return this.catalogLight.material(key,source);
     this.stock.set(key,{source, material});
     return material;
+  }
+
+  private catalogSolids = new Map<string,{lit:THREE.Material; solid:THREE.Material}>();
+
+  // Check every live placement before VisibleModels reorders the draw
+  // prefix. A single nearby fade group keeps the regular material.
+  private catalogOutsideFade(group: InstanceGroup, eye?: THREE.Vector3): boolean {
+    if (!eye || !Number.isFinite(eye.x + eye.y + eye.z)) return false;
+    return outsideFade(group.mesh, group.geo, this.fade, eye);
+  }
+
+  private catalogMaterial(key: string, group: InstanceGroup,
+    source: THREE.Material | THREE.Material[], eye?: THREE.Vector3): THREE.Material | THREE.Material[] {
+    const lit = this.illuminate(key,source);
+    const cached = this.catalogSolids.get(key);
+    if (cached && cached.lit !== lit) {
+      cached.solid.dispose();
+      this.catalogSolids.delete(key);
+    }
+    // A bridge switches its cloned shader to box distance. Its stock
+    // aObjFade sphere is not the test being performed on the GPU.
+    if (lit === source || Array.isArray(source) || Array.isArray(lit) ||
+        !group.isModel || key.startsWith('m:bridge-') || key.startsWith('m:ramp-') ||
+        !this.catalogOutsideFade(group,eye)) return lit;
+    if (cached?.lit === lit) return cached.solid;
+    const solid = solidSphereMaterial(source,lit,this.fade);
+    if (!solid) return lit;
+    this.catalogSolids.set(key,{lit,solid});
+    return solid;
   }
 
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
@@ -164,7 +195,7 @@ export class AssetLayer {
         }
         if (flower) this.flowerShadows.update(mesh,false);
         if (key==='m:'+DAISIES) this.basketShadows.update(mesh,false);
-        mesh.material = mesh.count && distance < 86 ? this.illuminate(key,original) : original;
+        mesh.material = mesh.count && distance < 86 ? this.catalogMaterial(key,group,original,eye) : original;
         if (key === bonfireKey && this.breeze.value.y && mesh.material !== original) this.animated = true;
         if (mesh.material !== original) this.originals.set(group,original);
         else this.originals.delete(group);
@@ -271,6 +302,8 @@ export class AssetLayer {
       group.boundsStale = true;
     }
     this.originals.clear();
+    for (const {solid} of this.catalogSolids.values()) solid.dispose();
+    this.catalogSolids.clear();
     this.catalogLight.dispose();
     for (const {material} of this.stock.values()) material.dispose();
     this.stock.clear();

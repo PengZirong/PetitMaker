@@ -79,13 +79,44 @@ function bindBox(mat: THREE.Material) {
   return { uFadeCenter: {value: center}, uFadeHalf: {value: half} };
 }
 
+// Only a registered spherical source may take the same shortcut as
+// outsideFade. Scope it to this exact source *and* compile invocation:
+// preview and catalog hooks still run, as do depth ranking and clipping.
+type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
+const sphereFades = new WeakMap<THREE.Material, ProximityFade>();
+const omitted = new WeakMap<Shader, THREE.Material>();
+
+/** Create a caller-owned opaque variant of the lit material. Do not
+ * infer a fade shape from geometry size or patch shader text after the
+ * fact. A custom source or another scene's uniforms stay on their path. */
+export function solidSphereMaterial(source: THREE.Material, lit: THREE.Material, fade: ProximityFade): THREE.Material | undefined {
+  if (sphereFades.get(source) !== fade) return;
+  const solid = lit.clone();
+  solid.onBeforeRender = lit.onBeforeRender;
+  solid.customProgramCacheKey = () => lit.customProgramCacheKey() + '|solid-sphere-v1';
+  solid.onBeforeCompile = (shader, renderer) => {
+    const previous = omitted.get(shader);
+    omitted.set(shader, source);
+    try {
+      lit.onBeforeCompile(shader, renderer);
+    } finally {
+      if (previous) omitted.set(shader, previous);
+      else omitted.delete(shader);
+    }
+  };
+  return solid;
+}
+
 /** Parts in one fade group discard the same screen pixels, keeping their interiors hidden. The
  *  objects' materials are the faded ones, so the same shader gives ranked faces their depth.
  *  `fade` is the scene's own, which every faded material of that scene reads. */
 export function addProximityFade(mat: THREE.Material, fade: ProximityFade, shape: 'sphere' | 'box' = 'sphere'): void {
   const bounds = shape === 'box' ? bindBox(mat) : undefined;
+  if (bounds) sphereFades.delete(mat);
+  else sphereFades.set(mat, fade);
   mat.onBeforeCompile = (shader) => {
     applyDepthRank(shader);
+    if (!bounds && omitted.get(shader) === mat) return;
     Object.assign(shader.uniforms, fade.uniforms, bounds);
     const declarations = bounds ? '\nuniform vec3 uFadeCenter;\nuniform vec3 uFadeHalf;' : '';
     shader.vertexShader = shader.vertexShader
