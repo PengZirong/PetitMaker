@@ -81,6 +81,8 @@ export function bindGround(material: Material, shader: Parameters<Material['onBe
 // On a raised terrace the negative Y component encodes the adjacent landing or pool level.
 // World-space signals keep the same phase across buckets and fade before they undersample.
 export const ground = /* glsl */ `
+// With both land effects off, light the original vertex colours directly.
+if (uLand.x > 0. || uLand.y > 0.) {
 vec3 p = vGridW;
 float footprint = length(fwidth(p));
 float detail = (1.0 - smoothstep(.022, .125, footprint)) * uLand.y;
@@ -261,5 +263,6 @@ if (grass) {
   float wet = smoothstep(.02,1.,vBank.y+.24*(landPatch-.5)+.08*(grain-.5));
   sand *= mix(vec3(1.),vec3(.66,.49,.39),wet);
   diffuseColor.rgb = mix(sand, diffuseColor.rgb, .2);
+}
 }
 `;

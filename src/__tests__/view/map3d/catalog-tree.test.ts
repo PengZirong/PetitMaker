@@ -1,0 +1,62 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { makeState } from '../../_support/map-state';
+import { defaultProfile, readProfile } from '../../../state/display/render-profile';
+import { loadModels } from '../../../view/map3d/models/registry';
+import { modelGeometry } from '../../../view/map3d/models/build-model';
+import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
+import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { writeInstance } from '../../../view/map3d/layers/object-layer';
+
+it('requires an explicit opt-in for alternative meshes even when loading an older preset', () => {
+  expect(defaultProfile.remodel).toBe(false);
+  expect(readProfile('{"trees":true,"ultra":true}').remodel).toBe(false);
+  expect(readProfile('{"remodel":"true"}').remodel).toBe(false);
+  expect(readProfile('{"remodel":true}').remodel).toBe(true);
+});
+
+it('preserves the catalog triangles, palette and instance pose across zoom and model switches', async () => {
+  const ids = ['tree-fir','tree-ginkgo','tree-mango','tree-flame','tree-apple','tree-plum','tree-peach',
+    'tree-avocado','tree-baobab','tree-dragonblood','tree-welcoming-pine','tree-bamboo'];
+  await loadModels(ids);
+  const layer = new VegetationLayer(new THREE.Scene(), createProximityFade(), { value: 0 });
+  const state = makeState();
+  const material = new THREE.MeshLambertMaterial();
+  for (const id of ids) {
+    const geo = modelGeometry(id)!;
+    const mesh = new THREE.InstancedMesh(geo, material, 1);
+    mesh.name = 'm:' + id;
+    const inst = { x: 5, y: 0, z: -7, rotationY: Math.PI / 2, scaleX: 1, scaleY: 1, scaleZ: 1,
+      color: [1, 1, 1] as const };
+    const group = { geo, mesh, isModel: true, capacity: 1, instances: [inst], boundsStale: false };
+    writeInstance(group, 0, inst);
+    const original = mesh.instanceMatrix.array.slice();
+    const groups = new Map([[mesh.name, group]]);
+    const update = (distance: number, remodel = false, trees = true) =>
+      layer.update(state, groups, new THREE.Vector3(), distance, { grass: false, wind: true, trees, remodel });
+    update(12);
+    const canopy = mesh.geometry;
+    expect(canopy).not.toBe(geo);
+    expect(canopy.getAttribute('aFlex').count).toBe(geo.getAttribute('position').count);
+    for (const key of ['position','color','aDepthRank','aObjFade']) {
+      const src = geo.getAttribute(key);
+      if (src) expect(canopy.getAttribute(key).array).toEqual(src.array);
+    }
+    expect(canopy.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    expect(geo.hasAttribute('aFlex')).toBe(false);
+    expect(mesh.instanceMatrix.array).toEqual(original);
+    update(80);
+    expect(mesh.geometry).toBe(canopy);
+    update(10, true);
+    expect(mesh.geometry).not.toBe(canopy);
+    update(10);
+    expect(mesh.geometry).toBe(canopy);
+    expect(mesh.instanceMatrix.array).toEqual(original);
+    update(10, false, false);
+    expect(mesh.material).toBe(material);
+    expect(mesh.geometry).toBe(geo);
+    mesh.dispose();
+  }
+  layer.dispose();
+  material.dispose();
+});

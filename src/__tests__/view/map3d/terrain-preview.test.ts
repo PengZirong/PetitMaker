@@ -179,6 +179,9 @@ describe('terrain preview', () => {
     layer.setPreview(true, { value: 0 });
     const { vertexShader, fragmentShader } = compile();
     expect(vertexShader).toContain('vRoll = radial');
+    const groundEnabled = fragmentShader.indexOf('if (uLand.x > 0. || uLand.y > 0.)');
+    expect(groundEnabled).toBeGreaterThan(fragmentShader.indexOf('#include <color_fragment>'));
+    expect(groundEnabled).toBeLessThan(fragmentShader.indexOf('vec3 lawn ='));
     const roll = fragmentShader.indexOf('mat3(viewMatrix)*vRoll');
     const shore = fragmentShader.indexOf('shoreNormal');
     expect(roll).toBeGreaterThan(fragmentShader.indexOf('#include <normal_fragment_begin>'));

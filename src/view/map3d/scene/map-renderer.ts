@@ -228,7 +228,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       if (previous.environment !== p.environment || previous.particles !== p.particles ||
         previous.fog !== p.fog || previous.sky !== p.sky || previous.ultra !== p.ultra) this.applySky();
       this.presenter.setProfile(p);
-      if (previous.trees !== p.trees || previous.bevel !== p.bevel) this.recastShadows();
+      if (previous.trees !== p.trees || previous.remodel !== p.remodel || previous.bevel !== p.bevel) this.recastShadows();
       this.requestRender();
     }
   }
@@ -527,7 +527,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
       this.profile.environment === 'night');
     this.assets?.setBreeze(this.streamTime.value, this.profile.wind && !this.lite && !isMotionReduced());
-    this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position, this.camera.fov);
+    this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position, this.camera.fov, this.profile.remodel);
     if (this.vegetation) {
       const options = this.vegetationOptions;
       const distance = this.controls.getDistance();
@@ -535,6 +535,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
         this.lite ? Math.max(35, distance) : distance * (this.profile.ultra ? .62 : 1), {
           snow: this.profile.environment === 'snow',
           trees: options.trees,
+          remodel: this.profile.remodel,
           grass: options.grass && !this.hiddenLayers.size,
           wind: options.wind && !this.lite && !isMotionReduced(),
           camera: this.camera,

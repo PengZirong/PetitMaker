@@ -52,7 +52,7 @@ it('restores the existing tree group, preserves hit ids and never picks ground d
   const focus = new THREE.Vector3();
   const before = mesh.onBeforeShadow, after = mesh.onAfterShadow;
   const ray = new THREE.Raycaster(new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, -1, 0));
-  layer.update(state, groups, focus, 9, { grass: true, trees: true, wind: true });
+  layer.update(state, groups, focus, 9, { grass: true, trees: true, remodel: true, wind: true });
   expect(layer.animated).toBe(true);
   expect(mesh.renderOrder).toBeLessThan(-1);
   expect(mesh.geometry).not.toBe(geo);
@@ -175,7 +175,7 @@ it('restores the same crown after layer changes and releases cached LODs on tear
   writeInstance(group, 0, inst);
   const canonical = mesh.instanceMatrix.array.slice();
   const update = (distance: number) => layer.update(state, groups, new THREE.Vector3(), distance,
-    { trees: true, wind: false, grass: false });
+    { trees: true, remodel: true, wind: false, grass: false });
   update(20);
   const variant = mesh.instanceMatrix.array.slice();
   const medium = mesh.geometry;
@@ -263,7 +263,7 @@ it('uses opaque depth rejection only when every tree is clear of the free-view f
   const group = { geo, mesh, isModel:true, capacity:2, instances:[], boundsStale:false };
   const groups = new Map([[mesh.name, group]]);
   const focus = new THREE.Vector3(), state = makeState();
-  const update = () => layer.update(state, groups, focus, 15, { camera, trees:true, grass:false, wind:true });
+  const update = () => layer.update(state, groups, focus, 15, { camera, trees:true, remodel:true, grass:false, wind:true });
   camera.position.set(0,2,10);
   update();
   const solid = mesh.material;

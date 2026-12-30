@@ -2,6 +2,7 @@ export const environments = ['day', 'sunset', 'night', 'snow'] as const;
 export const effects = {
   bevel: ['地形圆角', 'Bevel'], turf: ['草皮', 'Turf'], texture: ['地形纹理', 'Terrain texture'],
   grass: ['草丛', 'Grass'], trees: ['树木增强', 'Trees'], wind: ['风动', 'Wind'],
+  remodel: ['替换模型与树冠（可选）', 'Alternate models and crowns'],
   water: ['水体增强', 'Water'], waves: ['动态水面', 'Waves'], falls: ['瀑布特效', 'Falls'],
   arrows: ['流向标记', 'Flow arrows'], reflection: ['环境反射', 'Reflection'], ao: ['环境遮蔽', 'Occlusion'], contact: ['接触阴影', 'Contact'],
   sky: ['天空', 'Sky'], fog: ['雾效', 'Haze'], particles: ['粒子', 'Particles'],
@@ -17,7 +18,7 @@ export type RenderProfile = Record<Effect, boolean> & {
 };
 export const defaultProfile: RenderProfile = {
   ...Object.fromEntries(effectKeys.map(k => [k, true])) as Record<Effect, boolean>,
-  environment: 'day', ultra: false, exposure: 1, haze: 1,
+  remodel: false, environment: 'day', ultra: false, exposure: 1, haze: 1,
 };
 
 /** Accept only recognised controls. A damaged preset cannot put NaN into the renderer. */

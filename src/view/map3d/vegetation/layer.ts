@@ -7,6 +7,7 @@ import { hasVisiblePrefix } from '../layers/visible-models';
 import { crown, treeDetail, type TreeDetail } from './trees';
 import { leafPaint } from './leaves';
 import { barkChip, orchardPaint } from './fruit-stock';
+import { catalogTree } from './catalog-tree';
 import { varyTrees } from './variation';
 import { treeBounds, windBasis } from './wind';
 import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
@@ -14,6 +15,7 @@ import { Meadow, MEADOW_REACH, SEDGE_REACH } from './meadow';
 export interface VegetationOptions {
   camera?: THREE.Camera;
   trees: boolean;
+  remodel?: boolean;
   grass: boolean;
   wind: boolean;
   snow?: boolean;
@@ -27,12 +29,12 @@ interface FoliageInputs {
   meadowFocus: THREE.IUniform<THREE.Vector3>;
 }
 
-function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade) {
+function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade, catalog = false) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => fade ? 'vegetation-v13' : 'vegetation-solid-v3';
+  mat.customProgramCacheKey = () => 'vegetation-v14-' + Number(!!fade) + '-' + Number(catalog);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -76,6 +78,8 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>
       transformed.xz += drift;
+      vFoliage = smoothstep(.0,.015,aFlex);
+      ${catalog ? '' : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
         // Use one hue across neighbouring flowers. The palette is tied
         // to world position and survives instance compaction and panning.
@@ -92,7 +96,6 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
           : smoothstep(15., ${MEADOW_REACH}.0, reach);
         transformed *= (1.0 - fadeOut) * uMeadowFocus.z;
       }
-      vFoliage = smoothstep(.0,.015,aFlex);
       vColor.rgb *= mix(vec3(.91,.98,1.05),vec3(1.12,1.01,.84),variant);
       ${orchardPaint}
       if (aLeafPaint.z == -1.0) {
@@ -114,6 +117,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         float leafFlush = smoothstep(-.44,.53,flank + .16*(position.y-2.65));
         vColor.rgb *= mix(vec3(.74,.87,1.09),vec3(1.28,1.13,.89),leafFlush);
       }
+      `}
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
@@ -313,6 +317,10 @@ export class VegetationLayer {
     restorePasses: () => void;
   }>();
   private versions = new WeakMap<THREE.InstancedMesh, number>();
+  private catalog = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  private catalogMat: THREE.MeshLambertMaterial;
+  private catalogSolid: THREE.MeshLambertMaterial;
+  private remodel = false;
   private meadow?: Meadow;
   private meadowFocus = { value: new THREE.Vector3() };
   animated = false;
@@ -321,6 +329,8 @@ export class VegetationLayer {
     const inputs = { paint: this.paint, time, wind: this.wind, snow: this.snow, meadowFocus: this.meadowFocus };
     this.mat = foliageMaterial(inputs, fade);
     this.solid = foliageMaterial(inputs);
+    this.catalogMat = foliageMaterial(inputs, fade, true);
+    this.catalogSolid = foliageMaterial(inputs, undefined, true);
   }
 
   update(state: GridState, groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3,
@@ -328,24 +338,37 @@ export class VegetationLayer {
     const detail = treeDetail(distance);
     this.snow.value = Number(!!options.snow);
     this.wind.value = options.wind && detail > 0 ? 1 : 0;
+    if (this.remodel !== !!options.remodel) {
+      this.restoreTrees();
+      this.remodel = !!options.remodel;
+    }
     if (options.trees) {
       this.range.reset();
       const camera = this.fade.uniforms.uFadeMode.value === 0 ? options.camera : undefined;
       camera?.updateWorldMatrix(true, false);
       for (const [key, group] of groups) {
         if (!key.startsWith('m:tree-') || !group.mesh.count) continue;
-        const id = key.slice(2);
-        const level = this.range.forGroup(group, options.camera, detail);
-        const lodKey = id + '/' + level;
-        if (!this.cache.has(lodKey)) {
-          if (!group.geo.boundingBox) group.geo.computeBoundingBox();
-          this.cache.set(lodKey, crown(id, group.geo.boundingBox!, level));
-        }
-        const geometry = this.cache.get(lodKey);
-        if (!geometry) continue;
-        if (group.mesh.instanceMatrix.version !== this.versions.get(group.mesh)) {
-          varyTrees(group);
-          this.versions.set(group.mesh, group.mesh.instanceMatrix.version);
+        let geometry: THREE.BufferGeometry;
+        if (this.remodel) {
+          const id = key.slice(2);
+          const level = this.range.forGroup(group, options.camera, detail);
+          const lodKey = id + '/' + level;
+          if (!this.cache.has(lodKey)) {
+            if (!group.geo.boundingBox) group.geo.computeBoundingBox();
+            this.cache.set(lodKey, crown(id, group.geo.boundingBox!, level));
+          }
+          const variant = this.cache.get(lodKey);
+          if (!variant) continue;
+          geometry = variant;
+          if (group.mesh.instanceMatrix.version !== this.versions.get(group.mesh)) {
+            varyTrees(group);
+            this.versions.set(group.mesh, group.mesh.instanceMatrix.version);
+          }
+        } else {
+          if (!group.geo.hasAttribute('color')) continue;
+          const cached = this.catalog.get(group.geo);
+          geometry = cached ?? catalogTree(group.geo);
+          if (!cached) this.catalog.set(group.geo, geometry);
         }
         const previous = this.originals.get(group);
         if (previous?.mesh !== group.mesh) {
@@ -359,7 +382,8 @@ export class VegetationLayer {
           group.boundsStale = true;
         }
         group.mesh.material = camera && this.fadeRange.clear(group.mesh, camera, this.fade.uniforms.uFadeRange.value.y)
-          ? this.solid : this.mat;
+          ? (this.remodel ? this.solid : this.catalogSolid)
+          : (this.remodel ? this.mat : this.catalogMat);
       }
       for (const [group, original] of this.originals) {
         if (groups.get(group.mesh.name) !== group) {
@@ -383,7 +407,7 @@ export class VegetationLayer {
   private restoreTrees(): void {
     for (const [group, { material, restorePasses }] of this.originals) {
       restorePasses();
-      varyTrees(group, true);
+      if (this.remodel) varyTrees(group, true);
       this.versions.delete(group.mesh);
       group.mesh.material = material;
       group.mesh.geometry = group.geo;
@@ -399,6 +423,10 @@ export class VegetationLayer {
     this.meadow = undefined;
     for (const geo of this.cache.values()) geo?.dispose();
     this.cache.clear();
+    for (const geo of this.catalog.values()) geo.dispose();
+    this.catalog.clear();
+    this.catalogMat.dispose();
+    this.catalogSolid.dispose();
     this.mat.dispose();
     this.solid.dispose();
     this.paint.dispose();

@@ -22,7 +22,7 @@ it('trims only trailing trees during a colour draw and keeps the complete shadow
   const renderer = {} as THREE.WebGLRenderer;
   const part = new THREE.Group();
   const update = (distance: number, trees = true) => {
-    layer.update(state, groups, focus, distance, { grass: false, trees, wind: true, camera });
+    layer.update(state, groups, focus, distance, { grass: false, trees, remodel:true, wind: true, camera });
   };
   const draw = () => {
     const m = group.mesh;
@@ -116,7 +116,7 @@ it('keeps one shared LOD for a distant grove and recovers detail for nearby and 
   const camera = new THREE.PerspectiveCamera(55, 16 / 9, .1, 160);
   camera.position.y = 2;
   const update = () => {
-    layer.update(state, groups, new THREE.Vector3(), 19, { trees: true, wind: true, grass: false, camera });
+    layer.update(state, groups, new THREE.Vector3(), 19, { trees: true, remodel: true, wind: true, grass: false, camera });
     expect(mesh.count).toBe(40);
     return mesh.geometry;
   };
