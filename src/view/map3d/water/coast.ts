@@ -96,6 +96,27 @@ export class CoastField {
     this.texture.needsUpdate = true;
   }
 
+  /** True only where the whole mesh is outside every branch of wetSand.
+   * The field already includes the rim convolution. Bound both samples of
+   * the linear filter and leave a further texel for edge interpolation.
+   * All contributing R <= 64 gives beach < -5.9 (wash starts at -4.6).
+   * G = 0 excludes the inland side of the grass / sand blend too. */
+  inland(bounds: THREE.Box3): boolean {
+    if (this.changed || bounds.isEmpty()) return false;
+    const { x: w, y: h } = this.size;
+    const x0 = Math.floor(bounds.min.x + w / 2 - 1.5);
+    const y0 = Math.floor(bounds.min.z + h / 2 - 1.5);
+    const x1 = Math.ceil(bounds.max.x + w / 2 + .5);
+    const y1 = Math.ceil(bounds.max.z + h / 2 + .5);
+    if (x0 < 0 || x1 >= w || y0 < 0 || y1 >= h) return false;
+    for (let y = y0; y <= y1; y++) {
+      for (let i = 4 * (y*w + x0), end = 4 * (y*w + x1); i <= end; i += 4) {
+        if (this.bytes[i]! > 64 || this.bytes[i+1] !== 0) return false;
+      }
+    }
+    return true;
+  }
+
   /** Called after previewMaterial, which owns restoration of the original
    * hooks and program key. The same sampler is used on ground and water. */
   bind(material: THREE.Material, wet: boolean, flags = new THREE.Vector4(1,1,1,1)): void {

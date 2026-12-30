@@ -228,6 +228,42 @@ for(const map of maps){
    }))
    return {counts,meshes,strict}
  },!!process.env.STRICT_CATALOG)
+ // Compare a second rendering with the complete coast hook put back
+ // on every inland batch. This draw is outside all benchmark intervals.
+ if(process.env.CHECK_INLAND==='1'&&mode==='hq'){
+   if(process.env.INTERLEAVE)throw Error('Separate pixel verification from timing')
+   const reference=await page.evaluate(()=>{
+     const s=liveScene(),layer=s.terrain
+     if(!layer?.inland||!layer.coast)throw Error('No inland material')
+     const selected=[]
+     for(const chunk of layer.chunks.values())for(const mesh of chunk.meshes){
+       if(mesh.material===layer.inland)selected.push(mesh)
+     }
+     const gl=s.renderer.getContext()
+     if(gl.isContextLost()||s.streamTime.value!==2)throw Error('Invalid terrain verification state')
+     try{
+       for(const mesh of selected)mesh.material=layer.opaqueMat
+       s.renderFrame()
+       return {chunks:selected.length,png:s.renderer.domElement.toDataURL(),calls:s.presenter.frameCalls,
+         triangles:s.presenter.frameTriangles,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements}
+     }finally{for(const mesh of selected)mesh.material=layer.inland}
+   })
+   for(const k of ['calls','triangles','matrix','projection']){
+     if(JSON.stringify(reference[k])!==JSON.stringify(data[k]))throw Error('Inland control changed '+k)
+   }
+   const {default:sharp}=await import('sharp')
+   const [a,b]=await Promise.all([reference.png,data.png].map(p=>sharp(Buffer.from(p.split(',')[1],'base64')).removeAlpha().raw().toBuffer()))
+   if(a.length!==data.width*data.height*3||a.length!==b.length)throw Error('Invalid terrain control')
+   let changed=0,maxError=0
+   for(let i=0;i<a.length;i+=3){
+     const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))
+     changed+=Number(d!==0)
+     maxError=Math.max(maxError,d)
+   }
+   data.inland={batches:reference.chunks,changed,maxError,pixels:a.length/3}
+   console.log('INLAND',map,view,data.inland)
+   if(changed)writeFileSync(out+'/'+map+'-'+view+'-coast-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
+ }
  const {png,...metrics}=data
  const base=out+'/'+map+'-'+view+'-'+mode
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))

@@ -15,7 +15,11 @@ assert(Number.isInteger(count)&&count>=4&&count%2===0)
 // Keep follow-up samples separate. Reverse the process launch order and
 // offset the first measured pair, without changing the version columns.
 const reverse=process.env.REVERSE_CLIENTS==='1'
-const root=resolve(process.env.REVIEW_ROOT||'artifacts/visual-regression','audit-pairs'+n+(reverse?'-reverse':''))
+// Optional intermediate checkout for attributing changes that landed
+// in separate commits. Keep this diagnostic out of the release timing data.
+const middle=process.env.INTERMEDIATE_DIR
+if(middle)assert(process.env.INTERMEDIATE_URL&&!process.env.CANDIDATE_DIR&&!process.env.FOURTH_DIR)
+const root=resolve(process.env.REVIEW_ROOT||'artifacts/visual-regression','audit-pairs'+n+(middle?'-components':'')+(reverse?'-reverse':''))
 mkdirSync(root,{recursive:true})
 const stage=process.env.CANDIDATE_DIR
 const fourth=process.env.FOURTH_DIR
@@ -26,10 +30,15 @@ if(stage){worktrees.push(resolve(stage));rounds.push(n+1)}
 if(fourth){worktrees.push(resolve(fourth));rounds.push(n+2)}
 const urls=[process.env.PREVIOUS_URL||'http://127.0.0.1:5191',process.env.EDITOR_URL||'http://127.0.0.1:5173',process.env.CANDIDATE_URL||'http://127.0.0.1:5193']
 if(fourth)urls.push(process.env.FOURTH_URL)
+if(middle){
+  worktrees.splice(1,0,resolve(middle))
+  rounds.splice(1,0,'intermediate')
+  urls.splice(1,0,process.env.INTERMEDIATE_URL)
+}
 // Williams design for four versions. Each one occupies each slot once,
 // and each ordered pair occurs once within the four sequences.
 const orders=fourth?[[0,1,3,2],[1,2,0,3],[2,3,1,0],[3,0,2,1]]
-  :stage?[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]:[[0,1],[1,0]]
+  :rounds.length===3?[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]:[[0,1],[1,0]]
 assert.equal(count%orders.length,0)
 for(const row of orders)assert.deepEqual(row.slice().sort(),rounds.map((_,i)=>i))
 if(fourth){
@@ -59,7 +68,11 @@ try{
     assert(status.every(m=>m.ready===key))
     const frames=clients.map(c=>read(join(c.folder,key+'-medium-hq')))
     for(const [i,f] of frames.entries()){
-      const shot=read(join(root,'..','audit'+rounds[i],key+'-medium-hq'))
+      const commit=execFileSync('git',['rev-parse','HEAD'],{cwd:worktrees[i],encoding:'utf8'}).trim()
+      assert.equal(f.sha,commit)
+      const endpoint=rounds[i]==='intermediate'?n:rounds[i]
+      const shot=read(join(root,'..','audit'+endpoint,key+'-medium-hq'))
+      if(middle&&rounds[i]!=='intermediate')assert.equal(f.sha,shot.sha)
       for(const k of ['map','objects','view','time','renderer','width','height','matrix','projection','mode','lite']){
         assert.notEqual(f[k],undefined)
         assert.deepEqual(f[k],frames[0][k],key+' '+k)

@@ -116,6 +116,7 @@ export class TerrainLayer3D {
   }
 
   private coast: CoastField | null = null;
+  private inland: THREE.MeshLambertMaterial | null = null;
   private splash: THREE.ShaderMaterial | null = null;
   private readonly waterFlags = new THREE.Vector4(1, 1, 1, 1);
 
@@ -158,6 +159,12 @@ export class TerrainLayer3D {
       addGridOverlay(this.fallMat, this.host.gridUniforms, WATER_RANK);
       this.restore.push(previewMaterial(this.fallMat, 'fall', time),
         previewMaterial(this.opaqueMat, 'ground', time), previewMaterial(this.wetMat, 'water', time));
+      // Retain the same grid, shadow filter, original colours and terrain
+      // lighting on inland chunks, without compiling surf into that program.
+      this.inland = this.opaqueMat.clone();
+      addGridOverlay(this.inland, this.host.gridUniforms);
+      groundControls(this.inland).value = groundControls(this.opaqueMat).value;
+      this.restore.push(previewMaterial(this.inland, 'ground', time));
       this.coast = new CoastField(this.host.meshState());
       this.coast.bind(this.opaqueMat, false, this.waterFlags);
       this.coast.bind(this.wetMat, true);
@@ -189,6 +196,8 @@ export class TerrainLayer3D {
 
   private releasePreview(): void {
     for (const stop of this.restore.splice(0)) stop();
+    // previewMaterial disposes the temporary program during restoration.
+    this.inland = null;
     this.coast?.dispose();
     this.coast = null;
     this.splash?.dispose();
@@ -213,7 +222,24 @@ export class TerrainLayer3D {
       const [cx, cy] = key.split(',').map(Number);
       this.rebuildChunk(cx!, cy!);
     }
-    this.coast?.flush();
+    if (this.coast && this.inland) {
+      // Edits to nearby zones can move the filtered shoreline across a
+      // bucket boundary without remeshing the receiving chunk. Re-evaluate
+      // existing batches only when the shared distance texture changed.
+      const version = this.coast.texture.version;
+      this.coast.flush();
+      const affected = version === this.coast.texture.version ? this.dirty : this.chunks.keys();
+      for (const key of affected) {
+        const chunk = this.chunks.get(key);
+        if (!chunk) continue;
+        for (const mesh of chunk.meshes) {
+          if (mesh.material !== this.opaqueMat && mesh.material !== this.inland) continue;
+          const g = mesh.geometry;
+          if (!g.boundingBox) g.computeBoundingBox();
+          mesh.material = g.boundingBox && this.coast.inland(g.boundingBox) ? this.inland : this.opaqueMat;
+        }
+      }
+    }
     this.dirty.clear();
     return true;
   }
