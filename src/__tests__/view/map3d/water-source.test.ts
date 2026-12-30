@@ -5,10 +5,38 @@ import { setZone } from '../../_support/map-state';
 import { OFF_MAP_ZONE } from '../../../core/game/zones';
 import { WATER_COLOR } from '../../../core/game/palette';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
+import { SLAB_BED_Y } from '../../../view/map3d/geometry/terrain/terrain-water-faces';
 import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
 import { FALL_OPACITY, RAISED_WATER_OPACITY, WATER_OPACITY } from '../../../view/map3d/draw/palette';
 import { softenSeaEdge } from '../../../view/map3d/draw/sea-edge';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
+
+// Frozen 1280 × 720 camera positions and observed row boundaries from the
+// R61 captures. Project the upstream bed independently from the curtain,
+// using the renderer's bed height. Pixel centres are at x + 0.5.
+it('locates the diagonal behind the A and K falls at the upstream bed edge', () => {
+  const fixtures = [
+    { view: 'A-player', eye: [-37.80994765,16.55826516,-10.26058926], yaw: -37.5, pitch: 42, fov: 29,
+      edgeZ: -29.5, samples: [[500,229], [528,217], [555,205], [581,194]] },
+    { view: 'K-focus', eye: [-28.70451116,6.84393835,-15.74766366], yaw: -17, pitch: 26, fov: 36,
+      edgeZ: -30.5, samples: [[651,312]] },
+  ] as const;
+  for (const {view, eye, yaw, pitch, fov, edgeZ, samples} of fixtures) {
+    const camera = new THREE.PerspectiveCamera(fov, 16/9, .5, 1500);
+    camera.position.fromArray(eye);
+    camera.rotation.set(THREE.MathUtils.degToRad(-pitch), THREE.MathUtils.degToRad(yaw), 0, 'YXZ');
+    camera.updateMatrixWorld();
+    const project = (x: number) => {
+      const ndc = new THREE.Vector3(x, SLAB_BED_Y, edgeZ).project(camera);
+      return new THREE.Vector2((1+ndc.x)*640, (1-ndc.y)*360);
+    };
+    const a = project(-27.5), b = project(-23.5);
+    for (const [x, boundary] of samples) {
+      const row = THREE.MathUtils.lerp(a.y, b.y, (x+.5-a.x)/(b.x-a.x));
+      expect(Math.abs(row-boundary), view + ' x=' + x).toBeLessThan(.5);
+    }
+  }
+});
 
 it('uploads the actual sea, raised pool and fall with the source palette and distinct opacities', () => {
   const state = terrainOf(['M2 M2 M2 M2 M2', 'M2 M2 W2 M2 M2', 'M2 M2 W2 M2 M2', '. . W0 . .', '. . W0 . .']);

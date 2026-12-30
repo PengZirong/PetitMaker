@@ -118,7 +118,9 @@ try {
         vec2 vFlow = vec2(0.);
         vec4 vWaterField = mode == 2 ? vec4(1.,.6,0.,1.) : vec4(0.,0.,float(mode),1.);
         vec4 vPulse = vec4(.5,.2,0.,0.);
-        float waterOpacity = gl_FragCoord.x > 2. ? 0. : (mode == 0 ? .45 : (mode == 1 ? .8 : .7));
+        const float samples[6] = float[6](0.,.05,.2,.45,.7,1.);
+        int col = int(gl_FragCoord.x);
+        float waterOpacity = col < 2 ? (mode == 0 ? .45 : (mode == 1 ? .8 : .7)) : samples[col-2];
         vec4 diffuseColor = vec4(.3,gl_FragCoord.x < 1. ? .12 : .85,.95,waterOpacity);
         vec3 outgoingLight = diffuseColor.rgb;
         if (mode == 2) { ${fall} } else { ${water} }
@@ -127,23 +129,30 @@ try {
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
     gl.useProgram(program)
-    gl.viewport(0,0,4,6)
+    gl.viewport(0,0,8,6)
     gl.drawArrays(gl.TRIANGLES,0,3)
-    const probes = new Uint8Array(4*3*4)
-    gl.readPixels(0,0,4,3,gl.RGBA,gl.UNSIGNED_BYTE,probes)
+    const probes = new Uint8Array(8*3*4)
+    gl.readPixels(0,0,8,3,gl.RGBA,gl.UNSIGNED_BYTE,probes)
     if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw Error('Water probe failed')
     const source = ['pool','sea','fall'].map((kind,i) => {
-      const row = probes.subarray(i*16)
-      return { kind, green: [row[1],row[5]], alpha: [row[3],row[7],row[11]] }
+      const row = probes.subarray(i*32)
+      return { kind, green: [row[1],row[5]], alpha: [row[3],row[7],row[11]],
+        opacitySweep: Array.from({length: 6}, (_,j) => row[11+j*4]) }
     })
     return { samples, errors, histogram, meanSites: sites / samples, blurs, source }
   }, { previous, candidate, optics })
   console.log(JSON.stringify(result))
   assert.deepEqual(result.errors, [0, 0, 0])
   assert(result.meanSites < 9)
-  for (const { kind, green, alpha } of result.source) {
+  for (const { kind, green, alpha, opacitySweep } of result.source) {
     assert(green[1] > green[0] + 5, kind + ' lost its source colour')
     assert(alpha[0] > 0 && alpha[0] === alpha[1] && alpha[2] === 0, kind + ' lost its alpha')
+    const [zero, thin, light, pool, dense, full] = opacitySweep
+    assert(zero === 0 && full === 255 && thin > 0 && thin < 128, kind + ' lost thin coverage')
+    assert(thin < light && light < pool && pool < dense && dense <= full, kind + ' flattened its opacity curve')
+    // In the middle of the jet at stock alpha, at most four 8-bit levels
+    // of a full black-to-white step may be transmitted from the bed.
+    if (kind === 'fall') assert(dense >= 251, 'upstream bed visible through jet')
   }
 } finally {
   await browser.close()

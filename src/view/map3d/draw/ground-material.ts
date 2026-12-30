@@ -70,14 +70,28 @@ const sideReturn = /* glsl */ `
     reflectedLight.indirectDiffuse *= 1. - absorbed * (.96 - .19 * bladeShade);
     reflectedLight.indirectDiffuse *= 1. - .16 * canopy;
   }
-  if (vBank.x >= .5 && vGridW.y < vBank.x - .04) {
-    float wall = 1. - smoothstep(.04,.62,abs(dot(normal,viewMatrix[1].xyz)));
-    float exposure = (reflectedLight.directDiffuse.g + reflectedLight.indirectDiffuse.g)
-      / max(.01,diffuseColor.g);
-    float gain = 1. / (1. + 2.45*wall*max(.0,exposure-.285));
-    reflectedLight.directDiffuse *= gain;
-    reflectedLight.indirectDiffuse *= gain;
+  #if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0
+  if (vBank.x >= .5 && vGridW.y < vBank.x - .04 && uLand.y > 0.) {
+    // A cliff sees the light reflected from the landing below. Use the
+    // actual lower hemisphere and sun so the return fades at night and
+    // cools over snow. Horizontal faces and the upper roll receive none.
+    vec3 vertical = viewMatrix[1].xyz;
+    float wall = 1.-smoothstep(.045,.62,abs(dot(normal,vertical)));
+    vec3 sunDir = directionalLights[0].direction;
+    float sideSun = smoothstep(-.24,.68,dot(normal,sunDir));
+    // Limit the direct component on sun-facing slopes. Compressing the
+    // combined light here would also flatten the shaded mineral layers.
+    reflectedLight.directDiffuse *= 1.-wall*(.12+.56*sideSun);
+    float exposed = wall*(1.-grassShare);
+    if (exposed > 0.) {
+      vec3 groundLight = hemisphereLights[0].groundColor;
+      vec3 returnFlux = directionalLights[0].color * groundLight * groundLight;
+      returnFlux *= max(0.,dot(sunDir,vertical))*(1.44-.39*sideSun);
+      returnFlux += .079*hemisphereLights[0].skyColor;
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux * (landGain*exposed);
+    }
   }
+  #endif
 `;
 
 export function bindGround(material: Material, shader: Parameters<Material['onBeforeCompile']>[0]): void {
@@ -109,8 +123,8 @@ if (dot(vRoll,vRoll) > .5) up = normalize(vRoll).y;
 // Separate slow changes in pigment from the short tilted blade strokes. Keep the
 // contrast of the wider bands below the shadow contrast, even from a high orbit.
 vec2 soil = mat2(.819,.574,-.574,.819) * p.xz;
-// The blue floor under the translucent water and the cool pebbles
-// use their own vertex colours. Skip the three land samples there.
+// The blue floor under the translucent water uses its own vertex
+// colours. Skip the three land samples there.
 float top = smoothstep(.36, .88, up);
 bool grass = diffuseColor.g > max(diffuseColor.r, diffuseColor.b);
 float landPatch = .5, grain = .5, fleck = .5;
