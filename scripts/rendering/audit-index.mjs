@@ -1,0 +1,121 @@
+// Offline navigation for the R51 asset review campaign. Use only validated
+// captures. Preserve player aspect ratios and keep timing batches independent.
+import assert from 'node:assert/strict'
+import {readFileSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import sharp from 'sharp'
+
+const end=Number(process.argv[2]||57)
+assert(Number.isInteger(end)&&end>=52)
+const root=process.env.ARTIFACTS||'artifacts'
+const visual=join(root,'visual-regression')
+const read=path=>JSON.parse(readFileSync(path+'.json'))
+const reviews=Array.from({length:end-51},(_,i)=>read(join(root,'PetitMaker-R'+(52+i)+'-review')))
+const scenes=[]
+async function thumb(file,ref=false) {
+  const bytes=await sharp(file+'.png').resize(800,450,{fit:ref?'contain':'fill',background:'#102521'})
+    .jpeg({quality:91,chromaSubsampling:'4:4:4'}).toBuffer()
+  return 'data:image/jpeg;base64,'+bytes.toString('base64')
+}
+for(const key of 'ABCDEFGHIJKL'){
+  const {name,evidence}=read(join(visual,'audit-board'+end,key))
+  const shots=[]
+  for (const {view,ref} of evidence) {
+    const files=[]
+    const shot=(n,mode)=>join(visual,'audit'+n,key+'-'+view+'-'+mode)
+    const classic=shot(51,'classic'), baseline=read(classic)
+    const player=join(visual,ref.length===1?'players':'extra-refs',ref)
+    files.push(await thumb(player,true),await thumb(classic))
+    const ids=[]
+    for(let n=51;n<=end;n++){
+      const file=shot(n,'hq'), actual=read(file)
+      for(const f of ['matrix','projection','time','map','view','width','height','objects','renderer']){
+        assert.notEqual(baseline[f],undefined)
+        assert.deepEqual(actual[f],baseline[f],key+' '+n+' '+f)
+      }
+      assert.equal(actual.lite,false)
+      if(n>51){
+        const board=read(join(visual,'audit-board'+n,key))
+        const entry=board.evidence.find(v=>v.view===view)
+        assert.equal(entry.ref,ref)
+        assert.equal(entry.versions[1],actual.sha)
+        assert.equal(entry.versions[0],ids.at(-1))
+      }
+      ids.push(actual.sha)
+      files.push(await thumb(file))
+    }
+    shots.push({view,ref,ids,files})
+  }
+  const rows=reviews.map(({list},i)=>{
+    const {score,scores,perf,observations}=list.find(x=>x.key===key)
+    const {a,b,delta,wins,classic}=perf
+    assert([score,a,b,delta,wins,classic.median].every(Number.isFinite))
+    return {n:52+i,score,scores,a,b,delta,wins,classic:classic.median,observations}
+  })
+  scenes.push({key,name,shots,rows})
+}
+assert.equal(scenes.reduce((n,s)=>n+s.shots.length,0),32)
+const page=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PetitMaker · 逐景复核 R51–R${end}</title>
+<style>
+*{box-sizing:border-box}body{background:#0d211e;color:#e7f0eb;font:15px/1.6 system-ui,'PingFang SC',sans-serif;margin:auto;padding:24px clamp(12px,3vw,54px);max-width:1920px}
+h1{font-size:clamp(24px,3vw,44px);margin:0;letter-spacing:-.04em}small,p{color:#b5ccc3}small{font-size:13px}h2{font-size:19px;margin:26px 0 8px}b,strong{color:#ffda9c}p{margin:4px 0 14px}
+nav,header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:12px 0}
+button,select{border:1px solid #47625a;border-radius:6px;background:#193630;padding:7px 12px;color:inherit;font:inherit;cursor:pointer}
+button[aria-pressed=true],tr.on{background:#ffda9c;color:#13241e;border-color:transparent}button:hover,button:focus-visible,select:focus-visible{outline:2px solid #8ed3b5}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 15px}figure{margin:0}img{width:100%;display:block;border-radius:4px;background:#102521}figcaption{font-weight:650;margin-bottom:5px}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:6px 12px;border-bottom:1px solid #36534a}th:first-child,td:first-child{text-align:left}
+section{overflow:auto}summary{cursor:pointer;padding:4px 0}#reasons{margin:12px 0}details p{margin-left:1em}#angle{margin-right:auto}
+@media(max-width:690px){#grid{grid-template-columns:1fr}body{padding-top:12px}button,select{font-size:14px;padding:6px 9px}td,th{padding:5px}}
+</style>
+<small>PETITMAKER　 /　原始资产复核　 /　12 景 · 32 机位</small>
+<h1>从 R51 到 R${end}</h1>
+<p>原版与两轮高清采用同一份存档、机位和游戏时刻。玩家画面取自其他地图，仅用于观察材质、光照与构图。点击轮次查看对应的上一版。</p>
+<nav id="tabs" aria-label="场景"></nav>
+<header><select id="angle" aria-label="机位"></select><div id="versions"></div></header>
+<div id="grid"></div><small id="source"></small>
+<h2 id="heading"></h2>
+<section><table><thead><tr><th>轮次</th><th>独立评分</th><th>Classic</th><th>上轮高清</th><th>本轮高清</th><th>中位耗时变化</th><th>本轮更快</th></tr></thead><tbody id="timing"></tbody></table></section>
+<p>1280 × 720 完整档中景，Chromium SwiftShader 软件渲染。每列为 6 个热帧的中位毫秒数，负值代表耗时下降。只在同一行比较，不代表硬件 GPU 帧率。评分结合该景全部机位和转镜，缺测项不参与加权。目标为每景 95 分。</p>
+<div id="reasons"></div>
+<small>R52–53 仍有本地重建部件。R54 起严格校验默认物件原网格与树木位置、色值。光照、风动和后处理会影响最终画面。此页使用预览图，逐轮报告另附转镜与每帧耗时。</small>
+<script>
+const scenes=${JSON.stringify(scenes).replaceAll('<','\\u003c')};
+const el=id=>document.getElementById(id);
+const labels={focus:'近景',side:'侧视',player:'玩家构图',medium:'中景'};
+let idx=9,angle=1,round=${end};
+function button(target,label,selected,fn){
+ const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',selected);b.onclick=fn;target.append(b)
+}
+function show(){
+ const scene=scenes[idx],shot=scene.shots[angle],review=scene.rows[round-52];
+ el('tabs').replaceChildren();el('versions').replaceChildren();el('angle').replaceChildren();
+ scenes.forEach((s,i)=>button(el('tabs'),s.key+' '+s.name,i===idx,()=>{idx=i;angle=Math.min(angle,s.shots.length-1);show()}));
+ scene.shots.forEach((s,i)=>el('angle').add(new Option(labels[s.view],i,false,i===angle)));
+ el('angle').onchange=e=>{angle=+e.target.value;show()};
+ scene.rows.forEach(r=>button(el('versions'),'R'+r.n,r.n===round,()=>{round=r.n;show()}));
+ el('grid').replaceChildren();
+ const titles=['玩家实机 · 异图参考 '+shot.ref,'Classic · 原版','R'+(round-1)+' · 上一版','R'+round+' · 本轮'];
+ [0,1,round-50,round-49].forEach((j,i)=>{
+  const f=document.createElement('figure'),cap=document.createElement('figcaption'),img=new Image();
+  cap.textContent=titles[i];img.src=shot.files[j];img.alt=scene.name+' '+labels[shot.view]+' '+titles[i];f.append(cap,img);el('grid').append(f)
+ });
+ el('source').textContent='高清渲染提交　'+shot.ids[round-52].slice(0,8)+'　→　'+shot.ids[round-51].slice(0,8);
+ el('heading').textContent=scene.name+' · R'+round+'　'+review.score.toFixed(2)+' / 100';
+ el('timing').replaceChildren();
+ for(const r of scene.rows){
+  const row=el('timing').insertRow();if(r.n===round)row.className='on';
+  for(const value of ['R'+r.n,r.score.toFixed(2),r.classic.toFixed(1),r.a.toFixed(1),r.b.toFixed(1),(r.delta>0?'+':'')+r.delta.toFixed(1)+'%',r.wins+'/6'])row.insertCell().textContent=value;
+ }
+ el('reasons').replaceChildren();
+ review.observations.forEach((o,i)=>{
+  const d=document.createElement('details'),summary=document.createElement('summary'),p=document.createElement('p');
+  summary.textContent=${JSON.stringify(reviews.at(-1).dims)}[i]+'　'+(review.scores[i]===null?'缺测':review.scores[i].toFixed(1)+' / 10');
+  p.textContent=o;d.append(summary,p);el('reasons').append(d)
+ })
+}
+show()
+</script></html>`
+const path=join(root,'PetitMaker-R51-R'+end+'.html')
+writeFileSync(path,page)
+console.log(path,scenes.length,Buffer.byteLength(page))
