@@ -26,33 +26,41 @@ it('restricts garden and trail finishes to their stock road material and native 
   expect(roadFinish(image)).toBeUndefined();
 });
 
-it('keeps the Classic shader and texture transform intact across catalog finish changes', () => {
+it.each([
+  ['path-garden-stone', 2.5],
+  ['path-rustic-dirt', 2],
+  ['path-cobblestone', 3],
+] as const)('preserves the sampled %s artwork through HQ switches', (image, repeat) => {
   const texture = new THREE.Texture();
-  texture.repeat.setScalar(.4);
+  texture.repeat.setScalar(1 / repeat);
+  texture.flipY = false;
   const mat = new THREE.MeshLambertMaterial({ map: texture });
+  const clock = { value: 12 };
   function source() {
-    const shader = { ...THREE.ShaderLib.lambert };
-    mat.onBeforeCompile(shader as Parameters<typeof mat.onBeforeCompile>[0], {} as THREE.WebGLRenderer);
-    return [mat.customProgramCacheKey(), shader.vertexShader, shader.fragmentShader];
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    return { key: mat.customProgramCacheKey(), ...shader };
   }
   softenRoadEdge(mat);
   const classic = source();
-  softenRoadEdge(mat, true, 'garden');
-  const garden = source();
-  expect(garden[1]).toContain('vRoadGrid = uv');
-  expect(garden[2]).toContain('vec2 course');
-  expect(garden[2]).toContain('roadSeed(vec2(row+1.,4.))');
-  expect(garden[2]).not.toContain('roadNoise(vec2(course.y-.5,4.))');
-  expect(garden[2]).toContain('if (edging > 0.)');
-  softenRoadEdge(mat, true, 'earth');
-  const earth = source();
-  expect(earth[0]).not.toBe(garden[0]);
-  expect(earth[2]).toContain('vec2 pebble');
-  softenRoadEdge(mat, true);
-  expect(source()[2]).not.toContain('vRoadGrid');
-  softenRoadEdge(mat, false, 'garden');
+  const finish = roadFinish(image, { kind: 'image', image, repeat });
+  expect(finish).toBeDefined();
+  softenRoadEdge(mat, true, finish, clock);
+  const hq = source();
+  expect(hq.key).not.toBe(classic.key);
+  expect(hq.uniforms.uRoadTime).toBe(clock);
+  expect(hq.fragmentShader).toContain('#define CLOUD_TIME uRoadTime');
+  expect(hq.fragmentShader).toContain('#include <map_fragment>');
+  // The road hook runs after texture sampling. A map can remain bound even when
+  // procedural paving completely overwrites its colour.
+  const hook = hq.fragmentShader.split('#include <color_fragment>')[1]!.split('#include')[0]!;
+  expect(hook).toContain('diffuseColor.a = smoothstep');
+  expect(hook).not.toMatch(/diffuseColor(?!\.a\b)/);
+  expect(mat.map).toBe(texture);
+  expect(texture.repeat.toArray()).toEqual([1 / repeat, 1 / repeat]);
+  expect(texture.flipY).toBe(false);
+  softenRoadEdge(mat, false, finish);
   expect(source()).toEqual(classic);
-  expect(texture.repeat.toArray()).toEqual([.4, .4]);
   mat.dispose();
   texture.dispose();
 });
@@ -154,21 +162,6 @@ it('varies stone shoulders within the plot while preserving the bridge end and w
     expect(core[i]![1]).toBeGreaterThan(0);
     expect(core[i]![1]).toBeLessThan(1);
   }
-});
-
-it('filters masonry courses before row staggering and independently of fine grain', () => {
-  const mat = new THREE.MeshLambertMaterial();
-  const clock = { value: 12 };
-  softenRoadEdge(mat, true, 'garden', clock);
-  const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
-  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-  const code = shader.fragmentShader;
-  expect(shader.uniforms.uRoadTime).toBe(clock);
-  expect(code).toContain('#define CLOUD_TIME uRoadTime');
-  expect(code.indexOf('dFdx(course)')).toBeGreaterThan(0);
-  expect(code.indexOf('dFdx(course)')).toBeLessThan(code.indexOf('mod(floor(course.y)'));
-  expect(code).toContain('mix(average,laid,courses)');
-  mat.dispose();
 });
 
 it('bridges only the uphill half-cell at a facing park stair, including rotations', () => {
