@@ -62,11 +62,15 @@ export const terraceFace = /* glsl */ `
     (.52+.48*vein) * (1.-smoothstep(.05,.19,footprint));
   float clay = 1.-smoothstep(.038,.106+feather,abs(seam-.077));
   float crest = smoothstep(-.021,.087,edge);
-  earth = mix(.82,1.18,crest);
-  earth *= 1. + (.17*(mineral-.5) + .094*(grain-.5))*wallDetail;
-  earth += .34*chalk - .091*clay;
-  earth *= 1. - .126*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
-  earth *= mix(.94,1.,smoothstep(.0,.244,base));
+  // Reuse the broad patch, the oblique root field and the fine grain.
+  // A lit seam sits just above a sheltered groove. Suppress both once
+  // the footprint covers their separation to avoid distant striping.
+  earth = mix(.74,1.08,crest);
+  float relief = .24*(mineral-.5) + .143*(grain-.5) + .112*(landPatch-.5);
+  earth *= 1. + relief*wallDetail + .092*roots;
+  earth += .26*chalk - .119*clay*wallDetail;
+  earth *= 1. - .16*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
+  earth *= mix(.84,1.,smoothstep(.0,.27,base));
   // Sparse areas of rough and smooth relief. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.
   if (footprint < .112) {

@@ -206,6 +206,31 @@ describe('terrain preview', () => {
     layer.dispose();
   });
 
+  it('lights exposed terrace faces with the scene and the full tier colour after Lambert shading', () => {
+    const state = terrainOf(['M1','M2']);
+    const layer = new TerrainLayer3D({
+      scene: new THREE.Scene(), meshState: () => state, hiddenLayers: () => new Set(),
+      numbersShown: () => false, gridUniforms: createGridUniforms(),
+    });
+    layer.drape();
+    layer.setPreview(true, {value:0});
+    const shader = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    layer.opaqueMat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    const fragment = shader.fragmentShader;
+    const start = fragment.indexOf('#if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0');
+    expect(start).toBeGreaterThan(fragment.indexOf('#include <aomap_fragment>'));
+    const wall = fragment.slice(start,fragment.indexOf('vec3 outgoingLight ='));
+    expect(wall).toContain('vGridW.y < vBank.x');
+    expect(wall).toContain('abs(dot(normal,vertical))');
+    expect(wall).toContain('wall*(1.-grassShare)');
+    expect(wall).toContain('directionalLights[0].color');
+    expect(wall).toContain('hemisphereLights[0].groundColor');
+    expect(wall).toContain('reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux');
+    // No inverse pigment gain, additional texture taps or replacement colour.
+    expect(wall).not.toMatch(/diffuseColor(?:[.][rgba]+)?\s*[*+/-]?=|\/\s*(?:max\([^;]*)?diffuseColor|texture\w*\(|meadowNoise\(/);
+    layer.dispose();
+  });
+
   it('restores the original road feather after comparisons', () => {
     const layer = new RoadSurfaces3D({
       scene: new THREE.Scene(), state: makeState, hiddenLayers: () => new Set(), maxAnisotropy: () => 1,
