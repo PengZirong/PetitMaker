@@ -516,6 +516,21 @@ if (uWaterFlags.x > .5) {
     float turn = smoothstep(.82+.09*grad.y,1.,lip);
     outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),turn);
     layers = mix(layers,14.,turn);
+  } else if (vLip*uWaterFlags.z > .5) {
+    // Opposed falls can drain a single raised row. Its flow vectors
+    // cancel, but oblique rays still traverse spray at the far lip.
+    // Without it the bed's far edge cuts across the near shoulder.
+    // Keep the bed visible from overhead and retain the moving lenses.
+    float overlap = smoothstep(.5,1.,vLip*uWaterFlags.z-lip);
+    float crossing = overlap*(1.-smoothstep(.73,.98,abs(eye.y)));
+    if (crossing > 0.) {
+      vec3 returnLight = spillTint(litWater,light,p,t,uWaterFlags.w);
+      outgoingLight = mix(outgoingLight,returnLight,.65*crossing);
+      // The second optical path depends on the original water density.
+      // Its contribution vanishes quadratically on thin coverage.
+      float spray = waterOpacity*crossing*(19.+8.*swell+5.*crossWave);
+      layers += spray*(1.+waterOpacity*layers);
+    }
   }
   diffuseColor.a *= opacityGain(waterOpacity,layers)*toeCover;
 }
@@ -591,6 +606,11 @@ if (uWaterFlags.z > .5) {
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
   float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
   float froth = white+.034*jet*folds+silk*(.018+.056*surge)*bend;
+  // The same fast rim can span two lips with different travel times.
+  // Let its broad, world-space reflection scatter the sharp threads
+  // until the rolling return takes over. Interior streaks stay intact.
+  float scatter = .86*rim*surge*(1.-smoothstep(.09,.27,air));
+  froth = mix(froth,(.03+.065*ribbon)*bend,scatter);
   froth += foldMix*(.029+.141*silk)*bend;
   sheet *= .82+.23*sheetSeed+.17*curtain;
   sheet = mix(sheet,light*vec3(.63,.928,1.08),froth);
