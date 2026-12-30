@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { seedHash01 } from '../../../core/base/hash';
+import { cellHash01, seedHash01 } from '../../../core/base/hash';
 
 /** Original seamless, linear-value paint for the body of each leaf cluster. Rows overlap
  * from the lower branches up. The shadows sit under the blades, never over the rim.
@@ -72,31 +72,41 @@ export function crownLight(leaves: THREE.DataTexture) {
       data[4*i] = Math.round(.71*source[i]! + .29*source[small]!);
       data[4*i+1] = Math.round(source[i]! * .59);
       data[4*i+2] = Math.round(134 + 17*ridge - 99*crack*crack + 5*Math.sin(56*u+lean));
-      data[4*i+3] = 129;
+      // Subtle tips show through the gaps between evergreen sprays.
+      data[4*i+3] = Math.round(131 + .22*(source[small]!-132));
     }
   }
-  // Fir sprays have independent lean, rib spacing and tip direction.
-  // A tapered footprint breaks up the former continuous wave, while
-  // the wrapped overlap hides cell boundaries on each crown tier.
-  for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
-    const jitter = (n: number) => seedHash01(8263+row*373+col*19,n)-.5;
-    const cx = Math.round((col+.5*(row%2)+.38*jitter(0))*size/8);
-    const cy = Math.round((row+.39*jitter(1))*size/8);
-    const lean = .72*jitter(2), rise = .57+.41*jitter(3);
-    const ribs = 4.24+1.62*jitter(4), shift = .54*jitter(5);
-    const value = 134+19*jitter(6);
-    for (let y = -21; y <= 21; y++) for (let x = -19; x <= 19; x++) {
-      const u = (x-lean*y)/17, v = y/21;
-      const cover = 1-u*u-v*v;
-      if (cover <= 0) continue;
-      const edge = Math.abs(u);
-      const phase = (v+rise*edge+.14*edge*edge)*ribs + (u>0 ? shift : 0);
-      const facet = 1-4*Math.abs(phase-Math.round(phase));
-      const spine = Math.max(0,1-12*edge);
-      const response = value - 12*edge + 34*facet + spine*(18-24*facet);
-      const i = 4*(((cy+y+size)%size)*size+(cx+x+size)%size)+3;
-      data[i] = Math.round(THREE.MathUtils.lerp(data[i]!,response,Math.min(1,3.2*cover)));
+  // Scatter soft, tapered sprays instead of repeating a mirrored rib
+  // along a row. One shorter shoot branches off at a different angle.
+  // Only the existing alpha relief changes. Wrap before generating mips.
+  const spray = (cx: number, cy: number, length: number, width: number,
+    {lean,curl,light}: {lean:number;curl:number;light:number}) => {
+    for (let row = 0; row < length; row++) {
+      const v = (row+.5)/length;
+      const x = cx + row*(lean+curl*v);
+      const radius = width*(1-.81*v);
+      const weight = Math.min(1,6*v,8*(1-v));
+      const base = 4*((cy+size-row)%size)*size;
+      const value = light + 38*(v-.5);
+      for (let col = Math.ceil(x-radius); col < x+radius; col++) {
+        const u = (col-x)/radius, edge = u*u;
+        const coverage = weight*Math.min(1,2.8*(1-edge));
+        const i = base + 4*((col+size)%size) + 3;
+        data[i] = Math.round(THREE.MathUtils.lerp(data[i]!,value-16*edge+9*u,coverage));
+      }
     }
+  };
+  for (let j = 0; j < 152; j++) {
+    const pick = (n: number) => cellHash01(j,n,7,8263);
+    const x = pick(0)*size, y = Math.floor(pick(1)*size);
+    const length = 22+Math.floor(21*pick(2)), width = 9+9*pick(3);
+    const lean = 1.26*(pick(4)-.5), curl = .38*(pick(5)-.5);
+    const value = 137+51*(pick(6)-.5);
+    spray(x,y,length,width,{lean,curl,light:value});
+    const start = Math.floor(length*(.13+.34*pick(7)));
+    const side = pick(8) < .5 ? -1 : 1;
+    spray(x+lean*start+side*.3*width,y-start,10+Math.floor(11*pick(9)),
+      .33*width,{lean:lean+side*(.24+.44*pick(10)),curl:-curl,light:value+26*(pick(11)-.5)});
   }
   for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) {
     const jitter = (n: number) => seedHash01(1711+j*181+k*7,n)-.5;

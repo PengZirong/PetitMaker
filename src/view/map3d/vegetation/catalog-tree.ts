@@ -56,7 +56,16 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
         shadow += THREE.MathUtils.smoothstep(canopy[k*width+j]!-y,.02,.39);
       }
     }
-    lightField.setXYZ(i, 1-.54*Math.min(1,shadow/12),Number(blossom),Number(wood));
+    let exposure = 1-.54*Math.min(1,shadow/12);
+    if (id === 'tree-fir' && leaf) {
+      // The top cone (#689449) runs through nine exposed sprays
+      // (#568548). Its long faces have no samples at that crossing,
+      // so the vertex-only sky test lights the whole cone like the tip.
+      // Shade the lower shell and let the outer sprays see the sky.
+      if (green > .266) exposure *= .60+.40*THREE.MathUtils.smoothstep(t,.80,1);
+      else if (green > .21) exposure += (1-exposure)*THREE.MathUtils.smoothstep(t,.75,.84);
+    }
+    lightField.setXYZ(i,exposure,Number(blossom),Number(wood));
     face.fromBufferAttribute(n, i);
     const cluster = normals.get(key);
     const match = cluster?.find(v => v.dot(face) > .55 * v.length());
