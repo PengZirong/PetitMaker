@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { terrainOf } from '../../_support/terrain-walls';
 import { makeState, setTerrain } from '../../_support/map-state';
 import { TerrainType } from '../../../core/model/types';
+import { GROUND_SLAB_Y, WATER_RECESS, waterSurfaceY } from '../../../view/map3d/geometry/coords';
 import { emptyMesh } from '../../../view/map3d/geometry/mesh-emit';
 import { joinFallColumns } from '../../../view/map3d/geometry/terrain/fall-join';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
@@ -31,6 +32,55 @@ function area(a: Point, b: Point, p: Point) {
 }
 
 describe('adjacent waterfall profiles', () => {
+  it('continues the submerged liner once where two recessed jets land on water and a dry terrace', () => {
+    for (const east of [true,false]) for (const sign of [-1,1]) {
+      const state = makeState(32,32);
+      const put = (across: number, row: number, type: TerrainType, tier: number) => {
+        const along = 16 + row*sign;
+        setTerrain(state,east ? along : across,east ? across : along,type,tier);
+      };
+      for (let x=14;x<=17;x++) {
+        put(x,-1,TerrainType.Mountain,2);
+        put(x,0,x===15 || x===16 ? TerrainType.Water : TerrainType.Mountain,2);
+        put(x,1,x===15 ? TerrainType.Water : TerrainType.Mountain,1);
+        put(x,2,x===15 ? TerrainType.Water : TerrainType.Mountain,1);
+      }
+      // The two jets are in different buckets. The lower basin owns
+      // only the missing quarter-cell, from its bed to its waterline.
+      const liners = (bucket: number) => {
+        const mesh = buildChunkTerrain(state,east ? 1 : bucket,east ? bucket : 1,true,true,()=>{}).under;
+        return sideTriangles(mesh,east).filter(tri => tri.every(([h,d]) =>
+          d*sign >= .5-WATER_RECESS && d*sign <= .5 && h <= waterSurfaceY(1)));
+      };
+      const wet = liners(0);
+      expect(wet).toHaveLength(2);
+      expect(liners(1)).toHaveLength(0);
+      const covered = wet.reduce((sum,t) => sum + Math.abs(area(t[0]!,t[1]!,t[2]!))*.5,0);
+      expect(covered).toBeCloseTo(WATER_RECESS*(waterSurfaceY(1)-GROUND_SLAB_Y));
+      put(16,1,TerrainType.Water,1);
+      expect(liners(0)).toHaveLength(0);
+      expect(liners(1)).toHaveLength(0);
+    }
+  });
+
+  it('keeps a confined chute close to its walls and lets exposed end jets tuck inwards', () => {
+    for (const bank of ['M1','.']) {
+      const state = terrainOf(['M2 M2 M2 M2 M2','M2 W2 W2 W2 M2',
+        bank+' W1 W1 W1 '+bank, bank+' W1 W1 W1 '+bank]);
+      const sheets: FallSheet[] = [];
+      buildChunkTerrain(state,0,0,true,true,sheet => sheets.push(sheet));
+      const front = sheets.filter(s => s.top === waterSurfaceY(2) && s.out[1] === 1);
+      expect(front).toHaveLength(3);
+      const gaps = front.flatMap(s => [Math.abs(s.a[0]-s.foot![0]![0]),
+        Math.abs(s.b[0]-s.foot!.at(-1)![0])]).filter(gap => gap > 0);
+      expect(gaps).toHaveLength(2);
+      for (const gap of gaps) {
+        if (bank === 'M1') expect(gap).toBeLessThan(.025);
+        else expect(gap).toBeGreaterThan(.10);
+      }
+    }
+  });
+
   it('closes a flush-to-recessed lip once across a bucket boundary in every orientation', () => {
     for (const east of [true,false]) for (const sign of [-1,1]) {
       const state = makeState(32,32);
@@ -76,6 +126,7 @@ describe('adjacent waterfall profiles', () => {
     const geo = toGeometry(fall,'fall');
     fallField(geo,sheets);
     const position = geo.getAttribute('position'), pulse = geo.getAttribute('aPulse');
+    const lift = geo.getAttribute('aSprayRise'), field = geo.getAttribute('aWaterField');
     const recessed = sheets.find(s => s.joins?.length === 2)!;
     const peers = sheets.filter(s => s !== recessed && s.out[1] === 1);
     expect(peers).toHaveLength(2);
@@ -91,9 +142,14 @@ describe('adjacent waterfall profiles', () => {
       for (const s of [recessed, neighbour]) {
         let landing = Infinity;
         for (let i = s.start; i < s.end; i++) {
+          if (s === neighbour && Math.abs(position.getX(i)-lip) > .5) expect(lift.getX(i)).toBe(0);
           if (position.getX(i) !== lip) continue;
           flow.add(pulse.getX(i));
           if (!pulse.getZ(i)) landing = Math.min(landing, position.getY(i));
+          // The original heights stay distinct but the aeration front
+          // meets at the higher impact across the full connector.
+          const surface = position.getY(i)-field.getX(i)+WATER_RECESS*lift.getX(i);
+          expect(surface).toBeCloseTo(recessed.landing,3);
         }
         expect(landing).toBeCloseTo(s.landing, 6);
       }

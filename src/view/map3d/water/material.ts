@@ -1,4 +1,5 @@
 import { daylight } from '../render-profiles/daylight';
+import { WATER_RECESS } from '../geometry/coords';
 import { Vector4, type Material } from 'three';
 
 export interface WaterOptions {
@@ -48,8 +49,10 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
   const flow = falling ? 'varying vec4 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      ((falling ? 'attribute vec4 aPulse; ' : 'attribute vec3 aFlow; ') + flow))
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling ? ' vPulse = aPulse;' : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
+      ((falling ? 'attribute vec4 aPulse; attribute float aSprayRise; ' : 'attribute vec3 aFlow; ') + flow))
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling
+      ? ` vPulse = aPulse; vWaterField.x -= aSprayRise * ${WATER_RECESS};`
+      : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
   // Outer strips have the fixed tuple supplied by waterField without a
   // map. Exposing it as a constant removes inland flow, bed and cascade
   // branches there. Edited buckets always retain all interpolated inputs.

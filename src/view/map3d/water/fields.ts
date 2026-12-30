@@ -6,7 +6,7 @@ import { DIR_OFFSETS } from '../../../core/grid/directions';
 import { waterfallFacesAt } from '../../../core/domain/terrain/waterfall-geometry';
 import { cellSurfacePieces, pieceYAt, type SurfacePiece } from '../geometry/terrain/surface-pieces';
 import { TERRAIN_GRID } from '../../../core/game/profile';
-import { cellCornerWorld, waterSurfaceY, zoneSurface } from '../geometry/coords';
+import { cellCornerWorld, waterSurfaceY, WATER_RECESS, zoneSurface } from '../geometry/coords';
 import { POOL_TURN } from '../geometry/terrain/rounded-cap';
 import { FALL_PROUD, fallPulse } from '../geometry/terrain/fall-profile';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
@@ -95,6 +95,10 @@ export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallS
   const field = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
   const pulse = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4);
   geometry.setAttribute('aPulse',pulse);
+  // Retain the true landing field for geometry queries. One byte encodes
+  // how far whitewater from a higher impact reaches into the lower jet.
+  const spray = new THREE.BufferAttribute(new Uint8Array(points.count),1,true);
+  geometry.setAttribute('aSprayRise',spray);
   for (const sheet of sheets) {
     const [dx,dz] = sheet.out;
     const origin = sheet.a[0]*dx + sheet.a[1]*dz;
@@ -105,13 +109,17 @@ export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallS
     const edgeL = left[0]*dz-left[1]*dx, edgeR = right[0]*dz-right[1]*dx;
     let panel = 0;
     for (let i = sheet.start; i < sheet.end; i++) {
-      let lip = origin, landing = sheet.landing, cross = 0;
+      let lip = origin, landing = sheet.landing, cross = 0, lift = 0;
       const join = sheet.joins?.[panel];
       if (join && i >= join.start) {
         const weight = join.weights[i-join.start]!;
         cross = 1 + weight;
         lip += weight*(join.lip-origin);
         landing += weight*(join.landing-sheet.landing);
+        // The same impact height on either side of the connecting panel.
+        // A full tier of separation still reads as two distinct landings.
+        const step = join.landing-sheet.landing;
+        lift = Math.min(WATER_RECESS,Math.abs(step)) * (step > 0 ? 1-weight : weight);
         if (i+1 === join.start + join.weights.length) panel++;
       }
       const y = points.getY(i);
@@ -122,6 +130,12 @@ export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallS
       const rim = Math.max(0,
         sheet.rims?.[0] ? 1-3.5*Math.abs(across-edgeL) : 0,
         sheet.rims?.[1] ? 1-3.5*Math.abs(across-edgeR) : 0);
+      if (!cross && sheet.splashRise) {
+        const [a,b] = sheet.splashRise;
+        if (a) lift = Math.min(WATER_RECESS,a) * Math.max(0,1-2*Math.abs(across-edgeL));
+        if (b) lift = Math.max(lift,Math.min(WATER_RECESS,b) * (1-2*Math.abs(across-edgeR)));
+      }
+      spray.setX(i, lift / WATER_RECESS);
       pulse.setXYZW(i,fallPulse(across,sheet.source ?? lip,sheet.top),past,cross,rim);
       field.setXYZW(i, y - landing, sheet.top - y, sheet.out[0], sheet.out[1]);
     }

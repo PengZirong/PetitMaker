@@ -41,6 +41,8 @@ export interface FallSheet {
   foot?: Pt[];
   /** Endpoints that meet a bank or a neighbouring jet of different reach. */
   rims?: readonly [boolean, boolean];
+  /** Rise of the spray from a neighbouring, higher landing at each end. */
+  splashRise?: readonly [number, number];
   joins?: { start: number; weights: number[]; lip: number; landing: number }[];
 }
 
@@ -51,7 +53,8 @@ type FallJoin = { lip: Pt; landing: number };
  *  shows through it, joined to the lip by a strip of that width and closed at the ends `drop.ends` names. */
 function cascade(
   m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number],
-  drop: { landing: number; top: number; source: number; ends: readonly [boolean, boolean] }, joins?: (FallJoin | undefined)[],
+  drop: { landing: number; top: number; source: number; ends: readonly [boolean, boolean]; tuck: readonly [number,number] },
+  joins?: (FallJoin | undefined)[],
 ): Pick<FallSheet,'foot'|'joins'> | undefined {
   let foot: Pt[] | undefined;
   let panels: FallSheet['joins'];
@@ -105,7 +108,7 @@ function cascade(
       const u = i / columns;
       const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
       const gap = (u < .5 ? startGap : endGap) * (2*u - 1)**2;
-      return column(p,landing,(drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0),gap);
+      return column(p,landing,drop.tuck[0]*(1-u)-drop.tuck[1]*u,gap);
     });
     foot = rows.map((row): Pt => [row[steps]![0], row[steps]![2]]);
     // Keep the pool edge unsplit. The pulse varies by at most .587 over
@@ -200,17 +203,29 @@ function emitWaterSide(
   // closure also works when the two pours are in different buckets.
   const joins: (FallJoin | undefined)[] | undefined = r.onFall ? [] : undefined;
   const rims: [boolean,boolean] = [false,false];
+  const splashRise: [number,number] = [0,0];
+  const tuck: [number,number] = [0,0];
   const ends = edge.map((p,i) => {
     const lx = ox !== 0 ? 0 : p[0] > at.x0 + .5 ? 1 : -1;
     const ly = oz !== 0 ? 0 : p[1] > at.z0 + .5 ? 1 : -1;
     const x = at.x+lx, y = at.y+ly;
     if (!fallSides(r.state,x,y)(ox,oz)) {
       rims[i] = true;
+      // In a walled chute the jet follows the bank instead of drawing
+      // away from it and exposing the entire side of the recess. Keep a
+      // small clearance for the end cap and the original two lip corners.
+      const confined = joins && back > 0 && massTop(r.state,x,y) >= tier &&
+        squareCorner(r.state,x,y,ox-lx,oz-ly) &&
+        waterTop(r.state,at.x+ox,at.y+oz) >= 1 &&
+        layerToY(massTop(r.state,x+ox,y+oz)) > landing &&
+        squareCorner(r.state,x+ox,y+oz,-ox-lx,-oz-ly);
+      tuck[i] = confined ? .075 : 1;
       return true;
     }
     if (joins && side.back !== undefined && squarePool(r.state,x,y,tier)) {
       const other = surfaceHeightAt(r.state,p[0]+lx*.5+ox*reach,p[1]+ly*.5+oz*reach);
       if (other < yTop) {
+        splashRise[i] = Math.max(0,other-landing);
         const shift = back - fallRecess(r,x,y,ox,oz);
         // Both jets aerate at the change of level, though just one
         // owns the panel. This also works across bucket boundaries.
@@ -223,10 +238,10 @@ function emitWaterSide(
     return false;
   }) as [boolean,boolean];
   const source = a[0]*ox + a[1]*oz + back + FALL_PROUD;
-  const profile = cascade(r.fall, edge, side.out, { landing, top: yTop, ends, source }, joins);
+  const profile = cascade(r.fall, edge, side.out, { landing, top: yTop, ends, source, tuck }, joins);
   if (r.onFall && yTop > landing) {
     const foot = (p: Pt): Pt => [p[0] + ox * FALL_PROUD, p[1] + oz * FALL_PROUD];
-    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, source, rims, ...profile });
+    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, source, rims, splashRise, ...profile });
   }
   if (r.beds) fallBacking(r, edge, { landing, tier });
 }
@@ -368,9 +383,18 @@ function emitRecess(r: Region, at: CellAt, tier: number, out: readonly [number, 
   }
   for (const sign of [-1, 1]) {
     const lx = dy * sign, ly = dx * sign;
-    if (fallRecess(r, x + lx, y + ly, dx, dy) > 0) continue;
     const px = lx > 0 ? x1 : x0, pz = ly > 0 ? z1 : z0;
     const edge: readonly [Pt, Pt] = dx !== 0 ? [[xa, pz], [xb, pz]] : [[px, za], [px, zb]];
+    if (fallRecess(r, x + lx, y + ly, dx, dy) > 0) {
+      // Two neighbouring pours can land on a pool and a solid terrace.
+      // The latter owns its floor but has no wet face underneath. Continue
+      // the pool's existing liner across the ledge, once on the lower side.
+      if (r.onFall && pool >= 1 && massTop(state,x+lx+dx,y+ly+dy) >= pool &&
+          squareCorner(state,x+lx+dx,y+ly+dy,-lx-dx,-ly-dy)) {
+        basinWall(r,edge,inside,pool);
+      }
+      continue;
+    }
     // A cut that opens the flank beside the recess leaves no bank for the pool to lie against there.
     if (pool >= 1 && squareCorner(state, x + lx, y + ly, dx || -lx, dy || -ly)) basinWall(r, edge, inside, pool);
     const beside = getCell(state.cells, x + lx, y + ly)?.terrain;
