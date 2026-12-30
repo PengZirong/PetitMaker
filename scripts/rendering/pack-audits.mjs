@@ -6,7 +6,7 @@ import {existsSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 
-const end=Number(process.argv[2]||69)
+const end=Number(process.argv[2]||70)
 assert(Number.isInteger(end)&&end>=62)
 const files=new Set()
 const add=(path)=>{
@@ -71,6 +71,30 @@ for(let n=58;n<=end;n++){
       for(const round of raw.rounds)add(join(pairs,'R'+round,key+'-medium-hq-roads.json'))
       add(join(pairs,'R'+(timing-1),key+'-medium-classic-roads.json'))
     }
+  }
+  if(n===70){
+    const hashes=JSON.parse(readFileSync('artifacts/catalog-audit/capture-hashes-R70.json'))
+    const stock=hashes.filter(x=>x.original)
+    assert.equal(stock.length,32)
+    for(const x of stock){
+      assert(x.name.endsWith('-classic.png'))
+      assert.equal(x.original.digest,x.current,x.name+' differs from Classic R51')
+    }
+    for(const dir of ['audit70-coverage','audit70-warm-coverage']){
+      for(const ext of ['.json','.png'])add(join(base,dir,'K-medium-classic'+ext))
+      if(dir.includes('warm'))for(const mode of ['classic','hq'])add(join(base,dir,'A-medium-'+mode+'.json'))
+      const sha=file=>JSON.parse(readFileSync(join(base,file))).sha
+      const control=sha(dir+'/K-medium-classic.json'),capture=sha('audit70/K-medium-classic.json')
+      if(control!==capture){
+        for(const id of [control,capture])assert.match(id,/^[a-f0-9]{40}$/)
+        execFileSync('git',['diff','--quiet',control,capture,'--','.',':(exclude)src/__tests__'])
+      }
+    }
+    add('artifacts/catalog-audit/edge-coverage-R70.json')
+    add('artifacts/catalog-audit/crown-trial-R70.json')
+    add('artifacts/judge70-facets/C.json')
+    collect(join(base,'audit70-facets'),/^C-.*(?:[.]json|[.]png|[.]mp4)$/)
+    for(const id of [69,70])add(join(base,'audit'+id,'C-player-hq.png'))
   }
   if(n===69){
     for(const id of [68,69])add('artifacts/catalog-audit/light-R'+id+'.json')

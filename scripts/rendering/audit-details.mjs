@@ -169,7 +169,17 @@ if(end>=67){
         assert.deepEqual(after[k],before[k],name+' '+k)
       }
       const previous=digest(from,name),current=digest(end,name)
-      records.push({name,from,end,versions:[a,b],previous,current,identical:current===previous})
+      const record={name,from,end,versions:[a,b],previous,current,identical:current===previous}
+      if(end>=70&&suffix==='-classic.png'){
+        const stock=read(join(folder(51),meta))
+        for(const k of ['map','view','mode','time','width','height','matrix','projection','objects','renderer','calls','triangles']){
+          assert.notEqual(stock[k],undefined)
+          assert.deepEqual(after[k],stock[k],name+' R51 '+k)
+        }
+        record.original={sha:stock.sha,digest:digest(51,name)}
+        record.original.identical=current===record.original.digest
+      }
+      records.push(record)
     }
   }
   writeFileSync(join(out,'capture-hashes-R'+end+'.json'),JSON.stringify(records,null,2))
