@@ -136,8 +136,8 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
       {} as THREE.WebGLRenderer,scene,camera,geometry,group,group);
     bind(geo);
     expect(u.uHomeFull!.value,id).toBe(true);
-    expect(u.uSkyTime!.value).toBe(time);
-    expect(u.uFadeMode!.value).toBe(fade.uniforms.uFadeMode);
+    expect(u.uSkyTime).toBe(time);
+    expect(u.uFadeMode).toBe(fade.uniforms.uFadeMode);
     const scale = (u.uHomeShell!.value as THREE.Vector4).w;
     expect(geo.boundingBox!.min.y).toBeCloseTo(0,4);
     expect(geo.boundingBox!.max.y*scale).toBeCloseTo(model.heightInLayers!,3);

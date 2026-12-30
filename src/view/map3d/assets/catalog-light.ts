@@ -284,7 +284,7 @@ function corners(part: ModelPart): number {
     case 'cone': return (part.seg??8)*6;
     case 'leaf': return 24;
     case 'petal': return 48;
-    case 'pyramid': return 18;
+    case 'pyramid': return 24; // Four side triangles and four cap triangles.
     default: return NaN;
   }
 }
