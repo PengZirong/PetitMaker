@@ -181,13 +181,13 @@ describe('terrain preview', () => {
     expect(vertexShader).toContain('vRoll = radial');
     const groundEnabled = fragmentShader.indexOf('if (uLand.x > 0. || uLand.y > 0.)');
     expect(groundEnabled).toBeGreaterThan(fragmentShader.indexOf('#include <color_fragment>'));
-    expect(groundEnabled).toBeLessThan(fragmentShader.indexOf('vec3 lawn ='));
-    // In the dry interior only exposed sides may have a soil cross-section.
-    // A flat slab, dune or terrace carries the exact source colour into lighting.
+    expect(groundEnabled).toBeLessThan(fragmentShader.indexOf('float lawn ='));
+    // Walls and wet banks must retain the tier pigment too. Limit the
+    // check to the land hook before the separate coast coverage pass.
     const flat = fragmentShader.slice(groundEnabled,fragmentShader.indexOf('#include <alphamap_fragment>'));
-    expect(flat).toContain('vec3 lawn = diffuseColor.rgb;');
-    expect(flat.match(/diffuseColor\.rgb\s*[*+/-]?=/g)).toHaveLength(1);
-    expect(flat).toContain('if (top < 1.) diffuseColor.rgb = mix(earth, lawn');
+    expect(flat).toContain('float lawn = landGain;');
+    expect(flat).not.toMatch(/diffuseColor(?:\.[rgba]+)?\s*[*+/-]?=/);
+    expect(flat).toContain('landGain = mix(earth,lawn,grassShare);');
     expect(fragmentShader).toContain('reflectedLight.directDiffuse *= landGain');
     const coverage = fragmentShader.indexOf('grassShare = mix(grassShare,1.-sand,overlap)');
     const absorption = fragmentShader.indexOf('float canopy = grassShare *');
