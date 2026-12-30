@@ -30,6 +30,8 @@ it.each([
   ['path-garden-stone', 2.5],
   ['path-rustic-dirt', 2],
   ['path-cobblestone', 3],
+  ['path-urban-asphalt', 2],
+  ['print-leaves-summer', 1],
 ] as const)('preserves the sampled %s artwork through HQ switches', (image, repeat) => {
   const texture = new THREE.Texture();
   texture.repeat.setScalar(1 / repeat);
@@ -44,7 +46,8 @@ it.each([
   softenRoadEdge(mat);
   const classic = source();
   const finish = roadFinish(image, { kind: 'image', image, repeat });
-  expect(finish).toBeDefined();
+  const plain = image === 'path-urban-asphalt' || image === 'print-leaves-summer';
+  expect(!!finish).toBe(!plain);
   softenRoadEdge(mat, true, finish, clock);
   const hq = source();
   expect(hq.key).not.toBe(classic.key);
@@ -53,8 +56,12 @@ it.each([
   expect(hq.fragmentShader).toContain('#include <map_fragment>');
   // The road hook runs after texture sampling. A map can remain bound even when
   // procedural paving completely overwrites its colour.
-  const hook = hq.fragmentShader.split('#include <color_fragment>')[1]!.split('#include')[0]!;
-  expect(hook).toContain('diffuseColor.a = smoothstep');
+  const hook = hq.fragmentShader.split('#include <map_fragment>')[1]!.split('#include <alphamap_fragment>')[0]!;
+  expect(hook).toContain('float roadOpacity = diffuseColor.a;');
+  expect(hook.indexOf('float roadOpacity')).toBeLessThan(hook.indexOf('#include <color_fragment>'));
+  expect(hook).toContain('float a = vColor.a;');
+  expect(hook).toContain('diffuseColor.a = roadOpacity * smoothstep');
+  if (plain) expect(hook).not.toContain('roadNoise');
   expect(hook).not.toMatch(/diffuseColor(?!\.a\b)/);
   expect(mat.map).toBe(texture);
   expect(texture.repeat.toArray()).toEqual([1 / repeat, 1 / repeat]);
@@ -63,6 +70,28 @@ it.each([
   expect(source()).toEqual(classic);
   mat.dispose();
   texture.dispose();
+});
+
+it('keeps asphalt bands, grid phase and overlaid print rotation intact in HQ', async () => {
+  await roadMaterialSettled();
+  const state = makeState();
+  const asphalt = 'path-urban-asphalt', print = 'print-leaves-summer';
+  for (let x = 3; x <= 5; x++) for (let y = 3; y <= 5; y++) {
+    const id = x + ',' + y;
+    state.objects.set(id, { id, catalogId: asphalt, position: { x, y }, rotation: 0, elevation: 0 });
+  }
+  state.objects.set('print', { id: 'print', catalogId: print, position: { x: 4, y: 4 }, rotation: 90, elevation: 0 });
+  const classic = buildRoadTrimMeshes(state);
+  const hq = buildRoadTrimMeshes(state, undefined, undefined, undefined, { surface: previewRoadSurface });
+  expect(hq).toEqual(classic);
+  const bands = hq.filter(p => p.material === asphalt).map(p => p.pattern);
+  expect(bands).toContain('slabs');
+  expect(bands).toContain(undefined);
+  expect(bands).toContainEqual({ kind: 'image', image: asphalt, repeat: 2 });
+  const decal = hq.find(p => p.material === print)!;
+  expect(decal.pattern).toEqual({ kind: 'image', image: print, repeat: 1 });
+  expect(decal.mesh.alpha).toEqual([1, 1, 1, 1]);
+  expect(decal.mesh.uv!.map(v => Math.round(v))).toEqual([0, 1, 1, 1, 1, 0, 0, 0]);
 });
 
 it('widens only the inner feather of stock roads while preserving the original definition', () => {

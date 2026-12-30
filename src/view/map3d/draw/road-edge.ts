@@ -26,48 +26,50 @@ const field = /* glsl */ `
   }
 `;
 
-// The catalog artwork has already been sampled by <map_fragment>. Only vary
-// coverage at the joined outline. Lighting and shadows act on the original RGB.
+// Only soften the vertex coverage. Before <color_fragment>, diffuseColor.a
+// carries the material opacity and sampled ink. A translucent texel on a fully
+// covered tile is part of the artwork, even when its alpha looks like a verge.
 const catalogEdge = (finish: Finish) => /* glsl */ `
+  vec2 p = vRoadPoint;
+  float nearby = 1.-smoothstep(.02,.09,length(fwidth(p)));
+  float margin = 4.*a*(1.-a);
   if (margin > 0.) {
     float cloud = roadNoise(p*1.24);
     float tuft = nearby > 0. ? (roadNoise(p*17.)-.5)*nearby : 0.;
     tuft *= ${finish === 'earth' ? '1.' : '.57'};
-    diffuseColor.a = smoothstep(.075, .99, a + margin * (.91*tuft + .46*(cloud-.5) - .165));
+    diffuseColor.a = roadOpacity * smoothstep(.075, .99, a + margin * (.91*tuft + .46*(cloud-.5) - .165));
   }
-`;
-
-const edge = /* glsl */ `
-  float wave = sin(p.x * 29.0 + sin(p.y * 18.0)) * cos(p.y * 31.0 - sin(p.x * 13.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32,.215,.101), margin * .43);
-  diffuseColor.a = smoothstep(.04,1.0,a + margin * (.29 * wave * nearby - .14));
 `;
 
 /** A continuous field in map coordinates, independent of the camera and of mesh batching. */
 export function softenRoadEdge(material: Material, preview = false, finish?: Finish, clock = { value: 0 }): void {
   material.onBeforeCompile = (shader) => {
-    if (preview) {
+    if (!preview) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\ndiffuseColor.a = smoothstep( 0.0, 1.0, diffuseColor.a );',
+      );
+      return;
+    }
+    if (finish) {
       const varyings = 'varying vec2 vRoadPoint;\n';
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + varyings)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadPoint = (modelMatrix * vec4(transformed, 1.)).xz;\n');
-      shader.uniforms.uRoadTime = clock;
-      shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uRoadTime\nuniform float uRoadTime;\n' + shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + (finish ? field : ''));
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + field);
     }
-    const fragment = /* glsl */ `
-    {
-      float a = diffuseColor.a;
-      vec2 p = vRoadPoint;
-      float pixel = length(fwidth(p));
-      float nearby = 1.-smoothstep(.02,.09,pixel);
-      float margin = 4.*a*(1.-a);
-      ${finish ? catalogEdge(finish) : edge}
-    }
-    `;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      '#include <color_fragment>\n' + (preview ? fragment : 'diffuseColor.a = smoothstep( 0.0, 1.0, diffuseColor.a );'),
-    );
+    shader.uniforms.uRoadTime = clock;
+    shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uRoadTime\nuniform float uRoadTime;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
+        float roadOpacity = diffuseColor.a;
+        #include <color_fragment>
+        #ifdef USE_COLOR_ALPHA
+        {
+          float a = vColor.a;
+          ${finish ? catalogEdge(finish) : 'diffuseColor.a = roadOpacity * smoothstep(0., 1., a);'}
+        }
+        #endif
+      `);
   };
   material.customProgramCacheKey = () => preview ? 'road-edge-ground-' + (finish ?? 'plain') : 'road-edge';
 }
