@@ -21,6 +21,12 @@ export function waterControls(material: Material): { value: Vector4 } {
 
 export function bindWater(material: Material, shader: Parameters<Material['onBeforeCompile']>[0], falling: boolean, ocean = false): void {
   shader.uniforms.uWaterFlags = waterControls(material);
+  // Let the stock vertex colour pass all the way through Lambert. Keep the
+  // original opacity separate from the outer ocean's later coverage fade.
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <color_fragment>', '#include <color_fragment>\nfloat waterOpacity = diffuseColor.a;')
+    .replace('void main() {', spillColour + '\nvoid main() {')
+    .replace('#include <opaque_fragment>', (falling ? fall : water) + '\n#include <opaque_fragment>');
   if (!falling) shader.fragmentShader = '#define HQ_SUN 1\n#define HQ_SHELF\n' + shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + bedFunctions)
     .replace('#include <color_fragment>', 'float rippleSlope = 0., seaSpray = 0.;\n#include <color_fragment>')
@@ -51,7 +57,7 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
     ? 'const vec4 vWaterField = vec4(0.,0.,1.,1.); const vec2 vFlow = vec2(0.); const float vLip = 0.;'
     : 'varying vec4 vWaterField;' + flow;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags;' + inputs + spillColour);
+    .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags;' + inputs);
 }
 
 // Replace the flat lighting break where the fan at the lip meets its
@@ -74,13 +80,24 @@ if (uWaterFlags.z > .5) {
 }
 `;
 
-// The pool and curtain are separate meshes. Evaluate the same moving
-// reflection on both sides of their common edge, in world coordinates.
 const spillColour = /* glsl */ `
-vec3 spillTint(vec2 site, float time, float reflections) {
+// Two passages through a layer, from the surface to the bed and back.
+// A rational falloff keeps the short and long paths smooth at the lip.
+vec3 throughWater(vec3 lit, vec3 absorption, float path) {
+  vec3 transmission = 1. / (1. + absorption * path);
+  return lit * transmission * transmission;
+}
+// a' = 1 - (1-a)/(1+a*path). Return the gain so mesh opacity and
+// coverage (including a zero-alpha texel) remain multiplicative.
+float opacityGain(float a, float path) {
+  return (1.+path)/(1.+a*path);
+}
+// Pool and curtain have different opacity and share the same moving
+// reflection on both sides of their common edge, in world coordinates.
+vec3 spillTint(vec3 lit, float light, vec2 site, float time, float reflections) {
   float fold = meadowNoise(site*6.84 + vec2(.65,-1.16)*time);
   float flash = smoothstep(.69,.92,fold)*reflections;
-  return vec3(.034,.185,.116)*(.91+.15*fold) + vec3(.023,.048,.061)*flash;
+  return throughWater(lit,vec3(2.,1.,1.7),1.08-.13*fold) + vec3(.023,.048,.061)*flash*light;
 }
 `;
 
@@ -129,23 +146,25 @@ vec2 riverSite(vec2 tile, vec2 cell, vec2 uv, float time) {
   return vec2(dot(uv-samplePoint, uv-samplePoint),r.x);
 }
 
-vec4 riverCells(vec2 coord, float time) {
+vec4 riverCells(vec2 coord, float time, float lensBlur) {
   vec2 tile = floor(coord);
   vec2 uv = fract(coord);
   vec2 centre = riverSite(tile,vec2(0.),uv,time);
+  // Widths below .312 matter at close range. For linear support R,
+  // (sqrt(d)+R)^2 <= 2*d+2*R^2. Round outward for edge pixels.
+  float support = .112 + lensBlur;
+  float margin = 2.*support*support + .002;
   float nearest = 10., nextSite = 10., third = 10., seed = .5;
   for(int row=-1;row<=1;row++) for(int col=-1;col<=1;col++) {
     vec2 site = centre;
     if (row != 0 || col != 0) {
       vec2 cell = vec2(float(col),float(row));
       // Each animated site stays within [.06,.94] in both axes.
-      // A third site matters only within .119 of the nearest squared
-      // distance. A second matters only within .312 in linear distance
-      // (.112 + maximum .2 lens blur), including the marine bubble net.
-      // (sqrt(d) + .312)^2 <= 2*d + .194688. Round bounds outwards.
+      // Reject a candidate only when it cannot affect either a third
+      // site (.119 in squared distance) or the second-site glow/foam.
       vec2 gap = max(abs(uv-cell-.5)-.441,vec2(0.));
       float d = min(nearest,centre.x);
-      float limit = min(2.*d+.197,max(nextSite,d+.120));
+      float limit = max(d+.120,min(nextSite,2.*d+margin));
       if (dot(gap,gap) > limit) continue;
       site = riverSite(tile,cell,uv,time);
     }
@@ -165,8 +184,10 @@ vec4 riverCells(vec2 coord, float time) {
 
 // The silhouette and underwater geometry remain depth tested. Approximate refraction by
 // sampling a displaced caustic pattern over the visible bed, with no scene-colour copy.
-export const water = /* glsl */ `
+const water = /* glsl */ `
 if (uWaterFlags.x > .5) {
+  vec3 litWater = outgoingLight;
+  float light = max(litWater.r,max(litWater.g,litWater.b));
   vec2 p = vGridW.xz;
   float t = uStreamTime * uWaterFlags.y;
   float footprint = length(fwidth(p));
@@ -210,9 +231,11 @@ if (uWaterFlags.x > .5) {
   vec3 reflection = reflect(-eye,n);
   vec3 sky = mix(vec3(.81,.895,.968), vec3(.135,.445,.78), smoothstep(.045,.86,reflection.y));
   float depth = smoothstep(0.,1.,.56*shore + .25*vWaterField.w + .14 + .29*(swell-.5) + .09*grad.y);
-  vec3 deep = mix(vec3(.017,.144,.032), vec3(.008,.192,.344),sea);
-  deep = mix(deep,vec3(.018,.209,.059),speed*.48);
-  vec3 pool = mix(vec3(.148,.496,.197),deep,depth);
+  // Suspended material in a river attenuates blue light. In the clearer
+  // sea the longer wavelengths fade faster. Current shortens the path.
+  float path = .23 + depth*(1.22-.19*speed);
+  vec3 absorption = mix(vec3(1.96,.87,2.62),vec3(3.35,.72,.48),sea);
+  vec3 pool = throughWater(litWater,absorption,path);
   vec2 warp = grad * vec2(.32,.16);
   // Retire the nine-site marine caustic as the larger foam takes
   // over. Keep the full gravel and caustic footprint on inland beds.
@@ -232,7 +255,7 @@ if (uWaterFlags.x > .5) {
       // The lit patches span several stones. Adjacent banks keep their
       // darker reflected strip even when the centre catches direct sun.
       float sunbed = (.24+.76*shoals)*smoothstep(.19,.86,shore);
-      pool += vec3(.055,.142,.037) * resolve * (1.-sea) * sunbed;
+      pool += litWater * vec3(.18,.19,.047) * resolve * (1.-sea) * sunbed;
       pool += pool * bed * resolve * (1.-sea) * (.48+1.04*shoals)*(1.-.19*depth);
     }
     // A varying world-space scale stretches cells at river mouths.
@@ -241,9 +264,9 @@ if (uWaterFlags.x > .5) {
     // More closely spaced inland lenses give finer filaments without
     // adding a second cell search or disturbing the marine foam net.
     vec2 lensUV = p*mix(1.67,1.72,step(.5,sea)) + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
-    vec4 lens = riverCells(lensUV,t*1.08);
-    float junction = (1.-sea) * (1.-smoothstep(.013,.119,lens.w));
     float lensBlur = clamp(footprint * 2.,.0,.2);
+    vec4 lens = riverCells(lensUV,t*1.08,lensBlur);
+    float junction = (1.-sea) * (1.-smoothstep(.013,.119,lens.w));
     float glow = (1.-smoothstep(.0,.112+lensBlur,lens.y))*.25
       + (1.-smoothstep(.0,.027+lensBlur,lens.y))*.75;
     glow *= .064 / (.064 + lensBlur);
@@ -255,18 +278,18 @@ if (uWaterFlags.x > .5) {
     float broad = smoothstep(.19,.76,swell+.24*grad.y);
     // Thin green filaments flicker on the shaded bed. Leave broader
     // shafts of light to the wave crests, especially on the open sea.
-    pool += vec3(.093,.176,.077)*lightNet*(.21+.69*knot+.49*broad);
+    pool += litWater*vec3(.29,.23,.084)*lightNet*(.21+.69*knot+.49*broad);
     float flash = junction * glow * lensWeight * (.51+.49*broad);
-    pool += vec3(.38,.463,.212)*flash;
+    pool += vec3(.38,.463,.212)*flash*light;
     float focus = lightNet*smoothstep(.53,.84,crossWave+.15*swell);
-    pool += vec3(.23,.22,.126)*focus*focus*(1.-sea);
+    pool += vec3(.23,.22,.126)*focus*focus*(1.-sea)*light;
   }
   pool *= 1.+.274*rippleSlope;
-  pool += (swell-.5)*vec3(.02,.077,.045);
+  pool += (swell-.5)*litWater*vec3(.064,.1,.045);
   // Carry only broad transmitted light beyond the gravel cutoff.
   // Reuse the filtered swell so foreshortened upper pools keep some
   // bed relief without a second sample or distant caustic shimmer.
-  pool += vec3(.035,.116,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
+  pool += litWater*vec3(.11,.15,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
   float recess = 0.;
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
   // No bank or spill contribution on open sea. Preserve the full
@@ -293,21 +316,21 @@ if (uWaterFlags.x > .5) {
       float streak = smoothstep(.39,.78,crossWave+.26*grad.x);
       float rimLight = 1.-smoothstep(.026,.173,abs(arcLine-.776));
       float curlShadow = smoothstep(.58,1.,arcLine);
-      pool = mix(pool,vec3(.024,.167,.087),.53*curlShadow);
-      pool = mix(pool,vec3(.275,.166,.063),rimLight*(.13+.25*swell)*(.42+.58*streak));
-      pool += vec3(.032,.058,.025)*approaching*streak*fine;
+      pool *= 1.-vec3(.25,.38,.14)*curlShadow;
+      pool = mix(pool,light*vec3(.275,.166,.063),rimLight*(.13+.25*swell)*(.42+.58*streak));
+      pool += vec3(.032,.058,.025)*approaching*streak*fine*light;
     }
     // A narrow warm reflection against the exposed earth. The changing
     // width follows the water normals rather than the grid tessellation.
     float undercut = 1.-smoothstep(.015,.28,overhang+.12*grad.y+.16*grad.x);
     float siltLip = 1.-smoothstep(.14,.574,overhang+.196*grad.y+.161*grad.x);
     vec3 earthRim = mix(vec3(.071,.057,.016),vec3(.201,.123,.037),swell);
-    pool = mix(pool,earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
+    pool = mix(pool,light*earthRim, (1.-sea)*max(undercut*(.64+.25*swell),.57*siltLip));
     float vein = smoothstep(.27,.454,shore)*(1.-smoothstep(.454,.543,shore));
-    pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave);
+    pool += vec3(.087,.052,.012)*vein*(1.-sea)*smoothstep(.42,.77,crossWave)*light;
     // Silt sits in the narrow shadow of the undercut. Increase opacity
     // there so the pale, submerged wall cannot wash out the soil colour.
-    pool = mix(pool,vec3(.042,.031,.012),.56*recess);
+    pool *= 1.-vec3(.29,.49,.50)*recess;
   }
   float sun = smoothstep(.956,1.,dot(reflection,normalize(vec3(${daylight.direction.join(',')}))));
   // Both glint and the inland foam fade completely beyond the fine footprint.
@@ -345,19 +368,23 @@ if (uWaterFlags.x > .5) {
     float coast = max(0.,mix(nearBeach,arc,.53)+.22*grad.x+.09*grad.y);
     float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
     float shelf = 1.-smoothstep(2.8,10.4,shoal);
-    vec3 lagoon = mix(vec3(.198,.632,.323),vec3(.007,.321,.468),smoothstep(.36,3.52,shoal));
-    lagoon += vec3(.128,.218,.164)*grad.x;
+    float shelfDepth = smoothstep(.36,3.52,shoal);
+    // A short path above exposed yellow sand returns less blue. Beyond
+    // the break the shelf takes on the absorption of the open water.
+    vec3 sandReturn = mix(vec3(1.,.96,.42),vec3(1.),shelfDepth);
+    vec3 lagoon = throughWater(litWater*sandReturn,absorption,.085+.78*shelfDepth);
+    lagoon += litWater*vec3(.39,.29,.16)*grad.x;
     pool = mix(pool,lagoon,sea*shelf*.86);
     // The shallows carry the warm colour of the sloping sand, broken by
     // caustic ripples. Keep a moving gap between the swash and the next crest.
     float shallows = 1.-smoothstep(.28,1.74,coast+.33*grad.x+.24*grad.y);
-    vec3 tidal = mix(vec3(.136,.291,.173),vec3(.22,.458,.286),swell);
+    vec3 tidal = litWater * vec3(.76,.68,.32)*(.57+.36*swell);
     pool = mix(pool,tidal,sea*shallows*.87);
     // Emerald shelf above the sand. Transmitted light should be strongest
     // beyond the silty swash, and fall away in deep blue water.
     float windowLight = sea * smoothstep(.48,1.7,shoal) * (1.-smoothstep(4.,8.,shoal));
-    vec3 aquamarine = mix(vec3(.015,.263,.202),vec3(.046,.525,.455),
-      smoothstep(.15,.89,swell+.23*grad.y));
+    float sunWindow = smoothstep(.15,.89,swell+.23*grad.y);
+    vec3 aquamarine = throughWater(litWater,vec3(3.7,.83,1.28),.82-.48*sunWindow);
     // Darker glass between the moving caustics gives each shallow
     // sand bar a visible submerged edge before the next breaker.
     pool = mix(pool,aquamarine,.83*windowLight);
@@ -365,7 +392,7 @@ if (uWaterFlags.x > .5) {
     // Share the depth field with the sea strips at the edge of the map.
     pool *= 1. - vec3(.31,.09,.04)*windowLight;
     pool *= 1.-vec3(.26,.17,.12)*windowLight*(1.-smoothstep(.21,.69,swell+.26*grad.y));
-    pool += vec3(.124,.287,.173)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast))
+    pool += litWater*vec3(.4,.38,.17)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast))
       * (.31+.97*smoothstep(.22,.74,swell+.42*grad.y));
     // Outside the furthest crest and its wake all terms below vanish.
     // Keep the low-frequency swell and sky reflections in open water.
@@ -405,14 +432,12 @@ if (uWaterFlags.x > .5) {
           // Interleave arcs, keeping dark openings at the first crest.
           float rim = 1.-smoothstep(.54,1.48,nearBeach);
           float recoil = max(raft,coastFroth(p,t,footprint)*(1.-.34*group));
-          float collar = cobbleWash(p,t,footprint);
           float threads = max(recoil*(.79+.23*lace),bubbleNet*(.31+.39*lace));
           surf *= 1.-.73*rim*(1.-threads);
           surf = max(surf,rim*(threads+.105*lapping));
-          surf = max(surf,collar*(.88+.27*lace));
           // Use precisely the same cells as the exposed sand at contact.
           // Ease back into the larger breakers beyond the submerged toe.
-          surf = mix(max(.91*recoil,collar),surf,smoothstep(.41,.92,nearBeach));
+          surf = mix(.91*recoil,surf,smoothstep(.41,.92,nearBeach));
         }
       }
       // A distinct offshore breaker, separated from the foam and the
@@ -462,23 +487,27 @@ if (uWaterFlags.x > .5) {
   // Wet soil under an overhang sees little sky. Carry that mask
   // through the specular term too, especially when facing the sun.
   float openSky = 1.-.96*recess;
-  pool = mix(pool,sky,(.014+.28*fresnel)*uWaterFlags.w*openSky);
+  pool = mix(pool,sky*light,(.014+.28*fresnel)*uWaterFlags.w*openSky);
   // An inland channel is often viewed along the sun. Preserve the bed
   // instead of painting a broad white patch over the near half. Light
   // breaks into small travelling crests while the sea keeps its long path.
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
-  pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky;
-  diffuseColor.rgb = mix(pool,vec3(.85,1.,.94),foam*(.87-.055*sea));
-  diffuseColor.a = (mix(diffuseColor.a, .73+.235*depth+.204*recess, .81) + .17*foam)*toeCover;
+  pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky*light;
+  outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
+  float layers = 1.65*path + 3.2*recess + 5.*foam;
   if (lip > .74) {
     float turn = smoothstep(.82+.09*grad.y,1.,lip);
-    diffuseColor = mix(diffuseColor,vec4(spillTint(p,t,uWaterFlags.w),.985),turn);
+    outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),turn);
+    layers = mix(layers,14.,turn);
   }
+  diffuseColor.a *= opacityGain(waterOpacity,layers)*toeCover;
 }
 `;
 
-export const fall = /* glsl */ `
+const fall = /* glsl */ `
 if (uWaterFlags.z > .5) {
+  vec3 litWater = outgoingLight;
+  float light = max(litWater.r,max(litWater.g,litWater.b));
   float t = uStreamTime * uWaterFlags.y;
   float along = dot(vGridW.xz,vec2(vWaterField.w,-vWaterField.z));
   float fine = 1.-smoothstep(.04,.18,fwidth(along));
@@ -533,12 +562,11 @@ if (uWaterFlags.z > .5) {
   float white = veins * (.044+.117*jet) * smoothstep(.0,.37,h);
   // Even at low discharge the curtain covers the bright upper basin.
   // Darken the rounded crest above the pockets of reflected foam.
-  vec3 sheet = mix(vec3(.012,.122,.137),vec3(.025,.233,.23),jet);
   // The lip reflects the pool above it. Let fast ribbons curl over
   // the edge before their neighbours instead of drawing a black rule.
   float bend = smoothstep(.01,.14+.097*surge,h+.29*past);
-  vec3 crown = vec3(.023,.187,.168)*(.88+.34*ribbon);
-  sheet = mix(crown,sheet,bend);
+  float path = mix(1.07-.18*ribbon,1.34-.54*jet,bend);
+  vec3 sheet = throughWater(litWater,vec3(2.74,1.03,1.42),path);
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
   sheet *= .73+.26*folds+.21*surge;
@@ -548,20 +576,22 @@ if (uWaterFlags.z > .5) {
   float froth = white+.034*jet*folds+silk*(.018+.056*surge)*bend;
   froth += foldMix*(.029+.141*silk)*bend;
   sheet *= .82+.23*sheetSeed+.17*curtain;
-  sheet = mix(sheet,vec3(.63,.928,1.08),froth);
+  sheet = mix(sheet,light*vec3(.63,.928,1.08),froth);
   // A translucent backing lies behind the brighter, scalloped fronts.
-  sheet = mix(sheet,vec3(.134,.562,.727),air*(.36+.29*pocket));
+  sheet = mix(sheet,litWater*vec3(.43,.75,.73),air*(.36+.29*pocket));
   float bubbles = foot*mix(.55+.24*scallop*fine+.21*surge,.86+.11*scallop,rim);
-  diffuseColor.rgb = mix(sheet,vec3(.625,.988,1.22),bubbles);
-  diffuseColor.a = .985 + .015*max(jet,foot);
+  outgoingLight = mix(sheet,light*vec3(.625,.988,1.22),bubbles);
+  float layers = 4. + 6.*jet + 9.*foot;
   // Match the pool tint at the seam. Fast ribbons carry its tint
   // farther downstream before breaking into the vertical strands.
   float span = past + .87*h;
   if (span < .275) {
     float turn = smoothstep(.0,.125+.087*surge+.063*curl,span);
-    diffuseColor = mix(vec4(spillTint(vGridW.xz,t,uWaterFlags.w),.985),diffuseColor,turn);
+    outgoingLight = mix(spillTint(litWater,light,vGridW.xz,t,uWaterFlags.w),outgoingLight,turn);
+    layers = mix(14.,layers,turn);
   }
+  diffuseColor.a *= opacityGain(waterOpacity,layers);
   float glint = smoothstep(.42,.79,.36*rapid+.31*curtain+.24*thread+.09*surge);
-  diffuseColor.rgb += vec3(.153,.312,.37)*crest*glint*fine*uWaterFlags.w*smoothstep(.0,.112,span);
+  outgoingLight += light*vec3(.153,.312,.37)*crest*glint*fine*uWaterFlags.w*smoothstep(.0,.112,span);
 }
 `;

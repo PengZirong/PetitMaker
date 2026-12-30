@@ -84,10 +84,10 @@ it('keeps wind-bent meadow edges, clipped roots, and stable slots across lens ch
   mat.dispose();
 });
 
-it('keeps clustered wildflowers inside their tile in a full gust and clears edited ground', () => {
+it('keeps optional wildflowers inside their tile in a full gust and clears edited ground', () => {
   const state = makeState(144,144);
   const scene = new THREE.Scene(), mat = new THREE.MeshLambertMaterial();
-  const grass = new Meadow(scene,mat);
+  const grass = new Meadow(scene,mat,true);
   const focus = new THREE.Vector3();
   grass.update(state,focus);
   const matrix = new THREE.Matrix4(), tip = new THREE.Vector3();
@@ -159,9 +159,9 @@ it('reselects fully faded sprays on focus changes with a stationary lens', () =>
   camera.lookAt(0,0,0);
   const focus = new THREE.Vector3(), point = new THREE.Vector3(), matrix = new THREE.Matrix4();
   field.update(state,focus);
-  const flowers = scene.getObjectByName('meadow:flowers') as THREE.InstancedMesh;
-  const read = () => Array.from({length:flowers.count},(_,i) => {
-    flowers.getMatrixAt(i,matrix);
+  const sedge = scene.getObjectByName('meadow:sedge') as THREE.InstancedMesh;
+  const read = () => Array.from({length:sedge.count},(_,i) => {
+    sedge.getMatrixAt(i,matrix);
     return point.setFromMatrixPosition(matrix).clone();
   });
   const all = read();

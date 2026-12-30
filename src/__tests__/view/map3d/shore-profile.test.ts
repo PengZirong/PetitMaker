@@ -50,6 +50,27 @@ describe('preview shore profile', () => {
   });
 });
 
+it('rolls empty river bends, sea banks and an isolated sand tip without adding stone meshes', () => {
+  const state = makeState(16,16);
+  for (let x=2; x<10; x++) setTerrain(state,x,4,TerrainType.Water,0);
+  for (let y=5; y<9; y++) setTerrain(state,9,y,TerrainType.Water,0);
+  for (let x=0; x<16; x++) for (let y=10; y<16; y++) setZone(state,x,y,OFF_MAP_ZONE);
+  setZone(state,7,12,SAND_ZONE);
+  const classic = buildChunkTerrain(state,0,0);
+  const rounded = buildChunkTerrain(state,0,0,true);
+  // Both kinds of shore stone used to be buried in the ground buffer
+  // with their own pigments, invisible to scene object enumeration.
+  const palette = (colors: number[]) => {
+    const result = new Set<string>();
+    for (let i=0; i<colors.length; i+=3) result.add(colors.slice(i,i+3).join());
+    return result;
+  };
+  expect(rounded.ground.index.length).toBeGreaterThan(classic.ground.index.length);
+  expect(palette(rounded.ground.colors)).toEqual(palette(classic.ground.colors));
+  expect(rounded.water).toEqual(classic.water);
+  expect(state.objects.size).toBe(0);
+});
+
 it('adds overhanging turf at a right-angle river bend without rounding the editable water polygon', () => {
   const state = makeState(12,12);
   setTerrain(state,6,6,TerrainType.Water,0);

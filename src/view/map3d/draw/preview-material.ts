@@ -1,5 +1,5 @@
 import { acquireLattice, valueNoise } from './noise-lattice';
-import { bindWater, fall, water } from '../water/material';
+import { bindWater } from '../water/material';
 import { bindGround, ground } from './ground-material';
 import * as THREE from 'three';
 
@@ -75,14 +75,23 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       `);
     }
     if (surface !== 'object') {
-      const body = surface === 'ground' ? ground : surface === 'fall' ? fall : water;
       shader.uniforms.uStreamTime = time;
       shader.uniforms.uLattice = { value: field!.texture };
-      if (surface === 'ground') bindGround(mat, shader);
-      else bindWater(mat, shader, surface === 'fall', surface === 'ocean');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (surface === 'ground' ? 'float bladeShade = 0., landGain = 1., grassShare = 0.; vec2 slabNoise = vec2(-1.);\n' : '') + '{\n' + body + '\n}');
+        .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise);
+      if (surface === 'ground') {
+        bindGround(mat, shader);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+          #include <color_fragment>
+          float bladeShade = 0., landGain = 1., grassShare = 0.;
+          vec2 slabNoise = vec2(-1.);
+          {
+            ${ground}
+          }
+        `);
+      } else {
+        bindWater(mat, shader, surface === 'fall', surface === 'ocean');
+      }
     }
     if (surface === 'object' || surface === 'ground') {
       shader.fragmentShader = '#define HQ_SUN\n' + shader.fragmentShader.replace('#include <opaque_fragment>', wrap + '\n#include <opaque_fragment>');

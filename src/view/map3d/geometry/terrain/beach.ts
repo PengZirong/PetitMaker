@@ -1,4 +1,3 @@
-import { hashInts01 } from '../../../../core/base/hash';
 import { SAND_ZONE, isSandZone } from '../../../../core/game/zones';
 import { zoneColor } from '../../draw/palette';
 import { GROUND_SLAB_Y, SEA_Y, zoneSurface } from '../coords';
@@ -101,39 +100,4 @@ export function beachSlope(r: Region, at: CellAt): void {
     if (Math.abs(height(a)-height(c)) < Math.abs(height(b)-height(d))) mesh.index.push(a,d,c,a,c,b);
     else mesh.index.push(a,d,b,d,c,b);
   }
-
-  // Only coves and isolated sand tips get small, half-immersed stones.
-  // Opposing sides of a one-cell channel never get extra caps.
-  const sandy = (dx: number, dy: number) => isSandZone(r.state.cells[y+dy]?.[x+dx]?.zone);
-  const sx = Number(sandy(1,0))-Number(sandy(-1,0));
-  const sz = Number(sandy(0,1))-Number(sandy(0,-1));
-  const tip = sand.length === 2 && (sx !== 0 || sz !== 0);
-  if (!tip && (!sx || !sz)) return;
-  const seed = hashInts01(x,y,19);
-  const cobble = (u: number,v: number,radius: number,along = 0) => {
-    const cx = gx0+.5+sx*(.5-u)-sz*along, cz = gz0+.5+sz*(.5-v)+sx*along;
-    const k = mesh.positions.length/3;
-    const vertex = (dx: number,h: number,dz: number,tint: number) => {
-      mesh.positions.push(cx+dx*radius,h,cz+dz*radius);
-      mesh.colors.push(tint*.91,tint*.89,tint*.94);
-    };
-    vertex(.13, SEA_Y+radius*1.75, -.12, .37+.12*seed);
-    for (let i=0;i<7;i++) {
-      const theta = i*2*Math.PI/7+seed*3;
-      const dx = Math.cos(theta), dz = .82*Math.sin(theta);
-      vertex(dx*.69, SEA_Y+radius*(1.36+.21*dx), dz*.69, .26+.09*seed);
-      vertex(dx, SEA_Y-.03, dz, .115);
-      const a = k+1+i*2, b = k+1+((i+1)%7)*2;
-      mesh.index.push(k,b,a,a,b,b+1,a,b+1,a+1);
-    }
-  };
-  if (tip) {
-    // Stay entirely within the outer sea cell, short of its centre.
-    const lateral = .32*seed-.16;
-    cobble(.297,.297,.145+.015*seed,lateral);
-    cobble(.354,.354,.103,lateral+(seed>.5?-.212:.212));
-    return;
-  }
-  cobble(.32,.31,.124+.051*seed);
-  if (seed>.35) cobble(.27,.49,.091);
 }

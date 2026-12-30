@@ -459,6 +459,10 @@ export class VegetationLayer {
     this.wind.value = options.wind && detail > 0 ? 1 : 0;
     if (this.remodel !== !!options.remodel) {
       this.restoreTrees();
+      // The camera and map can be unchanged across a profile switch.
+      // Release the old placement batches, including any decoration.
+      this.meadow?.dispose();
+      this.meadow = undefined;
       this.remodel = !!options.remodel;
     }
     if (options.trees) {
@@ -514,7 +518,7 @@ export class VegetationLayer {
       }
     } else this.restoreTrees();
     if (options.grass && detail >= 2) {
-      this.meadow ??= new Meadow(this.scene, this.mat);
+      this.meadow ??= new Meadow(this.scene, this.mat, this.remodel);
       this.meadowFocus.value.set(focus.x, focus.z, 1 - THREE.MathUtils.smoothstep(distance, 25, 34));
       this.meadow.update(state, focus, options.camera);
       this.meadow.selectMaterial(this.fade, this.solid, options.camera?.position);

@@ -49,9 +49,8 @@ const roundedNormal = /* glsl */ `
   }
 `;
 
-// Vertical clay and turf include the warm return of shaded soil in their
-// pigment. Roll that compensation off under strong lateral sun so a turn
-// of the wall does not bleach the sediment or its grass foot.
+// Keep the same tier pigment on the rounded crest, the vertical face and
+// the foot. Control the grazing sun separately on exposed side walls.
 const sideReturn = /* glsl */ `
   // Relief affects irradiance. The dry ground's albedo stays in the
   // catalog colour space, including the distinct colour of each tier.
@@ -146,9 +145,9 @@ if (grass) {
   float meadow = meadowNoise(soil*.117 + .22*landPatch);
   float swath = smoothstep(.26,.78,meadow+.21*(landPatch-.5));
   landGain = mix(1., (lawnLight+.12*(swath-.5))*(1.-.32*damp), uLand.y);
-  vec3 lawn = diffuseColor.rgb;
+  float lawn = landGain;
   float depth = max(0., vBank.x - p.y);
-  vec3 earth = lawn;
+  float earth = lawn;
   float turf = top;
   float foot = 0.;
   // Broad sunlit lawns account for most of the screen. Reserve mineral
@@ -166,7 +165,7 @@ if (grass) {
       strip *= smoothstep(${CAP_RADIUS},${CAP_RADIUS + .012},depth);
       turf = (1.-strip)*uLand.x;
       float wet = 1.-smoothstep(.0,.046,above);
-      earth = mix(vec3(.49,.215,.078),vec3(.19,.076,.031),wet);
+      earth = mix(.55,.24,wet);
       earth *= 1. + .21*(grain-.5)*detail + .19*(landPatch-.5)*uLand.y;
     } else {
       ${terraceFace}
@@ -186,14 +185,18 @@ if (grass) {
     // The lip shades its own roots. Expose warmer loam underneath and
     // let it darken again where the water meets the wall around a turn.
     float shadow = smoothstep(.17,.64,sub);
-    lawn *= 1. - vec3(.19,.29,.16)*shadow*(1.-top);
+    lawn *= 1. - .26*shadow*(1.-top);
     float wet = smoothstep(.78,1.04,sub + .13*(grain-.5)*detail);
-    earth = mix(vec3(.389,.187,.068),vec3(.143,.073,.032),wet);
+    earth = mix(.49,.19,wet);
     earth *= .79 + .21*smoothstep(.0,.19,edge);
     earth *= 1. + .32*(landPatch-.5)*uLand.y + .24*(grain-.5)*detail;
   }
-  // Only the exposed cross-section has a separate soil layer.
-  if (top < 1.) diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
+  // The cross-section modulates light alone. Only the mat and blades
+  // filter skylight. Even at the waterline the vertex pigment survives.
+  if (top < 1.) {
+    grassShare = max(turf,foot*(1.-damp));
+    landGain = mix(earth,lawn,grassShare);
+  }
 } else if (diffuseColor.r > diffuseColor.b) {
   // The two warm zones have different source colours. Do not collapse
   // them into a common dune tint when applying dry grain or wet shading.

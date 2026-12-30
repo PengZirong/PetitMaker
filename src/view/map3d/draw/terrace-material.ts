@@ -31,9 +31,9 @@ export const terraceFace = /* glsl */ `
   float fringeLight = 1.-smoothstep(-.075-.5*feather,-.03+.5*feather,edge + .062*scallop.x - .061*roots);
   float shoulder = smoothstep(.03,.196,depth)*uLand.x;
   lawn *= 1. + shoulder*(.59-.59*fold+.21*roots+.27*blade);
-  // Warm return from the exposed soil at the bottom of the turf.
-  lawn += vec3(.174,.318,.006)*shoulder*(.42+.58*fold);
-  lawn += vec3(.067,.222,.014)*fringeLight*shoulder;
+  // Diffuse return under the overhang is strongest at the fringe.
+  lawn += .22*shoulder*(.42+.58*fold);
+  lawn += .17*fringeLight*shoulder;
   // The bottom edge is a continuation of the landing grass. Follow its
   // own height through bends and leave internal tiers of tall walls bare.
   float landing = vBank.y < 0. ? -vBank.y : ${GROUND_SLAB_Y};
@@ -46,9 +46,9 @@ export const terraceFace = /* glsl */ `
   float softTip = feather + .009*sprig;
   foot = (1.-smoothstep(tipsY-softTip,tipsY+softTip,base))*uLand.x;
   float fresh = 1.-smoothstep(.004,.115,base + .043*scallop.x-.07*roots);
-  vec3 toe = mix(vec3(.305,1.19,.048),vec3(.472,1.745,.106),fresh);
+  float toe = mix(.92,1.48,fresh);
   // The final earth-to-grass mix applies coverage. Keep that feather
-  // out of the pigment itself or it darkens the tips a second time.
+  // out of the irradiance or it darkens the tips a second time.
   if (foot > 0.) lawn = toe*(1. + .11*roots + .18*blade);
 
   // Broad pale sediment with a soft umber underside, broken by
@@ -62,12 +62,12 @@ export const terraceFace = /* glsl */ `
     (.52+.48*vein) * (1.-smoothstep(.05,.19,footprint));
   float clay = 1.-smoothstep(.038,.106+feather,abs(seam-.077));
   float crest = smoothstep(-.021,.087,edge);
-  earth = mix(vec3(1.96,1.53,.504),vec3(2.45,1.99,.704),crest);
+  earth = mix(.82,1.18,crest);
   earth *= 1. + (.17*(mineral-.5) + .094*(grain-.5))*wallDetail;
-  earth += vec3(.701,.619,.364)*chalk - vec3(.092,.131,.054)*clay;
+  earth += .34*chalk - .091*clay;
   earth *= 1. - .126*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
   earth *= mix(.94,1.,smoothstep(.0,.244,base));
-  // Sparse ochre and pale chips. One hash, no trigonometric functions,
+  // Sparse areas of rough and smooth relief. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.
   if (footprint < .112) {
     vec2 face = vec2(along*4.74,p.y*6.52);
@@ -76,7 +76,7 @@ export const terraceFace = /* glsl */ `
     vec2 chip = fract(face)-.5 + .396*(fract(seed*vec2(29.,67.))-.5);
     float stone = (1.-smoothstep(.055,.214+feather*1.6,length(chip))) *
       (1.-smoothstep(.032,.112,footprint))*uLand.y;
-    earth += stone*(vec3(.556,.528,.305)*smoothstep(.67,.87,seed)
-                    - vec3(.598,.472,.212)*(1.-smoothstep(.113,.32,seed)));
+    earth += stone*(.29*smoothstep(.67,.87,seed)
+                    - .28*(1.-smoothstep(.113,.32,seed)));
   }
 `;

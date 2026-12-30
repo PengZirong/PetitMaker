@@ -69,35 +69,6 @@ function fringe(mesh: MeshData, at: Along, length: number, seed: number,
   }
 }
 
-// One faceted cap emerges from the slope, without a separate material or
-// instance list. The lip of the cap is buried below the local waterline.
-function pebble(mesh: MeshData, at: Along, s: number,
-  { size, seed, sea }: { size: number; seed: number; sea: boolean }): void {
-  const base = mesh.positions.length / 3;
-  // A flattened, offset shoulder instead of the point of a cone. Use
-  // five shared wall vertices and a small tilted crown, sunk into the bed.
-  // Keep river pebbles on the cool side of the sand/grass classifier in
-  // ground-material. A warm grey would be overwritten with ochre sand.
-  // Stagger the river bed below the surface. Only the highest stones
-  // break through. Submerged ones receive the water material above them.
-  const tint = sea ? .34 + seed * .23 : .34 + seed * .16;
-  const sink = sea ? 0 : .054 + .033*seed;
-  const cap = (sea ? .083 + .081*seed : .053 + .049*seed) * size;
-  for (let i = 0; i < 5; i++) {
-    const a = Math.PI * .4 * i + seed;
-    const radius = (.79 + .21 * sample(i, seed)) * size;
-    const x = .17 * radius * Math.cos(a), z = .123 * radius * Math.sin(a);
-    mesh.positions.push(...at(s + x, .148 + z, SEA_Y - .032 - sink),
-      ...at(s + x * .68 + .014, .143 + z * .59, SEA_Y - sink + cap * (.68 + .25*Math.sin(a+seed))));
-    const c = tint*(.87+.16*Math.cos(a-.21)), rim = tint*(1.02+.12*Math.sin(a));
-    if (sea) mesh.colors.push(c, c*.965, c*.82, rim, rim*.989, rim*(.81+.16*seed));
-    else mesh.colors.push(c*.54, c*.71, c*.77, rim*.90, rim, rim*(1.01+.09*seed));
-    const k = base+2*i, next = base+2*((i+1)%5);
-    mesh.index.push(k,next+1,next, k,k+1,next+1);
-    if (i >= 2) mesh.index.push(base+1,k+1,k-1);
-  }
-}
-
 // At an inside bend only one quadrant is wet. A short turf overhang
 // bridges its two banks; the river mesh and the editable corner stay put.
 // Check both half-cells in the outgoing frame. Both banks must make
@@ -168,7 +139,7 @@ function bend(r: Region, at: Along, seed: number, color: Rgb, bottom: number): v
 
 // The sand slope in the adjacent sea cell already closes the whole
 // shoreline. Keep its backing wall vertical to avoid intersecting the
-// rolled mesh with a second bevel or burying a second row of pebbles.
+// rolled mesh with a second bevel.
 // The frame outside the authored rectangle has no corresponding slope.
 function coveredByBeach(r: Region, a: Pt, b: Pt): boolean {
   const { width, height } = r.state.template;
@@ -289,15 +260,5 @@ export function shoreProfile(r: Region, a: Pt, b: Pt,
       prev = next;
     }
     if (!sea && length > .085) fringe(mesh, at, length, seed, {color, insetA: inlet, insetB: outlet});
-  }
-  // Do not scatter on fine manually trimmed slivers or over their ends.
-  if (length < .36) return;
-  if (inlet) {
-    // Nest an asymmetric group of stones against the toe of each inward turn.
-    if (seed > .24) pebble(mesh, at, .19 + .094*seed, { size: .83 + .32*seed, seed, sea });
-    if (seed > .63) pebble(mesh, at, .132, { size: .62, seed: sample(seed, 3), sea });
-  } else if (seed < (sea ? .42 : .23)) {
-    pebble(mesh, at, length * .43, { size: .64 + seed * .84, seed: sample(seed, 1), sea });
-    if (length > .47 && seed < (sea ? .21 : .083)) pebble(mesh, at, length * .77, { size: .42 + seed * .86, seed: sample(seed, 2), sea });
   }
 }
