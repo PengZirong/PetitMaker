@@ -582,6 +582,13 @@ if (uWaterFlags.z > .5) {
   float bubbles = foot*mix(.55+.24*scallop*fine+.21*surge,.86+.11*scallop,rim);
   outgoingLight = mix(sheet,light*vec3(.625,.988,1.22),bubbles);
   float layers = 4. + 6.*jet + 9.*foot;
+  // Light from behind the falling sheet also passes through the spray
+  // between it and the ledge. A single path showed the straight upstream
+  // bed through the middle of the curtain. Combine the two transmission
+  // factors before opacityGain: (1+a*layers)*(1+a*spray). Thin water
+  // entrains less spray, so the extra attenuation vanishes as a².
+  float spray = waterOpacity*(11. + 5.*surge + 2.*folds);
+  layers += spray*(1. + waterOpacity*layers);
   // Match the pool tint at the seam. Fast ribbons carry its tint
   // farther downstream before breaking into the vertical strands.
   float span = past + .87*h;
