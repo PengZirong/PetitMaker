@@ -86,8 +86,15 @@ const sideReturn = /* glsl */ `
     if (exposed > 0.) {
       vec3 groundLight = hemisphereLights[0].groundColor;
       vec3 returnFlux = directionalLights[0].color * groundLight * groundLight;
-      returnFlux *= max(0.,dot(sunDir,vertical))*(1.44-.39*sideSun);
-      returnFlux += .079*hemisphereLights[0].skyColor;
+      // A sunlit landing also reflects the sky onto the cut. Avoid
+      // squaring that term through the warm lower hemisphere: doing so
+      // suppresses almost all the blue in the pale sediment seam.
+      // Use the green irradiance to fade the extra bounce at dusk.
+      // Snow already has a strong ground bounce in the hemisphere.
+      float altitude = max(0.,dot(sunDir,vertical));
+      float daylight = (1.-uSceneStyle.y)*smoothstep(.66,2.28,directionalLights[0].color.g);
+      returnFlux *= altitude*(1.44-.39*sideSun + daylight*(.75-.14*sideSun));
+      returnFlux += (.079 + .415*altitude*daylight)*hemisphereLights[0].skyColor;
       reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux * (landGain*exposed);
     }
   }

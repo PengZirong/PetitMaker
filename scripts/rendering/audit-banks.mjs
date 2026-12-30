@@ -11,12 +11,15 @@ try{
   const url=new URL('/bank-paint',process.env.EDITOR_URL||'http://127.0.0.1:5173').href
   await page.route(url,r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Bank paint</title>'}))
   await page.goto(url)
-  const result=await page.evaluate(async()=>{
+  // LIGHT=1 measures the rendered wall after Lambert instead. Compare
+  // two runs with a reference file, holding the camera and sky fixed.
+  const lit=process.env.LIGHT==='1'
+  const result=await page.evaluate(async lit=>{
     const THREE=await import('/node_modules/three/build/three.module.js')
     const {PALETTE,ZONES}=await import('/src/core/game/profile.ts')
     const {SAND_ZONE,RIM_ZONE}=await import('/src/core/game/zones.ts')
     const {GROUND_SLAB_Y:slab,WATER_RECESS:cut}=await import('/src/view/map3d/geometry/coords.ts')
-    const {previewMaterial}=await import('/src/view/map3d/draw/preview-material.ts')
+    const {previewMaterial,sceneStyle}=await import('/src/view/map3d/draw/preview-material.ts')
     const {addGridOverlay,createGridUniforms}=await import('/src/view/map3d/draw/grid-drape.ts')
     const {CoastField}=await import('/src/view/map3d/water/coast.ts')
     const N=128,renderer=new THREE.WebGLRenderer({antialias:false})
@@ -29,28 +32,29 @@ try{
     const mat=new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true})
     const texture=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat)
     addGridOverlay(mat,createGridUniforms())
-    const restore=previewMaterial(mat,'ground',{value:2})
+    const clock={value:2}
+    const restore=previewMaterial(mat,'ground',clock)
     CoastField.prototype.bind.call({texture,size:new THREE.Vector2(64,64)},mat,false)
     const compile=mat.onBeforeCompile
     mat.onBeforeCompile=(shader,r)=>{
       compile.call(mat,shader,r)
       const marker='#include <alphatest_fragment>'
       if(shader.fragmentShader.indexOf(marker)<shader.fragmentShader.indexOf('float beachBlend')||!shader.fragmentShader.includes('float beachBlend'))throw Error('Missing coast/alpha hooks')
-      shader.fragmentShader=shader.fragmentShader.replace(marker,marker+'\ngl_FragColor = linearToOutputTexel(diffuseColor);return;\n')
+      if(!lit)shader.fragmentShader=shader.fragmentShader.replace(marker,marker+'\ngl_FragColor = linearToOutputTexel(diffuseColor);return;\n')
     }
     const mesh=new THREE.Mesh(geom,mat)
     scene.add(mesh)
     const samples=[]
-    function draw(kind,paint,top,height,width,bank,field){
+    function draw(kind,paint,top,height,width,bank,field,angle=0){
       const vertical=height>0
-      mesh.rotation.x=vertical?0:-Math.PI/2
+      mesh.rotation.set(vertical?0:-Math.PI/2,angle,0)
       mesh.position.y=top-height/2
       mesh.scale.set(width,height||width,1)
       camera.left=-width/2
       camera.right=width/2
       camera.top=(height||width)/2
       camera.bottom=-camera.top
-      camera.position.set(0,mesh.position.y+(vertical?0:10),vertical?10:0)
+      camera.position.set(10*Math.sin(angle),mesh.position.y+(vertical?0:10),vertical?10*Math.cos(angle):0)
       camera.up.set(0,vertical?1:0,vertical?0:-1)
       camera.lookAt(mesh.position)
       camera.updateProjectionMatrix()
@@ -81,22 +85,49 @@ try{
     function check(kind,paint,top,height,width,bank,field){
       compare(kind,width,paint,draw(kind,paint,top,height,width,bank,field),[1,3,5].map(i=>parseInt(paint.slice(i,i+2),16)))
     }
-    const sand=ZONES[SAND_ZONE].color,rim=ZONES[RIM_ZONE].color
-    for(const width of [1.5,8,48]){
-      const [grass,...tiers]=PALETTE.elevation
-      for(const [i,tint] of tiers.entries()){
-        check('terrace',tint,i+1,1,width,i?-i:-slab,[0,0,0])
-        check('pool',tint,i+1,cut,width,-(i+1-cut),[0,0,0])
+    if(lit){
+      const {addLights,previewDaylight}=await import('/src/view/map3d/scene/environment.ts')
+      const sun=addLights(scene)
+      for(const environment of ['day','sunset','night','snow']){
+        const reset=previewDaylight(scene,sun,{environment})
+        sceneStyle(clock).value.y=Number(environment==='snow')
+        for(const [i,paint] of PALETTE.elevation.slice(1).entries()){
+          for(const [face,angle] of [['top',0],['north',Math.PI],['south',0],['west',-Math.PI/2],['east',Math.PI/2]]){
+            const rgba=draw(face,paint,i+1,face==='top'?0:1,2,i?-i:-slab,[0,0,0],angle)
+            const digest=await crypto.subtle.digest('SHA-256',rgba)
+            const hash=[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,'0')).join('')
+            // Stay below the turf and above the landing. Average in sRGB
+            // to compare with the review images, not as radiometric data.
+            const rgb=[0,0,0]
+            let clipped=0,pixels=0
+            for(let j=N*N;j<2*N*N;j+=4){
+              for(let c=0;c<3;c++)rgb[c]+=rgba[j+c]
+              if(Math.max(rgba[j],rgba[j+1],rgba[j+2])===255)clipped++
+              pixels++
+            }
+            samples.push({environment,level:i+1,paint,face,hash,pixels,clipped,rgb:rgb.map(v=>v/pixels)})
+          }
+        }
+        reset()
       }
-      check('riverbank',grass,slab,cut,width,.8,[0,0,0])
-      for(const [id,paint] of [['sand',sand],['rim',rim]])for(const red of [104,124,130]){
-        check(id+'-'+red,paint,slab,0,width,.7,[red,255,Number(id==='rim')*255])
+    }else{
+      const sand=ZONES[SAND_ZONE].color,rim=ZONES[RIM_ZONE].color
+      for(const width of [1.5,8,48]){
+        const [grass,...tiers]=PALETTE.elevation
+        for(const [i,tint] of tiers.entries()){
+          check('terrace',tint,i+1,1,width,i?-i:-slab,[0,0,0])
+          check('pool',tint,i+1,cut,width,-(i+1-cut),[0,0,0])
+        }
+        check('riverbank',grass,slab,cut,width,.8,[0,0,0])
+        for(const [id,paint] of [['sand',sand],['rim',rim]])for(const red of [104,124,130]){
+          check(id+'-'+red,paint,slab,0,width,.7,[red,255,Number(id==='rim')*255])
+        }
+        const a=draw('seam',grass,slab,0,width,0,[0,148,255])
+        const b=draw('seam',rim,slab,0,width,0,[0,148,255])
+        const c=draw('seam',sand,slab,0,width,0,[0,148,0])
+        compare('same-rim-coverage',width,rim,a,b)
+        compare('distinct-rim-pigment',width,sand,b,c)
       }
-      const a=draw('seam',grass,slab,0,width,0,[0,148,255])
-      const b=draw('seam',rim,slab,0,width,0,[0,148,255])
-      const c=draw('seam',sand,slab,0,width,0,[0,148,0])
-      compare('same-rim-coverage',width,rim,a,b)
-      compare('distinct-rim-pigment',width,sand,b,c)
     }
     restore()
     mat.dispose()
@@ -104,10 +135,28 @@ try{
     texture.dispose()
     renderer.dispose()
     return samples
-  })
+  },lit)
   console.log(JSON.stringify(result))
   assert.deepEqual(errors,[])
-  assert.equal(result.length,81)
-  assert(result.filter(s=>s.kind!=='distinct-rim-pigment').every(s=>s.changed===0),'Side or wet-surface pigment changed')
-  assert(result.filter(s=>s.kind==='distinct-rim-pigment').every(s=>s.changed>0),'Boundary and beach pigments collapsed')
+  if(lit){
+    assert.equal(result.length,180)
+    if(process.env.REFERENCE){
+      const {readFileSync}=await import('node:fs')
+      const original=JSON.parse(readFileSync(process.env.REFERENCE,'utf8'))
+      assert.equal(original.length,result.length)
+      for(const [i,row] of result.entries()){
+        const prev=original[i]
+        for(const k of ['environment','level','paint','face','pixels'])assert.equal(row[k],prev[k])
+        if(row.face==='top'||row.environment==='night'||row.environment==='snow')assert.deepEqual(row,prev)
+        if(row.environment==='day'&&row.face!=='top'){
+          assert(row.rgb.every((c,k)=>c>=prev.rgb[k]),JSON.stringify(row))
+          assert.equal(row.clipped,0,JSON.stringify(row))
+        }
+      }
+    }
+  }else{
+    assert.equal(result.length,81)
+    assert(result.filter(s=>s.kind!=='distinct-rim-pigment').every(s=>s.changed===0),'Side or wet-surface pigment changed')
+    assert(result.filter(s=>s.kind==='distinct-rim-pigment').every(s=>s.changed>0),'Boundary and beach pigments collapsed')
+  }
 }finally{await browser.close()}

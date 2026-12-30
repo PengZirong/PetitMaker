@@ -225,6 +225,12 @@ describe('terrain preview', () => {
     expect(wall).toContain('wall*(1.-grassShare)');
     expect(wall).toContain('directionalLights[0].color');
     expect(wall).toContain('hemisphereLights[0].groundColor');
+    // Both additions vanish with no sun. Let the existing scene sky
+    // control the second bounce, including moonlit and snowy previews.
+    expect(wall).toContain('float altitude = max(0.,dot(sunDir,vertical))');
+    expect(wall).toContain('float daylight = (1.-uSceneStyle.y)*smoothstep(.66,2.28,directionalLights[0].color.g)');
+    expect(wall).toContain('returnFlux *= altitude*(1.44-.39*sideSun + daylight*(.75-.14*sideSun))');
+    expect(wall).toContain('returnFlux += (.079 + .415*altitude*daylight)*hemisphereLights[0].skyColor');
     expect(wall).toContain('reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux');
     // No inverse pigment gain, additional texture taps or replacement colour.
     expect(wall).not.toMatch(/diffuseColor(?:[.][rgba]+)?\s*[*+/-]?=|\/\s*(?:max\([^;]*)?diffuseColor|texture\w*\(|meadowNoise\(/);
