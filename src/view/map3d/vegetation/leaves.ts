@@ -51,7 +51,8 @@ export function leafPaint(): THREE.DataTexture {
 }
 
 /** Linear lighting responses, sampled together. R is the existing folded
- * leaf relief, G is a five-lobed blossom cup and B is longitudinal bark.
+ * leaf relief, G is a five-lobed blossom cup and B is longitudinal bark,
+ * and the spare alpha channel carries evergreen needle relief.
  * No palette is encoded here. Wrap the neighbours of border cells as well. */
 export function crownLight(leaves: THREE.DataTexture) {
   const size = leaves.image.width, source = leaves.image.data as Uint8Array;
@@ -67,7 +68,13 @@ export function crownLight(leaves: THREE.DataTexture) {
       data[4*i] = source[i]!;
       data[4*i+1] = Math.round(source[i]! * .59);
       data[4*i+2] = Math.round(134 + 17*ridge - 99*crack*crack + 5*Math.sin(56*u+lean));
-      data[4*i+3] = 255;
+      // Overlapping pairs of needles on off-centre sprays. A slight
+      // warp avoids a regular chevron across the entire conifer.
+      const branch = 5*u+.42*Math.sin(4*v)+.29*Math.sin(v+2*u);
+      const edge = Math.abs(Math.sin(branch));
+      const needle = 15*v-3*edge+.76*Math.sin(2*u+v)+.6*Math.cos(3*v-u);
+      const facet = Math.sin(needle)+.35*Math.cos(needle*2-1.3);
+      data[4*i+3] = Math.round(144-26*edge+34*facet+10*Math.cos(3*u+4*v));
     }
   }
   for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) {
