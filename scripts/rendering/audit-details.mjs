@@ -2,7 +2,8 @@
 // Only use the original PNGs for colour measurements. MP4 frames are a visual aid.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {readFileSync,writeFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {readFileSync,readdirSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
@@ -13,6 +14,16 @@ assert(Number.isInteger(end)&&end>=63)
 const stem=(round,lens)=>join(root,'visual-regression','audit'+round,lens+'-hq')
 const read=file=>JSON.parse(readFileSync(file+'.json'))
 const results=[]
+const prior=end===67?'66c':end-1
+const jets=end>=67?[
+  ['F-side',[1045,630,1165,688],[[1085,684],[1085,685],[1110,672],[1110,673],[1130,662],[1130,663],[1110,676],[1110,677]],'lip'],
+  ['K-focus',[744,247,839,313],Array.from({length:10},(_,i)=>[[782,275+i],[783,275+i]]).flat(),'jets'],
+  ['J-focus',[430,252,574,335],[],'stall'],
+  ['J-focus',[884,308,944,353],[],'panel'],
+  ['J-focus',[810,305,878,356],[],'basket'],
+  ['G-focus',[832,318,905,370],[],'basket'],
+  ['L-focus',[517,586,709,688],[],'food'],
+]:[]
 const details=end>=65 ? [
   ['E-medium',[574,240,677,299],[]],
   ['C-player',[321,546,368,562],[]],
@@ -24,6 +35,7 @@ const details=end>=65 ? [
   ['I-focus',[763,337,791,391],[],'logs'],
 ] : []
 for(const [lens,rect,points,region] of [
+  ...jets,
   ...details,
   ['E-focus',[556,262,715,374],[]],
   ['K-focus',[732,126,888,347],[[829,160],[834,160],[839,160],[782,286],[783,286],[782,299],[783,299]]],
@@ -36,7 +48,7 @@ for(const [lens,rect,points,region] of [
   const [x0,y0,x1,y1]=rect
   const left=x0-32,top=y0-32,width=x1-x0+64,height=y1-y0+64
   let previous,base,changed=0,maxError=0
-  for(const [i,n] of [end-1,end].entries()){
+  for(const [i,n] of [prior,end].entries()){
     const file=stem(n,lens),meta=read(file)
     assert(meta.width===1280&&meta.height===720&&!meta.lite&&meta.mode==='hq')
     if(previous)for(const k of ['map','objects','view','time','matrix','projection','renderer','profile']){
@@ -84,7 +96,7 @@ for(const [lens,rect,points,region] of [
 // Keep the grass gap visible in the evidence when removing the synthetic cap.
 const steps=[]
 const original=stem(51,'E-focus').replace(/-hq$/,'-classic')
-for(const [i,file] of [original,stem(end-1,'E-focus'),stem(end,'E-focus')].entries()){
+for(const [i,file] of [original,stem(prior,'E-focus'),stem(end,'E-focus')].entries()){
   const meta=read(file)
   for(const k of ['objects','matrix','projection','width','height','time','renderer']){
     assert.deepEqual(meta[k],read(original)[k])
@@ -115,3 +127,35 @@ await sharp({create:{width:1006,height:276,channels:3,background:'#102723'}})
     input:await sharp(input,{raw}).resize(124,136,{kernel:'nearest'}).png().toBuffer()}))))
   .png().toFile(join(out,'I-motion-pair-'+end+'.png'))
 writeFileSync(join(out,'details-R'+end+'.json'),JSON.stringify(results,null,2))
+
+
+// Store content digests before any resizing, compression or layout. A
+// byte difference is a prompt for RGB or frame analysis, not a score.
+if(end>=67){
+  const folder=n=>join(root,'visual-regression','audit'+n)
+  const digest=(n,f)=>createHash('sha256').update(readFileSync(join(folder(n),f))).digest('hex')
+  const records=[]
+  for(const suffix of ['-classic.png','-hq.png','-hq.mp4']){
+    const video=suffix.endsWith('mp4')
+    const from=video?end-1:prior
+    const files=n=>readdirSync(folder(n)).filter(name=>name.endsWith(suffix)).sort()
+    const names=files(end)
+    assert.deepEqual(names,files(from))
+    assert.equal(names.length,video?12:32)
+    for(const name of names){
+      const meta=name.slice(0,-4)+(video?'-video':'')
+      const {sha:a,...before}=read(join(folder(from),meta))
+      const {sha:b,...after}=read(join(folder(end),meta))
+      // Captures have different performance metadata. Video frame
+      // poses and sample times, on the other hand, must all match.
+      if(video)assert.deepEqual(after,before,name)
+      else for(const k of ['map','view','mode','time','width','height','matrix','projection','profile']){
+        assert.notEqual(after[k],undefined)
+        assert.deepEqual(after[k],before[k],name+' '+k)
+      }
+      const previous=digest(from,name),current=digest(end,name)
+      records.push({name,from,end,versions:[a,b],previous,current,identical:current===previous})
+    }
+  }
+  writeFileSync(join(out,'capture-hashes-R'+end+'.json'),JSON.stringify(records,null,2))
+}

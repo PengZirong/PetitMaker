@@ -74,8 +74,12 @@ try{
       const commit=execFileSync('git',['rev-parse','HEAD'],{cwd:worktrees[i],encoding:'utf8'}).trim()
       assert.equal(f.sha,commit)
       const endpoint=rounds[i]==='intermediate'?n:rounds[i]
-      const shot=read(join(root,'..','audit'+endpoint,key+'-medium-hq'))
-      if((middle||start!==n-1)&&rounds[i]!=='intermediate')assert.equal(f.sha,shot.sha)
+      const label=endpoint===66 && n>=67 ? '66c' : endpoint
+      const shot=read(join(root,'..','audit'+label,key+'-medium-hq'))
+      if(label==='66c'&&f.sha!==shot.sha){
+        assert.match(shot.sha,/^[a-f0-9]{40}$/)
+        execFileSync('git',['diff','--exit-code','--quiet',shot.sha,commit,'--','.',':(exclude)docs/rendering',':(exclude)scripts/rendering'],{cwd:worktrees[i]})
+      }else if((middle||start!==n-1)&&rounds[i]!=='intermediate')assert.equal(f.sha,shot.sha)
       for(const k of ['map','objects','view','time','renderer','width','height','matrix','projection','mode','lite']){
         assert.notEqual(f[k],undefined)
         assert.deepEqual(f[k],frames[0][k],key+' '+k)

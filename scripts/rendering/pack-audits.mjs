@@ -6,7 +6,7 @@ import {existsSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 
-const end=Number(process.argv[2]||66)
+const end=Number(process.argv[2]||68)
 assert(Number.isInteger(end)&&end>=62)
 const files=new Set()
 const add=(path)=>{
@@ -21,7 +21,7 @@ collect('artifacts/twelve',/\.json$/)
 collect('artifacts/catalog-audit',/^(?:catalog|dry-land-R\d+|seam-R\d+|banks-R\d+|water-R\d+|falls-R\d+)\.json$/)
 collect('artifacts/catalog-audit',new RegExp('-60-61-'+end+'[.]png$'))
 if(end>=63){
-  for(let n=63;n<=Math.min(end,66);n++){
+  for(let n=63;n<=Math.min(end,68);n++){
     add('artifacts/catalog-audit/details-R'+n+'.json')
     collect('artifacts/catalog-audit',new RegExp('-pair-'+n+'[.]png$'))
   }
@@ -39,7 +39,7 @@ if(end>=63){
 for(const n of [51,57])collect(join(base,'audit'+n),/\.json$/)
 for(let n=58;n<=end;n++){
   add('artifacts/PetitMaker-R'+n+'-review.json')
-  const timing=n<=60?58:n===64?63:n===66?65:n
+  const timing=n<=60?58:n===64?63:n===66?65:n===68?67:n
   const pairs=join(base,'audit-pairs'+timing)
   const retry=join(base,'audit-pairs'+n+'-reverse')
   if(existsSync(retry))collect(retry,/^[A-L](?:-bindings)?[.]json$/)
@@ -50,7 +50,7 @@ for(let n=58;n<=end;n++){
     add(join(pairs,key+'-bindings.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
     const samples=raw.series[raw.rounds.indexOf(n)]
-    const count=[63,65].includes(timing)?6:8
+    const count=[63,65,67].includes(timing)?6:8
     assert.equal(samples.length,count)
     assert.equal(raw.classic.times.length,count)
     if(count===6){
@@ -61,6 +61,13 @@ for(let n=58;n<=end;n++){
       add(join(pairs,'R'+(timing-1),key+'-medium-classic-roads.json'))
     }
   }
+  if(n===68){
+    collect(join(base,'audit68-trial'),/^F-medium-(?:hq\.json|hq\.png|fade-control\.png)$/)
+    collect('artifacts/catalog-audit',/^closed-R68(?:-trial\.patch|-probe\.patch|\.json)$/)
+    add('artifacts/catalog-audit/shell-rejection.json')
+    add(join(base,'audit67','F-medium-hq.png'))
+  }
+  if(n>=67)add('artifacts/catalog-audit/capture-hashes-R'+n+'.json')
   if(n===66){
     collect(join(base,'audit66-direct'),/\.json$/)
     for(const trial of [66,67])collect(join(base,'audit'+trial+'-clock'),/\.json$/)
@@ -69,7 +76,7 @@ for(let n=58;n<=end;n++){
     add('artifacts/catalog-audit/road-clock-66c.json')
   }
   if(n===65)collect(join(base,'audit65-shelf-control'),/\.json$/)
-  if(n>=65&&n<=66)add('artifacts/catalog-audit/tree-geometry-R'+n+'.json')
+  if(n>=65&&n<=68)add('artifacts/catalog-audit/tree-geometry-R'+n+'.json')
   collect(join(base,'audit'+n),/\.json$/)
 }
 const stem='artifacts/PetitMaker-R58-R'+end+'-data'

@@ -4,10 +4,12 @@ import {execFileSync} from 'node:child_process'
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import sharp from 'sharp'
+import {auditPrograms} from './audit-programs.mjs'
 import {compare as compareRoads} from './audit-road-bindings.mjs'
 
 const [version,selection='ABCDEFGHIJKL']=process.argv.slice(2)
 const n=Number(version)
+const prior=n===67?'66c':n-1
 assert(n>=52 && Number.isInteger(n))
 const root=process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const stage=process.env.ARTIFACTS || 'artifacts'
@@ -201,6 +203,11 @@ for(const key of selection){
         }).join(' · ')+'</p>'
       }
     }
+    if(n>=67){
+      const check=auditPrograms(root,n,key)
+      audit.programs=check
+      paintNote+='<p>检查链接着色器中记录到的顶点色与漫反射颜色赋值行。'+check.equalModels+' 组物件和 '+check.equalRoads+' 批道路与 Classic 一致，差异 '+check.changed+' 项，未观测 '+check.unobserved+' 项。道路边缘覆盖率单独处理。源代码行比较不检查实际分支、受光和最终像素。</p>'
+    }
     if(n>=63){
       const live=(round,mode)=>{
         const file=join(root,'audit-pairs'+(process.env.TIMING||n),'R'+round,key+'-medium-'+mode)
@@ -220,6 +227,16 @@ for(const key of selection){
         assert.equal(frame.sha,hq.sha)
         assert.deepEqual(ids(frame),ids(hq))
         assert.deepEqual(frame.errors,hq.errors)
+      }
+      if(n>=67){
+        const clocked=hq.roads.filter(r=>r.clock?.gpu!=null)
+        const shot=read(join(root,'audit'+n,key+'-medium-hq'))
+        for(const r of clocked){
+          assert.equal(r.clock.bound,true)
+          assert.equal(r.clock.gpu,shot.time)
+        }
+        audit.roadClocks={measured:clocked.length,total:hq.roads.length,expected:shot.time}
+        paintNote+='<p>中景读取道路着色器的云影时钟，'+clocked.length+' / '+hq.roads.length+' 批读到场景时间 '+shot.time+' 秒。</p>'
       }
       const flags=new Set()
       for(const id of result.changedSurfaces){
@@ -243,20 +260,30 @@ for(const key of selection){
   if(perf&&existsSync(supplement+'.json')){
     const extra=read(supplement)
     const baseline=extra.rounds[0]
+    const baseLabel=baseline===66&&n>=67?'66c':baseline
     assert(Number.isInteger(baseline)&&baseline>=51&&baseline<n)
     assert.deepEqual(extra.rounds,[baseline,n])
     assert.deepEqual(extra.launch,[n,baseline])
     assert.equal(extra.key,key)
     for(const field of ['calls','triangles']){
-      const first=read(join(root,'audit'+baseline,key+'-medium-hq'))
+      const first=read(join(root,'audit'+baseLabel,key+'-medium-hq'))
       assert.deepEqual(extra[field],[first[field],evidence[0][field][1]])
-      if(baseline!==n-1)assert.deepEqual(extra.sha,[first.sha,evidence[0].versions[1]])
+      if(baseline!==n-1){
+        const timed=read(timing)
+        const idx=timed.rounds.indexOf(baseline)
+        const revision=idx>=0?timed.sha[idx]:first.sha
+        assert.deepEqual(extra.sha,[revision,evidence[0].versions[1]])
+        if(revision!==first.sha){
+          for(const id of [revision,first.sha])assert.match(id,/^[a-f0-9]{40}$/)
+          execFileSync('git',['diff','--exit-code','--quiet',first.sha,revision,'--','.',':(exclude)docs/rendering',':(exclude)scripts/rendering'])
+        }
+      }
     }
     assert.equal(extra.series[0].length,extra.series[1].length)
     const [a,b]=extra.medians
     const change=100*(b/a-1)
     perf.reverse=extra
-    repeat='<p>另批复测 · 反转进程启动及首对顺序<br>R'+baseline+' 中位 '+a.toFixed(1)+' 毫秒　R'+n+' 中位 '+b.toFixed(1)+
+    repeat='<p>另批复测 · 反转进程启动及首对顺序<br>R'+baseLabel+' 中位 '+a.toFixed(1)+' 毫秒　R'+n+' 中位 '+b.toFixed(1)+
       ' 毫秒<br>变化 '+(change>0?'+':'')+change.toFixed(1)+'%　'+extra.comparisons[0].wins+'/'+extra.series[0].length+' 次更快。两批分别统计。</p>'
   }
   const data=[]
@@ -326,7 +353,7 @@ for(const key of selection){
         assert.equal((await metrics(file(n),control)).changed,inland.changed)
       }
     }
-    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,inland,shelf,fade,direct,stats:await metrics(file(n),file(n-1))})
+    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,inland,shelf,fade,direct,stats:await metrics(file(n),file(prior))})
   }
   if(n===66)paintNote+='<p>本轮主图先开 Classic，再切高清。另按 R65 顺序直接打开高清。各机位依次为直接打开两版的差异像素数、本版两种顺序的差异像素数和最大通道差。<br>'+
     data.map(({view,direct:d})=>view+'　'+d.previous.changed+' / '+d.switched.changed+' / '+d.switched.maxError).join('　·　')+'。</p>'
@@ -358,7 +385,7 @@ for(const key of selection){
     '<p>点击图片切换原尺寸。转镜为确定时钟下采集的 8 帧，不能反映实时帧率。</p>'+
     paintNote+inventory+'<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
     (perf?'<p>完整档同步读回（毫秒）<br>Classic　'+perf.classic.times.map(t=>t.toFixed(1)).join(' · ')+
-    '<br>R'+(n-1)+'　'+perf.previousTimes.map(t=>t.toFixed(1)).join(' · ')+
+    '<br>R'+prior+'　'+perf.previousTimes.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+n+'　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
     repeat+'<h3>优先调整</h3><ul>'+review.priorities.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div><ul>'+review.observations.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div></section>'
 }
@@ -368,7 +395,7 @@ const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="
 </style><main id="top"><small>PETITMAKER　/　R${n}　·　资产一致性复核</small><h1>原版、玩家实机与高清预览</h1>
 <p>已复评 ${list.length} 景，${list.filter(d=>d.score>=95).length} 景达到 95 分。九项独立目测评分按项目权重汇总，缺测项不计入分母。评分反映本轮内部判断。玩家图来自其他存档，仅供构图、光影和细节参考。后三列来自相同地图、相机矩阵、投影、时钟与分辨率。</p>
 <p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回'+list[0].perf.times.length+'次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
-<div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+(n-1)+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+<div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+prior+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
 ${terrainNote}${bankNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
 const target=join(stage,'PetitMaker-R'+n+(process.env.PRELIMINARY?'-progress':'-review'))
 writeFileSync(target+'.json',JSON.stringify({weights,dims,terrain,banks,optics,list},null,2))

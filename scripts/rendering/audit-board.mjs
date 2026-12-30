@@ -6,6 +6,7 @@ import sharp from 'sharp'
 
 const [round='52', selection='ABCDEFGHIJKL'] = process.argv.slice(2)
 const current = Number(round)
+const previous = current===67?'66c':current-1
 assert(Number.isInteger(current) && current > 51)
 const root = process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const maps = process.env.SCENES || 'artifacts/twelve'
@@ -38,12 +39,12 @@ for(const key of selection){
   const counts={}
   for(const o of saved)counts[o.catalogId]=(counts[o.catalogId]??0)+1
   const evidence=[]
-  const headings=['玩家实机  ·  异图参考','Classic  ·  原版','R'+(current-1)+'  ·  高清','R'+current+'  ·  高清']
+  const headings=['玩家实机  ·  异图参考','Classic  ·  原版','R'+previous+'  ·  高清','R'+current+'  ·  高清']
   headings.forEach((s,i)=>sheet.push(label(s,x(i),68,26,i===3?'#ffd592':'#e9f6ed')))
   for(const [i,view] of shots.entries()){
     const ref=refs[i], base=key+'-'+view+'-'
     const path=(n,mode)=>join(root,'audit'+n,base+mode)
-    const stock=path(51,'classic'), prior=path(current-1,'hq'), next=path(current,'hq')
+    const stock=path(51,'classic'), prior=path(previous,'hq'), next=path(current,'hq')
     const [classic,before,after]=[stock,prior,next].map(read)
     assert.equal(classic.mode,'classic')
     assert.equal(after.mode,'hq')

@@ -41,7 +41,7 @@ for(const key of 'ABCDEFGHIJKL'){
         const entry=board.evidence.find(v=>v.view===view)
         assert.equal(entry.ref,ref)
         assert.equal(entry.versions[1],actual.sha)
-        assert.equal(entry.versions[0],ids.at(-1))
+        assert.equal(entry.versions[0],n===67?read(join(visual,'audit66c',key+'-'+view+'-hq')).sha:ids.at(-1))
       }
       ids.push(actual.sha)
       files.push(await thumb(file))
@@ -55,7 +55,7 @@ for(const key of 'ABCDEFGHIJKL'){
       assert.equal(check.previous,ids[66-51])
       fixed=await thumb(patch)
     }
-    shots.push({view,ref,ids,files,direct,fixed,after:check?.after.count})
+    shots.push({view,ref,ids,files,direct,fixed,patch:check?.sha,after:check?.after.count})
   }
   const rows=reviews.map(({list,terrain},i)=>{
     const {score,scores,perf,observations,audit,data}=list.find(x=>x.key===key)
@@ -64,6 +64,10 @@ for(const key of 'ABCDEFGHIJKL'){
     const material=audit.materials
     const dry=terrain?.find(x=>x.round===i+52)?.hq
     const check=material&&dry?{groups:material.groups,changed:material.changes.length,dry,banks:banks.get(i+52)}:undefined
+    if(check&&audit.programs){
+      const {equalModels,equalRoads,changed,unobserved}=audit.programs
+      check.programs={equalModels,equalRoads,changed,unobserved,clocks:audit.roadClocks}
+    }
     if(check&&audit.roads){
       const {solid,flags,batches,errors,changedTransforms}=audit.roads
       check.roads={solid,flags,batches:batches.length,errors:errors.length,changedTransforms:changedTransforms.length}
@@ -128,12 +132,13 @@ function show(){
  }
  el('grid').replaceChildren();
  const titles=['玩家实机 · 异图参考 '+shot.ref,'Classic · 原版','R'+(round-1)+' · 上一版','R'+round+' · 本轮'];
+ if(round===67)titles[2]='R66c · 上一版';
  [0,1,round-50,round-49].forEach((j,i)=>{
   const f=document.createElement('figure'),cap=document.createElement('figcaption'),img=new Image();
   if(i===3&&round===66)titles[i]=['R66 · Classic 切高清','R66 · 直开高清','R66c · 时钟修复后切高清'][mode];
-  cap.textContent=titles[i];img.src=i===3&&round===66?[shot.files[j],shot.direct,shot.fixed][mode]:shot.files[j];img.alt=scene.name+' '+labels[shot.view]+' '+titles[i];f.append(cap,img);el('grid').append(f)
+  cap.textContent=titles[i];img.src=i===2&&round===67?shot.fixed:i===3&&round===66?[shot.files[j],shot.direct,shot.fixed][mode]:shot.files[j];img.alt=scene.name+' '+labels[shot.view]+' '+titles[i];f.append(cap,img);el('grid').append(f)
  });
- el('source').textContent='高清渲染提交　'+shot.ids[round-52].slice(0,8)+'　→　'+shot.ids[round-51].slice(0,8);
+ el('source').textContent='高清渲染提交　'+(round===67?shot.patch:shot.ids[round-52]).slice(0,8)+'　→　'+shot.ids[round-51].slice(0,8);
  el('heading').textContent=scene.name+' · R'+round+'　'+review.score.toFixed(2)+' / 100';
  el('timing').replaceChildren();
  for(const r of scene.rows){
@@ -152,12 +157,16 @@ function show(){
    const {solid,batches,errors,flags,changedTransforms}=check.roads;
    el('proof').textContent+='　中景道路层 '+batches+' 批，额外实体 '+solid+' 个三角形，异常 '+errors+' 项。物件实例矩阵差异 '+changedTransforms+' 组。'+(flags.length?'扩展检查差异字段 '+flags.join('、')+'。':'');
  }
+ if(check?.programs){
+   const {equalModels,equalRoads,changed,unobserved,clocks}=check.programs;
+   el('proof').textContent+='　着色器颜色赋值行相同的物件有 '+equalModels+' 组，道路有 '+equalRoads+' 批，差异 '+changed+' 项，未观测 '+unobserved+' 项。道路云影时钟读数与场景时间相符 '+clocks.measured+' / '+clocks.total+' 批。';
+ }
  if(control)el('proof').textContent+='　'+labels[shot.view]+'将 '+control.batches+' 批内陆地块切回完整岸线着色重绘，'+control.pixels+' 个像素中有 '+control.changed+' 个不同。最大通道差为 '+control.maxError+'。';
  if(round===66){
   const proof=review.switches[shot.view];
   el('proof').textContent+='　恢复 '+proof.batches+' 组目录物件的近镜淡出计算，差异 '+proof.fade+' 像素。R66 Classic 与 R51 Classic 差 '+proof.classic+' 像素。切换模式会使部分道路云影停在旧时刻，单项修复另见报告。';
  }
- el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+test.rounds[0]+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
+ el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+(test.rounds[0]===66&&round>=67?'66c':test.rounds[0])+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
  el('reasons').replaceChildren();
  review.observations.forEach((o,i)=>{
   const d=document.createElement('details'),summary=document.createElement('summary'),p=document.createElement('p');
