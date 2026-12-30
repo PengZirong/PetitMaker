@@ -12,7 +12,8 @@ import { blossomKey, bonfireKey, campCraft, marketStall, outingCraft } from './o
 import { basketMaterial, poseBasket } from './basket';
 import { DAISIES, gardenCraft } from './garden-craft';
 import { districtLandmark } from './district';
-import { detailedModel, remodelOnly, structuralGroup } from './craft';
+import { stockLight } from './stock-light';
+import { detailedModel, structuralGroup } from './craft';
 import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
 import type { createLoader, Replacement } from './gltf';
 
@@ -21,6 +22,21 @@ const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?ur
 /** Preview-owned variants. Original groups, including joined shapes, keep their placement and
  * ownership. A missing, loading or failed external model continues to use the local catalog. */
 export class AssetLayer {
+  private stock = new Map<string,{source:THREE.Material; material:THREE.Material}>();
+  private illuminate(key:string, source:THREE.Material | THREE.Material[]) {
+    if (Array.isArray(source)) return source;
+    const cache = this.stock.get(key);
+    if (cache?.source === source) return cache.material;
+    if (cache) {
+      cache.material.dispose();
+      this.stock.delete(key);
+    }
+    const material = stockLight(key,source,this.breeze);
+    if (material === source || Array.isArray(material)) return this.catalogLight.material(key,source);
+    this.stock.set(key,{source, material});
+    return material;
+  }
+
   private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
   private catalogLight = new CatalogLighting();
   private materials = new Map<Surface, THREE.Material>();
@@ -129,7 +145,11 @@ export class AssetLayer {
     for (const [key, group] of groups) {
       // Restore stock geometry, shadows and picking, including when a group is
       // culled. Light only the original surfaces of full-quality visible groups.
-      if (!remodel && remodelOnly(key)) {
+      const flower = gardenFlower(key);
+      if (!flower && !structuralGroup(key)) continue;
+      // Even a locally generated LOD can change slat counts, open a tent
+      // or omit authored petals. Restrict every variant to explicit opt-in.
+      if (!remodel) {
         const {mesh} = group;
         const original = this.originals.get(group) ?? mesh.material;
         if (mesh.geometry !== group.geo) {
@@ -142,13 +162,15 @@ export class AssetLayer {
           mesh.raycast = pick;
           this.pickers.delete(mesh);
         }
-        mesh.material = mesh.count && distance < 86 ? this.catalogLight.material(key,original) : original;
+        if (flower) this.flowerShadows.update(mesh,false);
+        if (key==='m:'+DAISIES) this.basketShadows.update(mesh,false);
+        mesh.material = mesh.count && distance < 86 ? this.illuminate(key,original) : original;
+        if (key === bonfireKey && this.breeze.value.y && mesh.material !== original) this.animated = true;
         if (mesh.material !== original) this.originals.set(group,original);
         else this.originals.delete(group);
         continue;
       }
-      const flower = gardenFlower(key);
-      if (!group.mesh.count || (!flower && !structuralGroup(key))) continue;
+      if (!group.mesh.count) continue;
       let range = distance;
       if (eye && distance < 64) {
         let squared = Infinity;
@@ -250,6 +272,8 @@ export class AssetLayer {
     }
     this.originals.clear();
     this.catalogLight.dispose();
+    for (const {material} of this.stock.values()) material.dispose();
+    this.stock.clear();
     for (const geo of this.detailed.values()) geo?.dispose();
     for (const mat of this.solids.values()) mat.dispose();
     this.solids.clear();

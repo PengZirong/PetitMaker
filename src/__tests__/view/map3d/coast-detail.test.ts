@@ -67,13 +67,13 @@ it('keeps the three flowering shoots in both meshes and restores the fade near t
     mesh.name = key;
     mesh.setMatrixAt(0,new THREE.Matrix4());
     const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
-    layer.update(groups,18,new THREE.Vector3(0,18,0));
+    layer.update(groups,18,new THREE.Vector3(0,18,0),55,true);
     const mid = mesh.geometry;
     expect(mesh.material.customProgramCacheKey()).toBe('solid-garden-flower-v4');
-    layer.update(groups,2,new THREE.Vector3(0,1,0));
+    layer.update(groups,2,new THREE.Vector3(0,1,0),55,true);
     expect(mesh.geometry).not.toBe(mid);
     expect(mesh.material.customProgramCacheKey()).toBe('garden-flower-v4');
-    layer.update(groups,18,new THREE.Vector3(0,18,0));
+    layer.update(groups,18,new THREE.Vector3(0,18,0),55,true);
     expect(mesh.geometry).toBe(mid);
     layer.dispose();
     expect(mesh.geometry).toBe(geo);

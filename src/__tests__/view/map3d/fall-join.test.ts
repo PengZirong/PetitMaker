@@ -69,6 +69,39 @@ describe('adjacent waterfall profiles', () => {
     }
   });
 
+  it('carries one discharge profile through a lip step while keeping the two real landings', () => {
+    const state = terrainOf(['M1 M1 M1 M1 M1', 'M1 W1 W1 W1 M1', '. W0 . W0 .']);
+    const sheets: FallSheet[] = [];
+    const { fall } = buildChunkTerrain(state,0,0,true,true,s => sheets.push(s));
+    const geo = toGeometry(fall,'fall');
+    fallField(geo,sheets);
+    const position = geo.getAttribute('position'), pulse = geo.getAttribute('aPulse');
+    const recessed = sheets.find(s => s.joins?.length === 2)!;
+    const peers = sheets.filter(s => s !== recessed && s.out[1] === 1);
+    expect(peers).toHaveLength(2);
+    for (const neighbour of peers) {
+      const lip = [recessed.a[0], recessed.b[0]].find(x => x === neighbour.a[0] || x === neighbour.b[0])!;
+      const end = (s: FallSheet) => s.foot![s.a[0] === lip ? 0 : s.foot!.length-1]!;
+      const advance = end(neighbour)[1] - end(recessed)[1];
+      expect(recessed.source).toBe(neighbour.source);
+      expect(recessed.landing).toBeGreaterThan(neighbour.landing);
+      expect(advance).toBeGreaterThan(0);
+      expect(advance).toBeLessThan(neighbour.a[1] - recessed.a[1]);
+      const flow = new Set<number>();
+      for (const s of [recessed, neighbour]) {
+        let landing = Infinity;
+        for (let i = s.start; i < s.end; i++) {
+          if (position.getX(i) !== lip) continue;
+          flow.add(pulse.getX(i));
+          if (!pulse.getZ(i)) landing = Math.min(landing, position.getY(i));
+        }
+        expect(landing).toBeCloseTo(s.landing, 6);
+      }
+      expect(flow.size).toBe(1);
+    }
+    geo.dispose();
+  });
+
   it('anchors foam to tucked corners and both sides of a stepped jet without extra spray quads', () => {
     const state = terrainOf(['M1 M1 M1 M1 M1', 'M1 W1 W1 W1 M1', '. W0 . W0 .']);
     const sheets: FallSheet[] = [];

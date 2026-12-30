@@ -38,13 +38,15 @@ const crownInputs = /* glsl */ `
 `;
 const relief = /* glsl */ `
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
-  vec3 shade = texture2D(uLeafPaint,vBranch.zy).rgb * weights.x
-    + texture2D(uLeafPaint,vBranch.xz).rgb * weights.y
-    + texture2D(uLeafPaint,vBranch.xy).rgb * weights.z;
-  float paintLight = mix(shade.r,shade.g,vTreeLight.y) * 1.91;
+  vec4 shade = texture2D(uLeafPaint,vBranch.zy) * weights.x
+    + texture2D(uLeafPaint,vBranch.xz) * weights.y
+    + texture2D(uLeafPaint,vBranch.xy) * weights.z;
+  float paintLight = mix(mix(shade.r,shade.a,vLeafPaint.y),shade.g,vTreeLight.y) * 1.91;
   float shelter = vTreeLight.x;
-  outgoingLight *= mix(.72,1.28,shelter) * mix(1.,shade.b*1.91,vTreeLight.z);
-  outgoingLight -= reflectedLight.indirectDiffuse * (.39*(1.-shelter));
+  // Retain reflected sky underneath the canopy and bounce from the
+  // ground on sheltered wood. Leaf occlusion must not blacken the bark.
+  outgoingLight *= mix(.78,1.23,shelter) * mix(1.,shade.b*1.97,vTreeLight.z);
+  outgoingLight += reflectedLight.indirectDiffuse * (.42*vTreeLight.z-.23*(1.-shelter));
   outgoingLight = max(vec3(0.),outgoingLight);
 `;
 
@@ -53,7 +55,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v14-' + Number(!!fade) + '-' + Number(catalog);
+  mat.customProgramCacheKey = () => 'vegetation-v15-' + Number(!!fade) + '-' + Number(catalog);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -101,9 +103,12 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vFoliage = smoothstep(.0,.015,aFlex);
       ${catalog ? /* glsl */ `
       vTreeLight = aTreeLight;
+      vLeafPaint.y = aLeafPaint.y;
       vPlanes = normal*normal;
       vPlanes *= vPlanes;
-      vBranch = position * aLeafPaint.x * vec3(.47,.39,.47) + vec3(variant,.37*variant,.74*variant);
+      // Vary the scale of the relief, never the tree's scale or pose.
+      vBranch = position * (aLeafPaint.x * (.86+.32*variant)) * vec3(.46,.37,.46)
+        + vec3(variant,.37*variant,.74*variant);
       ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
         // Use one hue across neighbouring flowers. The palette is tied

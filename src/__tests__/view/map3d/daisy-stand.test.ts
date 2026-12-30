@@ -22,7 +22,7 @@ it('keeps the four clumps on the shelf and uses the catalogue raycast and contac
   const pick = mesh.raycast;
   const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
   const layer = new AssetLayer({} as THREE.WebGLRenderer,createProximityFade(),()=>{});
-  layer.update(groups,14);
+  layer.update(groups,14,undefined,55,true);
   const detail = mesh.geometry;
   expect(detail).not.toBe(geo);
   expect(mesh.raycast).not.toBe(pick);

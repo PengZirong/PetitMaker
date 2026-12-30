@@ -13,17 +13,10 @@ const common = /* glsl */ `
   varying float vSeed;
 `;
 
-const flicker = /* glsl */ `
+const localSpace = /* glsl */ `
   vCamp = position;
   vFace = abs(normal);
   vSeed = fract(dot(instanceMatrix[3].xz,vec2(.228,.541)));
-  if (uHearth && color.r > .8 && position.y > .2 && uAssetWind.y > .5) {
-    float t = uAssetWind.x + vSeed*8.;
-    float q = color.g*13. + position.y*3.;
-    float tip = smoothstep(.16,1.34,position.y);
-    transformed.y += tip*(.086*sin(t*7.+q)+.035*sin(11.2*t-q));
-    transformed.xz += tip*vec2(.086*sin(t*5.2-q)+.048*sin(t*8.1+q),.071*sin(t*8.7+q));
-  }
 `;
 
 const linen = /* glsl */ `
@@ -96,18 +89,29 @@ const floral = /* glsl */ `
 
 const hearth = /* glsl */ `
   float t = uAssetWind.x*uAssetWind.y+vSeed*8.;
-  float pulse = .89+.08*sin(5.2*t)+.067*sin(8.7*t);
+  float gust = sin(5.2*t);
+  float pulse = .88+.12*gust+.08*sin(8.7*t);
   float radius = length(p.xz);
   // In the calibrated frame only the central crossbars run along X.
   bool crossbar = c.r > .3 ? vFace.x > .98 : p.y > .301 && p.y < .554;
   vec2 wood = crossbar ? p.xz : p.zx;
   float grain = texture2D(uAtlas,vec2(.66*wood.x+vSeed,p.y+wood.y*.86)).r-.5;
   if (c.r > .8 && p.y > .2) {
-    float heat = 1.-smoothstep(.29,1.33,p.y+.19*sin(t*6.+p.y*7.+c.g*13.));
-    float core = clamp(heat+.45*c.g-radius*1.05+.13*vFace.y,.0,1.);
-    outgoingLight = mix(vec3(1.36,.096,.008),vec3(1.9,.99,.16),core)*pulse;
+    // These five crossed pieces are solid kindling in the icon. Keep
+    // their ends and silhouettes stationary. Vary only incandescence
+    // around the hot centre, where several exposed faces see one another.
+    float lick = sin(9.*p.y-6.6*t+9.*c.g);
+    float plume = length(p.xz-vec2(.058*gust,.042*lick));
+    float reach = p.y+.95*plume-.083*lick;
+    float heat = 1.-smoothstep(.82,1.37,reach);
+    float focal = 1.-smoothstep(.03,.32,plume);
+    float edge = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+    float core = heat*(.45+.55*edge)*(.53+.48*focal);
+    outgoingLight *= (.54+.46*heat)*(.75+.25*edge);
+    outgoingLight += pulse*core*(vec3(1.22,.24,.026)+vec3(.65,.59,.13)*core);
   } else if (c.r > .55) {
-    outgoingLight = mix(vec3(.52,.041,.011),vec3(1.6,.41,.032),c.g*3.+.55*vFace.y)*pulse;
+    float ash = clamp(c.g*2.+.55*vFace.y,0.,1.);
+    outgoingLight += vec3(1.13,.32,.019)*pulse*ash;
   } else if (c.r > .3) {
     // Each of the six trunks has a distinct pith, ring spacing and tint.
     vec2 local = vec2(abs(wood.y)-.681, p.y-(crossbar?.429:(p.y>.55?.68:.177)));
@@ -123,11 +127,14 @@ const hearth = /* glsl */ `
     outgoingLight *= 1.-.42*grooves-.21*smoothstep(.84,1.,length(disc));
   } else {
     outgoingLight *= (1.+.5*grain)*(.79+.32*vFace.y);
-    float nearFlame = 1.-smoothstep(.24,.88,radius);
-    float ember = 1.-smoothstep(.32,1.23,p.y);
-    // The vertical ash bank shields its outer rim from the flames.
-    float exposure = c.r < .06 ? mix(.027,1.,vFace.y) : 1.;
-    outgoingLight += vec3(.83,.184,.028)*pulse*nearFlame*(.41+.59*ember)*exposure;
+    // Each log returns light on the face towards the coals. The
+    // transverse offset is measured from the log axis; the cylindrical
+    // crown receives a little, the outer bark is self-occluded.
+    float inward = 1.-smoothstep(.49,.77,abs(wood.y));
+    float axial = 1.-smoothstep(.08,.79,abs(wood.x-.051*gust));
+    float firelight = axial*(.065+.64*inward)*(.64+.36*smoothstep(.22,.62,p.y));
+    if (c.r < .06) firelight = (1.-smoothstep(.25,.61,radius))*vFace.y;
+    outgoingLight += vec3(.94,.28,.049)*pulse*firelight*(1.+.42*grain);
     // Deepen the joints where the three tiers of wood bear on one another.
     float joint = 1.-smoothstep(.06,.24,abs(abs(wood.x)-.681));
     outgoingLight *= 1.-.39*joint*(1.-smoothstep(.50,.81,p.y));
@@ -146,7 +153,7 @@ export function campMaterial(fade: ProximityFade, atlas: THREE.Texture, breeze: 
     shader.uniforms.uBlossom = {value:blossom};
     shader.uniforms.uHearth = {value:fire};
     shader.vertexShader = common + shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n'+flicker);
+      '#include <begin_vertex>\n'+localSpace);
     shader.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\nuniform sampler2D uAtlas;\n' +
       common + shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 p = vCamp;
@@ -164,8 +171,8 @@ export function campMaterial(fade: ProximityFade, atlas: THREE.Texture, breeze: 
   return mat;
 }
 
-// Only the logs and embers occlude sunlight. Collapse the five flame
-// meshes to a single point in the shadow pass so no recast is needed.
+// Omit the self-luminous centre from the shadow map. Its brightness
+// varies independently of the fixed log frame, without a shadow recast.
 export function hearthDepth() {
   const depth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
   depth.vertexColors = true;

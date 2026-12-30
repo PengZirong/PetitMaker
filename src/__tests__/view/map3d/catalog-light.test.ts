@@ -34,8 +34,18 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
     expect(shader.uniforms.uSkyTime).toBe(time);
     expect(shader.uniforms.uFadeMode).toBe(fade.uniforms.uFadeMode);
     expect(shader.vertexShader).toContain('vCatalogLocal = position;');
+    const curved = id.endsWith('-planter') || id.endsWith('-rock');
+    expect((mat as THREE.MeshLambertMaterial).flatShading).toBe(!curved);
+    expect(source.flatShading).toBe(true);
+    const normal = shader.vertexShader.match(/#include <beginnormal_vertex>\n(\{[\s\S]*?\n\})/u)?.[1] ?? '';
+    expect(Boolean(normal)).toBe(curved);
+    if (curved) {
+      expect(normal).toContain('objectNormal');
+      expect(normal).not.toMatch(/(transformed|vColor|position\s*[*+\-/]?=|color\s*[*+\-/]?=)/);
+    }
     expect(shader.vertexShader.replace('varying vec3 vCatalogLocal;\n','')
-      .replace('\nvCatalogLocal = position;','')).toBe(stock.vertexShader);
+      .replace('\nvCatalogLocal = position;','').replace(normal ? '\n'+normal : '','')).toBe(stock.vertexShader);
+    expect(shader.fragmentShader.includes('#define HQ_PIER')).toBe(id==='facility-station');
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
     expect(light).toContain('outgoingLight *=');
     expect(light).not.toMatch(/(diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor)/);

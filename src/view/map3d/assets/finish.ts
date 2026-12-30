@@ -153,7 +153,11 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       // The fourteen garden planks span the unscaled local X axis.
       // Include only their top faces, never the handrails and posts.
       float pitch = length(instanceMatrix[0].xyz)/14.;
-      vSlat = vec2(position.x*14.+7., abs(abs(position.z)-.44)<.001 && normal.y>.4 ? pitch : 0.);
+      bool boardFace = abs(abs(position.z)-.44)<.001;
+      // The light-wood uprights are the only other pale timbers. Encode
+      // side faces as negative to reuse the varying, leaving caps alone.
+      bool upright = color.r>.5 && !boardFace && abs(normal.y)<.1;
+      vSlat = vec2(position.x*14.+7.,boardFace && normal.y>.4 ? pitch : (upright ? -pitch : 0.));
       ` : ''}
       if (uFinish == 4. && abs(position.z) > .45 && abs(normal.z) > .98 && color.r > .98) {
         // End-grain coordinates in unstretched bridge space. The station at
@@ -241,7 +245,11 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       float offset = (fract(vSlat.x)-.5)*vSlat.y;
       vec2 knot = vec2(axis-.96*(cut.y-.5),offset-.10*(cut.x-.5));
       float pool = max(0.,1.-dot(knot*knot,vec2(23.,103.)));
-      if (vSlat.y>0.) {
+      if (vSlat.y<0.) {
+        // The red channel of the atlas grows along U. Wrap the two
+        // vertical faces continuously, even when the span is stretched.
+        craftUV = vec2(.51*vLocalPart.y,.94*(vLocalPart.x+vLocalPart.z));
+      } else if (vSlat.y>0.) {
         float sweep = knot.y * pool * pool;
         craftUV = vec2(axis*(.44+.25*cut.y)+cut.x, cut.y+(offset+.62*sweep)*(.71+.68*cut.x));
       }
@@ -271,12 +279,24 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       // to the entire bridge would turn even the exposed cut faces dark brown.
       ${finish === 'span' ? `
       float soften = clamp(length(fwidth(vLocalPart.xz)),.003,.085);
-      if (vSlat.y>0.) {
+      if (vSlat.y<0.) {
+        float endPost = step(6.,abs(vSlat.x-7.));
+        float aboveDeck = vLocalPart.y-.427*(1.-endPost);
+        float contact = 1.-smoothstep(.0,.14,aboveDeck);
+        float shoulder = smoothstep(.49,.65,aboveDeck);
+        grain *= .68;
+        diffuseColor.rgb *= 1.-.32*contact-.21*shoulder;
+      } else if (vSlat.y>0.) {
         float pin = length(vec2(offset,abs(axis)-.66));
         float small = 1.-smoothstep(.028,.083,soften);
         float stud = (1.-smoothstep(.012,.021+soften,pin))*small;
         float rim = smoothstep(.009,.021,pin);
         grain *= .59;
+        // Round the receiving edge of each existing gap, including
+        // the two short cuts where the ramp meets the road.
+        float edge = .472*vSlat.y-abs(offset);
+        float arris = 1.-smoothstep(.001,.018+soften,edge);
+        diffuseColor.rgb *= 1.+.28*arris*small;
         diffuseColor.rgb *= mix(vec3(.94,.86,.81),vec3(1.055,1.06,1.095),cut.x);
         diffuseColor.rgb *= 1.-.27*smoothstep(.74,.96,pool)*small;
         diffuseColor.rgb = mix(diffuseColor.rgb,mix(vec3(.51,.30,.115),vec3(.123,.062,.024),rim),stud);
@@ -387,8 +407,36 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       #ifdef USE_FOG
         float nightLight = 1.-smoothstep(.06,.22,fogColor.g);
         ${market ? `
-        // Warm bounce off the pale counter below the canopy. Keep a
-        // contact shadow at the tray and preserve the night exposure.
+        // The two original counters end at .833 and .835. Their light
+        // must still reach the posts and fabric on an empty stall.
+        if (uFinish == 14.) {
+          float side = abs(shop.x);
+          float opening = 1.-smoothstep(-.43,.39,shop.z);
+          float daylight = 1.-nightLight;
+          if (shop.y < .75) {
+            // A sheltered strip below the projecting lip. Do not draw
+            // any lines across the painted landscape on the blue stall.
+            float apron = smoothstep(.58,.748,shop.y);
+            float corner = smoothstep(.72,.86,side);
+            outgoingLight *= (1.-.35*apron)*(1.-.17*corner);
+          } else if (shop.y < .841) {
+            float edge = smoothstep(.808,.835,shop.y)*(1.-vFacing.y);
+            float bearing = 1.-smoothstep(.04,.20,length(vec2(side-.77,shop.z-.33)));
+            float blue = step(c.r,c.b);
+            float front = smoothstep(.34,.466-.05*blue,-shop.z);
+            outgoingLight *= 1.-.27*bearing-.22*(1.-opening)+.14*edge;
+            outgoingLight += reflectedLight.indirectDiffuse*(.19+.51*opening+.21*front)*daylight;
+          } else {
+            float toCloth = smoothstep(1.47,1.95,shop.y);
+            float overhead = max(0.,-dot(normal,viewMatrix[1].xyz));
+            float seam = smoothstep(1.63,1.79,shop.y)*(1.-smoothstep(1.81,1.99,shop.y));
+            float frame = smoothstep(.67,.84,side);
+            float bounce = frame*(1.-toCloth)*(.13+.09*opening)
+              + (.12*seam+.29*overhead*toCloth)*(1.-.45*frame);
+            outgoingLight += diffuseColor.rgb*vec3(1.,.88,.70)*(bounce*daylight);
+          }
+        }
+        // Optional displays also receive the return from below.
         if (uFinish == 14. && abs(shop.x)<.79 && shop.y>.84 && shop.y<1.49) {
           float lift = smoothstep(.84,1.04,shop.y)*(1.-smoothstep(1.32,1.48,shop.y));
           float fill = (.20+.12*max(0.,dot(normal,viewMatrix[1].xyz)))*lift*(1.-nightLight);

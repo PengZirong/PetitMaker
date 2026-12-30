@@ -34,6 +34,9 @@ export interface FallSheet {
   out: readonly [number, number];
   landing: number;
   top: number;
+  /** Along-flow coordinate of the unrecessed lip. Adjacent jets draw
+   * from the same upstream current even when one lip is set back. */
+  source?: number;
   /** World-space impacts from the actual columns, including ends tucked against a bank. */
   foot?: Pt[];
   /** Endpoints that meet a bank or a neighbouring jet of different reach. */
@@ -48,7 +51,7 @@ type FallJoin = { lip: Pt; landing: number };
  *  shows through it, joined to the lip by a strip of that width and closed at the ends `drop.ends` names. */
 function cascade(
   m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number],
-  drop: { landing: number; top: number; ends: readonly [boolean, boolean] }, joins?: (FallJoin | undefined)[],
+  drop: { landing: number; top: number; source: number; ends: readonly [boolean, boolean] }, joins?: (FallJoin | undefined)[],
 ): Pick<FallSheet,'foot'|'joins'> | undefined {
   let foot: Pt[] | undefined;
   let panels: FallSheet['joins'];
@@ -63,11 +66,21 @@ function cascade(
     // Follow a jet out over the lip, then break it into uneven lobes. Evaluate
     // the profile in world space so two independently meshed cells agree.
     const steps = 6, columns = 4;
-    const column = (p: Pt, impact: number, end: number) => {
+    // Where only one lip is recessed, its last half-cell bends forward
+    // towards the adjacent jet. Keep the true pool edge, tier and landing
+    // height. A bridge panel still closes the remaining physical step.
+    const setback = (k: number): number => {
+      const peer = joins[k];
+      if (!peer) return 0;
+      const p = edge[k]!;
+      return (peer.lip[0] - p[0])*out[0] + (peer.lip[1] - p[1])*out[1];
+    };
+    const startGap = setback(0), endGap = setback(1);
+    const column = (p: Pt, impact: number, end: number, gap = 0) => {
       const across = p[0] * out[1] - p[1] * out[0];
       const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
       const seed = top * 4.18 + lip * 1.82;
-      const jet = fallPulse(across, lip, top);
+      const jet = fallPulse(across, drop.source, top);
       const width = 1 - .45 * Math.abs(end);
       const reach = landingOffset(top - impact, jet) * width;
       const crown = crownOffset(top - impact, jet) * width;
@@ -77,7 +90,10 @@ function cascade(
         // jets, easing back to the original landing height and slope.
         const descent = t*t * (1 + .87*(.5-jet)*(1-t)*(1-t));
         const y = j === steps ? impact : top - (top - impact) * descent;
-        const d = FALL_PROUD + crown + (reach - crown) * t * (1.28 - .28*t);
+        // Accelerate toward the free jet after the bend. Approach only
+        // part of its setback, keeping the closure clear of the crest.
+        const sweep = gap * (.09 + .55*t*t);
+        const d = FALL_PROUD + crown + (reach - crown) * t * (1.28 - .28*t) + sweep;
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
         q[0] += (b2[0] - b1[0]) * tuck;
@@ -88,7 +104,8 @@ function cascade(
     const rows = Array.from({ length: columns + 1 }, (_, i) => {
       const u = i / columns;
       const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
-      return column(p,landing,(drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0));
+      const gap = (u < .5 ? startGap : endGap) * (2*u - 1)**2;
+      return column(p,landing,(drop.ends[0] ? 1 - u : 0) - (drop.ends[1] ? u : 0),gap);
     });
     foot = rows.map((row): Pt => [row[steps]![0], row[steps]![2]]);
     // Keep the pool edge unsplit. The pulse varies by at most .587 over
@@ -205,10 +222,11 @@ function emitWaterSide(
     }
     return false;
   }) as [boolean,boolean];
-  const profile = cascade(r.fall, edge, side.out, { landing, top: yTop, ends }, joins);
+  const source = a[0]*ox + a[1]*oz + back + FALL_PROUD;
+  const profile = cascade(r.fall, edge, side.out, { landing, top: yTop, ends, source }, joins);
   if (r.onFall && yTop > landing) {
     const foot = (p: Pt): Pt => [p[0] + ox * FALL_PROUD, p[1] + oz * FALL_PROUD];
-    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, rims, ...profile });
+    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, source, rims, ...profile });
   }
   if (r.beds) fallBacking(r, edge, { landing, tier });
 }

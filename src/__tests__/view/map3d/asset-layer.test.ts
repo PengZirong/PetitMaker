@@ -22,7 +22,7 @@ it('keeps group transforms and original calibration through changes in distance 
     mesh.name = key;
     return [key, { geo, mesh, isModel: true, capacity: 1, instances: [], boundsStale: false }];
   }));
-  layer.update(groups, 12);
+  layer.update(groups, 12,undefined,55,true);
   for (const { mesh, geo } of groups.values()) {
     expect(mesh.geometry).not.toBe(geo);
     if (mesh.name === 'm:furniture-park-bench') {
@@ -45,7 +45,7 @@ it('keeps group transforms and original calibration through changes in distance 
   expect(surfaceOf('m:decoration-hedge-fence')).toBe('hedge');
   expect(finishOf('m:bridge-plank')).toBe('timber');
   expect(finishOf('m:decoration-laneway-streetlamp')).toBe('metal');
-  layer.update(groups, 91);
+  layer.update(groups, 91,undefined,55,true);
   for (const { mesh } of groups.values()) expect(mesh.geometry.hasAttribute('aObjFade')).toBe(true);
   layer.dispose();
   for (const { mesh, geo } of groups.values()) {
@@ -233,13 +233,13 @@ it('uses projected size for the HQ lens and invalidates a changed shadow silhoue
   let changes = 0;
   const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => { changes++; });
   const eye = new THREE.Vector3(0,0,32);
-  layer.update(groups,32,eye,55);
+  layer.update(groups,32,eye,55,true);
   expect(mesh.geometry).toBe(geo);
-  layer.update(groups,32,eye,29);
-  layer.update(groups,32,eye,29);
+  layer.update(groups,32,eye,29,true);
+  layer.update(groups,32,eye,29,true);
   expect(mesh.geometry).not.toBe(geo);
   expect(changes).toBe(1);
-  layer.update(groups,32,eye,55);
+  layer.update(groups,32,eye,55,true);
   expect(mesh.geometry).toBe(geo);
   expect(changes).toBe(2);
   layer.dispose();
@@ -333,4 +333,44 @@ it('keeps the streetlamp catalogue palette at the base, shade, glass and finial'
   }
   expect(actual).toEqual(expected);
   detail.dispose();
+});
+
+it('keeps authored geometry at all distances and restores hidden opt-in variants and depth casters', async () => {
+  const ids = ['bridge-plank','flower-rose','flower-violet','flower-daisy-yellow','building-myhouse',
+    'building-peach-cabin','decoration-laneway-streetlamp','decoration-green-street-patio-umbrella',
+    'greenery-colorful-daisy-box','furniture-daisy-flower-stand','furniture-bazaar-stall',
+    'furniture-park-bench','decoration-wildwood-bonfire','decoration-floradise-tent','decoration-meadow-nap-tent'];
+  await loadModels(ids);
+  const layer = new AssetLayer({} as THREE.WebGLRenderer, createProximityFade(), () => {});
+  const mat = new THREE.MeshLambertMaterial({vertexColors:true});
+  const depth = new THREE.MeshDepthMaterial();
+  const groups = new Map(ids.map(id => {
+    const key = 'm:'+id;
+    const geo = groupModelGeometry(key,'full')!;
+    const mesh = new THREE.InstancedMesh(geo,mat,1);
+    mesh.name = key;
+    mesh.customDepthMaterial = depth;
+    return [key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false,pick:mesh.raycast}];
+  }));
+  for (const range of [10,32,96,10]) {
+    layer.update(groups,range);
+    for (const {mesh,geo,pick} of groups.values()) {
+      expect(mesh.geometry).toBe(geo);
+      expect(mesh.customDepthMaterial).toBe(depth);
+      expect(mesh.raycast).toBe(pick);
+    }
+  }
+  layer.update(groups,9,undefined,55,true);
+  for (const {mesh} of groups.values()) mesh.count = 0;
+  layer.update(groups,9);
+  for (const {mesh,geo,pick} of groups.values()) {
+    expect(mesh.geometry).toBe(geo);
+    expect(mesh.material).toBe(mat);
+    expect(mesh.customDepthMaterial).toBe(depth);
+    expect(mesh.raycast).toBe(pick);
+    mesh.dispose();
+  }
+  layer.dispose();
+  mat.dispose();
+  depth.dispose();
 });

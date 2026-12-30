@@ -32,7 +32,7 @@ it('poses the bouquet identically for colour and depth, leaving the wooden base 
   mesh.customDepthMaterial = shadow;
   const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
   const layer = new AssetLayer({} as THREE.WebGLRenderer,createProximityFade(),()=>{});
-  layer.update(groups,14);
+  layer.update(groups,14,undefined,55,true);
   const detail = mesh.geometry;
   const p = detail.getAttribute('position'), n = detail.getAttribute('normal');
   const tag = detail.getAttribute('aBouquet');
@@ -58,10 +58,10 @@ it('poses the bouquet identically for colour and depth, leaving the wooden base 
     expect(s.vertexShader).toContain('turn*transformed.xz');
     expect(s.vertexShader).toContain('.497/max(.497,length(transformed.xz))');
   }
-  layer.update(groups,35);
+  layer.update(groups,35,undefined,55,true);
   expect(mesh.geometry).toBe(geo);
   expect(mesh.customDepthMaterial).toBe(shadow);
-  layer.update(groups,14);
+  layer.update(groups,14,undefined,55,true);
   layer.dispose();
   expect(mesh.customDepthMaterial).toBe(shadow);
   expect(mesh.material).toBe(mat);

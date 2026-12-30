@@ -22,6 +22,7 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   const layer = new VegetationLayer(new THREE.Scene(), createProximityFade(), { value: 0 });
   const state = makeState();
   const material = new THREE.MeshLambertMaterial();
+  let reused = 0;
   for (const id of ids) {
     const geo = modelGeometry(id)!;
     const mesh = new THREE.InstancedMesh(geo, material, 1);
@@ -47,6 +48,19 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
     expect(light.count).toBe(geo.getAttribute('position').count);
     expect(light.array.every(x => x >= 0 && x <= 1)).toBe(true);
     expect(light.array.some(x => x > .45 && x < .96)).toBe(true);
+    if (canopy.index) {
+      const indices = canopy.index.array;
+      expect(indices.length).toBe(geo.getAttribute('position').count);
+      reused += indices.length - new Set(indices).size;
+      for (const a of Object.values(canopy.attributes)) {
+        expect(indices.every((v,i) => {
+          for (let k = 0; k < a.itemSize; k++) {
+            if (!Object.is(a.array[v*a.itemSize+k], a.array[i*a.itemSize+k])) return false;
+          }
+          return true;
+        })).toBe(true);
+      }
+    }
     expect(geo.hasAttribute('aFlex')).toBe(false);
     expect(mesh.instanceMatrix.array).toEqual(original);
     update(80);
@@ -61,6 +75,7 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
     expect(mesh.geometry).toBe(geo);
     mesh.dispose();
   }
+  expect(reused).toBeGreaterThan(0);
   layer.dispose();
   material.dispose();
 });

@@ -54,13 +54,19 @@ export function basketMaterial(fade: ProximityFade, breeze: {value: THREE.Vector
         vec3 tub = vBasketPoint;
         float run = 8.*(tub.x+tub.z);
         float width = clamp(fwidth(run),.01,.62);
+        float row = (tub.y-.06)*17.;
+        float visible = 1.-smoothstep(.21,.60,max(width,fwidth(row)));
         if (tub.y<.46 && vBasket.y==0. && diffuseColor.r>diffuseColor.g) {
-          float row = floor((tub.y-.06)*17.);
-          float thread = abs(fract(run+.5*row)-.5);
-          float seam = (1.-smoothstep(.02,.088+width,thread))*(1.-smoothstep(.15,.48,width));
+          float thread = abs(fract(run+.5*floor(row))-.5);
+          float seam = (1.-smoothstep(.02,.088+width,thread))*visible;
           float twine = smoothstep(.12,.46,thread)-.5;
           float wicker = smoothstep(.06,.105,tub.y)*(1.-smoothstep(.285,.30,tub.y));
-          diffuseColor.rgb *= 1.+wicker*(.225*twine-.36*seam);
+          // Return light on the upper half of each existing strand.
+          // Let it fall off rapidly in the recess below the next one.
+          float crown = fract(row);
+          float roll = smoothstep(.01,.73,crown)-smoothstep(.78,.99,crown);
+          float binding = 1.-smoothstep(.0,.064,abs(tub.y-.293));
+          diffuseColor.rgb *= 1.+wicker*(visible*(.32*twine+.42*(roll-.46))-.47*seam)-.27*binding;
           diffuseColor.rgb *= .69+.31*smoothstep(.025,.175,tub.y);
         }
       `).replace('#include <opaque_fragment>', /* glsl */ `

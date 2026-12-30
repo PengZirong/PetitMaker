@@ -209,6 +209,26 @@ describe('water preview', () => {
     geo.dispose();
   });
 
+  it('tracks physical distance to impact across a foam strip with unequal throws', () => {
+    const foam = splashGeometry([{
+      start: 0, end: 0, a: [0,1], b: [0,2], out: [-1,0], top: .75, landing: -.17,
+      foot: [[-.1,1],[-.4,1.25],[-.17,1.5],[-.23,1.75],[-.13,2]],
+    }]);
+    const flow = foam.getAttribute('aDirection'), p = foam.getAttribute('position');
+    const drops = foam.getAttribute('aDrop');
+    // The first diagonal goes from the lip at z=1 to the outer limit
+    // at z=1.25. The impact line at its midpoint is x=-.25.
+    const distance = (i: number) => (drops.getY(i) - drops.getZ(i)) * -flow.getX(i);
+    expect(-flow.getX(2)).toBeCloseTo(-p.getX(2),6);
+    expect((distance(0) + distance(2)) / 2).toBeCloseTo(-p.getX(2)/2 - .25,6);
+    for (let i=0; i<16; i++) {
+      expect(flow.getX(i)).toBeLessThan(0);
+      expect(flow.getY(i)).toBe(0);
+      expect(drops.getZ(i)).toBeLessThan(1);
+    }
+    foam.dispose();
+  });
+
   it('keeps the foam continuous across buckets and gives successive drops different impact clusters', () => {
     const strip = (x: number, tier: number): FallSheet => ({
       start: 0, end: 0, a: [x,3*tier], b: [x+1,3*tier],

@@ -23,6 +23,8 @@ it('shares one awning and pottery program without changing other timber finishes
     expect(shader.fragmentShader.includes('float aaShop')).toBe(market);
     expect(shader.fragmentShader.includes('bool wax = false')).toBe(market);
     expect(shader.fragmentShader.includes('if (wax)')).toBe(market);
+    expect(shader.fragmentShader.includes('float overhead =')).toBe(market);
+    expect(shader.fragmentShader.includes('shop.y < .841')).toBe(market);
     expect(shader.vertexShader.includes('front*hem')).toBe(market);
     expect(material.userData.rigidCatalog).toBe(!market);
     expect(shader.vertexShader.includes('vec2(.267,.432)')).toBe(market);

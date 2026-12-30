@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { indexCorners } from '../assets/corner-index';
 
 /**
  * Build a lighting and motion stream on the actual authored triangles. Keep the
@@ -23,7 +24,7 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
   }
   // Small fir sprays and broad ginkgo fans should not project at the
   // same scale. Keep the same spacing at every camera distance.
-  const frequency = id === 'tree-fir' ? 1.56 : id === 'tree-ginkgo' ? .83 :
+  const frequency = id === 'tree-fir' ? 1.14 : id === 'tree-ginkgo' ? 1.22 :
     id === 'tree-mango' ? .91 : id === 'tree-peach' ? 1.17 : 1;
   const lightField = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   const bend = new Float32Array(p.count);
@@ -42,7 +43,7 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     const blossom = r > green && b > green && r > b;
     const wood = !leaf && !blossom && (t < .39 || (r < .47 && r > green && green > b));
     const strength = leaf || blossom ? THREE.MathUtils.smoothstep(t, .13, .39) : 0;
-    light.setXYZ(i,frequency,0,strength);
+    light.setXYZ(i,frequency,id === 'tree-fir' || id === 'tree-welcoming-pine' ? 1 : 0,strength);
     const col = Math.round((x-min.x)/cell), row = Math.round((z-min.z)/cell);
     let shadow = 0;
     for (let k = Math.max(0,row-2); k<=Math.min(width-1,row+2); k++) {
@@ -62,12 +63,16 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
       else normals.set(key, [first]);
     }
   }
+  // Normalise each smoothing island once. Matching corners can then
+  // share vertex work even when their original facet normals differed.
+  for (const cluster of normals.values()) for (const sum of cluster) sum.normalize();
   for (let i = 0; i < p.count; i++) {
-    face.fromBufferAttribute(n, i).lerp(joined[i]!.normalize(), .78).normalize();
+    face.copy(joined[i]!);
     n.setXYZ(i, face.x, face.y, face.z);
   }
   g.setAttribute('aFlex', new THREE.BufferAttribute(bend, 1));
   g.setAttribute('aLeafPaint', light);
   g.setAttribute('aTreeLight',lightField);
+  indexCorners(g);
   return g;
 }

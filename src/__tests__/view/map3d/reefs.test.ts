@@ -59,6 +59,14 @@ it('resolves only the closest offshore surface before blending the haze', () => 
   const { mesh } = layer;
   const depth = mesh.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
   expect(depth.geometry).toBe(mesh.geometry);
+  const tint = mesh.geometry.getAttribute('color');
+  expect(tint.itemSize).toBe(4);
+  expect(tint.getW(0)).toBe(0);
+  expect(tint.getW(19)).toBeGreaterThan(.7);
+  expect(tint.getW(38)).toBe(0);
+  expect(tint.getW(39)).toBe(1);
+  expect(depth.material.vertexColors).toBe(true);
+  expect(depth.material.alphaTest).toBeGreaterThan(0);
   expect(depth.material.colorWrite).toBe(false);
   expect(depth.material.depthWrite).toBe(true);
   expect(depth.material.transparent).toBe(true);
