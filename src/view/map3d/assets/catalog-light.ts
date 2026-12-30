@@ -69,26 +69,20 @@ const station = /* glsl */ `
   }
 `;
 
-// Unit normals on a duplicate material only. Keep the authored winding
-// on both sides of each face. Never weld the soil, door or leaf boundaries.
-const planterNormal = /* glsl */ `
-  vec3 q = position*(2.65065/2.613);
-  q.y -= .04495;
-  bool clay = color.r>.65 && color.b<.18;
-  bool green = color.r<.11 && color.g>.39 && color.b<.07;
-  bool blue = color.b>color.g && color.b>.50;
-  if ((clay || (green && length(q.xz)>.76)) && abs(normal.y)<.45) {
-    vec2 radial = normalize(q.xz)*length(normal.xz);
-    objectNormal.xz = radial*sign(dot(radial,normal.xz));
-  } else if (blue || (green && q.y>1.27 && length(q.xz)<.76)) {
+// Only the blue bud reflects a concentrated patch of sky. Keep the
+// authored face for the clay shell, soil, leaves and door.
+const planterReturn = /* glsl */ `
+  if (color.b>color.g && color.b>.50) {
+    vec3 q = position*(2.65065/2.613);
+    q.y -= .04495;
     vec3 bud = (q-vec3(.17,1.568,-.03))*vec3(.96,1.08,1.);
     bud /= max(.01,length(bud));
     float slope = dot(bud,normal);
-    if (abs(slope)>.43) objectNormal = mix(normal,sign(slope)*bud,.92);
+    if (abs(slope)>.43) axis = mix(normal,sign(slope)*bud,.92);
   }
 `;
 
-const stoneNormal = /* glsl */ `
+const stoneReturn = /* glsl */ `
   // The two moss caps and their own stones share a curved upper face.
   // Avoid averaging across the cleft, the exposed base or a sharp ledge.
   bool tall = position.x<-.03 || position.y>.33;
@@ -98,16 +92,40 @@ const stoneNormal = /* glsl */ `
   float agreement = dot(normal,lobe);
   float outer = smoothstep(.02,.12,abs(position.x)+max(0.,position.y-.33));
   float smoothFace = .66*smoothstep(.38,.91,abs(agreement))*outer;
-  objectNormal = mix(normal,lobe*sign(agreement),smoothFace);
+  axis = mix(normal,lobe*sign(agreement),smoothFace);
+`;
+
+// Both catalog items have rigid poses. Carry the direction of the
+// sky return separately from Three's face normal, cast-shadow bias
+// and depth rank. Only additive reflections read it after Lambert.
+function returnVertex(body: string): string {
+  return /* glsl */ `
+  vec3 axis = normal;
+  ${body}
+  #ifdef USE_INSTANCING
+    axis = mat3(instanceMatrix)*axis;
+  #endif
+  vCatalogReturn = normalize(normalMatrix*axis);
+  #ifdef FLIP_SIDED
+    vCatalogReturn *= -1.;
+  #endif
+  `;
+}
+const skyReturn = /* glsl */ `
+  vec3 skyAxis = normalize(vCatalogReturn)*faceDirection;
+  float edgeReturn = 1.-clamp(dot(skyAxis,normalize(vViewPosition)),0.,1.);
 `;
 
 // A continuous grain in local coordinates. Fade it before subpixel
 // pitches alias. In particular the moss shading must not crawl on orbit.
 const mineral = /* glsl */ `
-  vec2 fleck = vec2(p.x+.51*p.z,p.y-.85*p.z);
-  vec2 phase = fleck*vec2(141.,187.);
-  float pores = sin(phase.x+1.4*sin(phase.y))*sin(phase.y+.71*phase.x);
-  pores *= 1.-smoothstep(.009,.029,aa);
+  float pores = 0.;
+  if (aa < .029) {
+    vec2 fleck = vec2(p.x+.51*p.z,p.y-.85*p.z);
+    vec2 phase = fleck*vec2(141.,187.);
+    pores = sin(phase.x+1.4*sin(phase.y))*sin(phase.y+.71*phase.x);
+    pores *= 1.-smoothstep(.009,.029,aa);
+  }
 `;
 
 const planter = /* glsl */ `
@@ -137,14 +155,14 @@ const planter = /* glsl */ `
     }
   } else if (c.b > c.g && c.b > .50) {
     // Roll a reflected patch of bright sky across the blue glaze.
-    // Both the eye ray and the dome normal are in camera coordinates.
+    ${skyReturn}
     vec3 sky = normalize(viewMatrix[1].xyz+.37*viewMatrix[0].xyz);
     vec3 ray = normalize(vViewPosition);
-    float glaze = max(0.,dot(normal,normalize(ray+sky)));
+    float glaze = max(0.,dot(skyAxis,normalize(ray+sky)));
     float shine = pow(glaze,26.);
     float collar = smoothstep(1.56,1.86,y);
     outgoingLight *= .54+.54*collar+.09*rim;
-    outgoingLight += (.055*rim+.087*shine+.35*shine*shine*shine)*exposure*(1.+.11*pores);
+    outgoingLight += (.055*edgeReturn+.087*shine+.35*shine*shine*shine)*exposure*(1.+.11*pores);
   } else {
     outgoingLight *= .73+.31*smoothstep(1.31,1.58,y);
   }
@@ -158,13 +176,15 @@ const stone = /* glsl */ `
   float base = smoothstep(.01,.17,p.y);
   outgoingLight *= (.54+.46*base)*(1.-.51*cleft);
   // A grazing reflection on exposed mineral, diffuse return on the moss.
-  float up = max(0.,dot(normal,viewMatrix[1].xyz));
+  ${skyReturn}
   if (c.r > c.g) {
     outgoingLight *= .95+.13*pores;
-    outgoingLight += .078*rim*(1.-.74*base)*exposure;
+    outgoingLight += .078*edgeReturn*(1.-.74*base)*exposure;
   } else {
+    float up = max(0.,dot(normal,viewMatrix[1].xyz));
+    float skyUp = max(0.,dot(skyAxis,viewMatrix[1].xyz));
     outgoingLight *= .77+.16*base+.39*up+.29*pores;
-    outgoingLight += reflectedLight.indirectDiffuse*(.37*up+.25*rim);
+    outgoingLight += reflectedLight.indirectDiffuse*(.37*skyUp+.25*edgeReturn);
   }
 `;
 
@@ -749,7 +769,7 @@ const flowerStand = /* glsl */ `
     outgoingLight += reflectedLight.indirectDiffuse*(.21+.34*rim);
   }
 `;
-const response = new Map<string,{light:string; normal?:string; pier?:boolean}>([
+const response = new Map<string,{light:string; skyReturn?:string; pier?:boolean}>([
   ['m:decoration-green-street-patio-umbrella',{light:canopy}],
   ['m:decoration-laneway-streetlamp',{light:lantern}],
   ['m:furniture-park-bench',{light:bench}],
@@ -758,8 +778,8 @@ const response = new Map<string,{light:string; normal?:string; pier?:boolean}>([
   ['m:furniture-bazaar-stall',{light:stall(true)}],
   ['m:furniture-food-stall',{light:stall(false)}],
   ['m:facility-station',{light:station,pier:true}],
-  ['m:decoration-sprouting-star-large-planter',{light:planter,normal:planterNormal}],
-  ['m:decoration-stone-garden-mossy-rock',{light:stone,normal:stoneNormal}],
+  ['m:decoration-sprouting-star-large-planter',{light:planter,skyReturn:planterReturn}],
+  ['m:decoration-stone-garden-mossy-rock',{light:stone,skyReturn:stoneReturn}],
   ['m:decoration-moonlit-crane-plum-pavilion',{light:pavilion}],
 ]);
 
@@ -787,7 +807,6 @@ export class CatalogLighting {
     const flowers = isBasket && daisyFaces();
     const variant = source.clone();
     variant.userData.rigidCatalog = true;
-    if (surface.normal) variant.flatShading = false;
     variant.customProgramCacheKey = () => source.customProgramCacheKey()+'|catalog-light:'+family;
     variant.onBeforeRender = source.onBeforeRender;
     if (house) variant.onBeforeRender = function (...args) {
@@ -822,8 +841,12 @@ export class CatalogLighting {
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+daisyVertex+'}');
         shader.fragmentShader = daisy+shader.fragmentShader;
       }
-      if (surface.normal) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>',
-        '#include <beginnormal_vertex>\n{'+surface.normal+'}');
+      if (surface.skyReturn) {
+        const direction = 'centroid varying vec3 vCatalogReturn;\n';
+        shader.vertexShader = direction+shader.vertexShader.replace('vCatalogLocal = position;',
+          'vCatalogLocal = position;\n{'+returnVertex(surface.skyReturn)+'\n}');
+        shader.fragmentShader = direction+shader.fragmentShader;
+      }
       if (surface.pier) shader.fragmentShader = '#define HQ_PIER\n'+shader.fragmentShader;
       shader.fragmentShader = varying+shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
         {

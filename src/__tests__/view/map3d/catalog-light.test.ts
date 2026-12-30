@@ -36,24 +36,25 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
     expect(shader.uniforms.uSkyTime).toBe(time);
     expect(shader.uniforms.uFadeMode).toBe(fade.uniforms.uFadeMode);
     expect(shader.vertexShader).toContain('vCatalogLocal = position;');
-    const curved = id.endsWith('-planter') || id.endsWith('-rock');
-    expect((mat as THREE.MeshLambertMaterial).flatShading).toBe(!curved);
+    const reflected = id.endsWith('-planter') || id.endsWith('-rock');
+    const flowers = id === 'greenery-colorful-daisy-box';
+    expect((mat as THREE.MeshLambertMaterial).flatShading).toBe(source.flatShading);
+    expect(mat.side).toBe(source.side);
     expect(source.flatShading).toBe(true);
-    const normal = shader.vertexShader.match(/#include <beginnormal_vertex>\n(\{[\s\S]*?\n\})/u)?.[1] ?? '';
-    expect(Boolean(normal)).toBe(curved);
-    if (curved) {
-      expect(normal).toContain('objectNormal');
-      expect(normal).not.toMatch(/(transformed|vColor|position\s*[*+\-/]?=|color\s*[*+\-/]?=)/);
+    const helper = shader.vertexShader.match(/vCatalogLocal = position;\n(\{[\s\S]*?\n\})/u)?.[1] ?? '';
+    expect(Boolean(helper)).toBe(reflected || flowers);
+    if (reflected) {
+      expect(helper).toContain('vCatalogReturn = normalize(normalMatrix*axis)');
+      expect(helper).not.toMatch(/(transformed|objectNormal|vNormal|vColor|\b(?:normal|position|color)\s*[*+\-/]?=)/);
     }
-    const bloom = shader.vertexShader.match(/vCatalogLocal = position;\n(\{[\s\S]*?\n\})/u)?.[1] ?? '';
-    expect(Boolean(bloom)).toBe(id==='greenery-colorful-daisy-box');
-    if (bloom) {
-      expect(bloom).toContain('gl_VertexID');
-      expect(bloom).not.toMatch(/transformed|vColor|color|position|objectNormal/);
+    if (flowers) {
+      expect(helper).toContain('gl_VertexID');
+      expect(helper).not.toMatch(/transformed|vColor|color|position|objectNormal/);
     }
     expect(shader.vertexShader.replace('varying vec3 vCatalogLocal;\n','')
-      .replace('varying float vDaisyReturn;\nuniform float uDaisyFirst;\n','').replace(bloom ? '\n'+bloom : '','')
-      .replace('\nvCatalogLocal = position;','').replace(normal ? '\n'+normal : '','')).toBe(stock.vertexShader);
+      .replace('centroid varying vec3 vCatalogReturn;\n','')
+      .replace('varying float vDaisyReturn;\nuniform float uDaisyFirst;\n','').replace(helper ? '\n'+helper : '','')
+      .replace('\nvCatalogLocal = position;','')).toBe(stock.vertexShader);
     expect(shader.fragmentShader.includes('#define HQ_PIER')).toBe(id==='facility-station');
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
     expect(light).toContain('outgoingLight *=');
@@ -75,6 +76,39 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
   source.dispose();
 });
 
+it('limits the planter and rock sky return to reflections after the original Lambert and shadow paths', () => {
+  for (const flatShading of [true, false]) for (const side of [THREE.DoubleSide, THREE.FrontSide, THREE.BackSide] as const) {
+    const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading,side});
+    addProximityFade(source, createProximityFade());
+    const reset = previewMaterial(source,'object',{value:2});
+    const stock = compile(source), pool = new CatalogLighting();
+    for (const id of ['decoration-sprouting-star-large-planter','decoration-stone-garden-mossy-rock']) {
+      const mat = pool.material('m:'+id,source) as THREE.MeshLambertMaterial;
+      const {vertexShader, fragmentShader} = compile(mat);
+      expect(mat.flatShading).toBe(flatShading);
+      expect(mat.side).toBe(side);
+      expect(mat.shadowSide).toBe(source.shadowSide);
+      expect(mat.defines).toEqual(source.defines);
+      expect(vertexShader+fragmentShader).not.toMatch(/#(?:undef|define)\s+(?:FLAT_SHADED|DOUBLE_SIDED|FLIP_SIDED)/);
+      const before = fragmentShader.split(/\{\s+vec3 p = vCatalogLocal;/)[0]!
+        .replace('varying vec3 vCatalogLocal;\n','').replace('centroid varying vec3 vCatalogReturn;\n','');
+      expect(before.trimEnd()).toBe(stock.fragmentShader.split('#include <opaque_fragment>')[0]!.trimEnd());
+      const reflection = fragmentShader.split('vec3 p = vCatalogLocal;')[1]!;
+      expect(reflection).toContain('normalize(vCatalogReturn)*faceDirection');
+      expect(reflection).toContain('if (aa < .029)');
+      expect(reflection).not.toMatch(/\bnormal\s*[*+\-/]?=|directLight|directDiffuse|outgoingLight \*= [^;]*(?:skyAxis|skyUp|edgeReturn)/);
+      if (id.endsWith('-rock')) {
+        expect(reflection).toContain('reflectedLight.indirectDiffuse*(.37*skyUp+.25*edgeReturn)');
+      } else {
+        expect(reflection).toContain('dot(skyAxis,normalize(ray+sky))');
+      }
+    }
+    pool.dispose();
+    reset();
+    source.dispose();
+  }
+});
+
 it('keeps the catalog buffers and picker on the actual models when lighting changes', async () => {
   await loadModels(ids);
   const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
@@ -87,6 +121,7 @@ it('keeps the catalog buffers and picker on the actual models when lighting chan
     return [key,{mesh,geo,pick:mesh.raycast,isModel:true,capacity:1,instances:[],boundsStale:false}];
   }));
   const color = [...groups.values()].map(g=>g.geo.getAttribute('color').array.slice());
+  const normals = [...groups.values()].map(g=>g.geo.getAttribute('normal').array.slice());
   let disposed = 0;
   layer.update(groups,12);
   const near = [...groups.values()].map(({mesh,geo,pick})=>{
@@ -105,6 +140,7 @@ it('keeps the catalog buffers and picker on the actual models when lighting chan
   for (const [i,{mesh,geo,pick}] of [...groups.values()].entries()) {
     expect(mesh.geometry).toBe(geo);
     expect(mesh.geometry.getAttribute('color').array).toEqual(color[i]);
+    expect(mesh.geometry.getAttribute('normal').array).toEqual(normals[i]);
     expect(mesh.material).toBe(source);
     expect(mesh.raycast).toBe(pick);
     mesh.dispose();
