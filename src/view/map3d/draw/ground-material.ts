@@ -100,14 +100,19 @@ float landPatch = .5, grain = .5, fleck = .5;
 if (grass || diffuseColor.r > diffuseColor.b) {
   landPatch = meadowNoise(soil * .58);
   grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
+  slabNoise = vec2(landPatch,grain);
   // Only raised walls keep hair detail beyond the lawn's fine cutoff.
   if (fine > 0. || (vBank.x >= .5 && top < 1. && footprint < .048)) {
     fleck = meadowNoise(soil * vec2(23.0,12.5) + vec2(grain * 1.7,landPatch));
   }
 }
-float crisp = .036 + .16 * (1.0 - fine);
-float damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
 if (grass) {
+  // The combined perturbation cannot exceed .17. Dry lawns and the
+  // negative landing heights on a cliff never reach the .42 threshold.
+  float damp = 0.;
+  if (vBank.y > .249) {
+    damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
+  }
   float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
   vec3 lawn = mix(vec3(.061,.296,.028), vec3(.191,.511,.050), cover);
   lawn = mix(lawn, diffuseColor.rgb, .126);
@@ -115,16 +120,23 @@ if (grass) {
   // return in shadowed hollows and the separate sand and wet-bank tones.
   lawn *= mix(vec3(.804,.855,.543),vec3(.638,.732,.383),landPatch);
   lawn *= 1.0 + .095 * (grain - .5) * detail;
-  float tips = smoothstep(.75-crisp,.75+crisp,fleck);
-  float shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
-  lawn += fine * (vec3(.067,.074,.018) * tips - vec3(.031,.057,.007) * shade);
+  float tips = 0., shade = 0.;
+  if (fine > 0.) {
+    float crisp = .036 + .16 * (1.0 - fine);
+    tips = smoothstep(.75-crisp,.75+crisp,fleck);
+    shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
+    lawn += fine * (vec3(.067,.074,.018) * tips - vec3(.031,.057,.007) * shade);
+  }
   // Carry a broken shelf of pale, exposed roots over the lip of a
   // river, fading to silt at the wet edge. Reuse the ground samples so
   // the blade pattern stays registered through tile and LOD changes.
-  float wash = vBank.y + detail * (.49*(grain-.5)+.43*(landPatch-.5)+.17*(fleck-.5)*fine);
-  float rush = smoothstep(.49,.78,wash) * (1.-smoothstep(.84,1.11,wash));
-  lawn = mix(lawn, vec3(.263,.304,.079), damp * .48);
-  lawn += vec3(.053,.023,.007) * rush * detail * (.37+.63*grain);
+  // With no fine strokes the positive wash offset is at most .46.
+  if (fine > 0. || vBank.y > .02) {
+    float wash = vBank.y + detail * (.49*(grain-.5)+.43*(landPatch-.5)+.17*(fleck-.5)*fine);
+    float rush = smoothstep(.49,.78,wash) * (1.-smoothstep(.84,1.11,wash));
+    lawn = mix(lawn, vec3(.263,.304,.079), damp * .48);
+    lawn += vec3(.053,.023,.007) * rush * detail * (.37+.63*grain);
+  }
   float depth = max(0., vBank.x - p.y);
   vec3 earth = lawn;
   float turf = top;
@@ -242,17 +254,22 @@ if (grass) {
         vec2 bladeA = q*vec2(1.1,1.81);
         vec2 bladeB = (q-vec2(.097,.093))*vec2(1.34,1.81);
         vec2 bladeC = (q+vec2(.082,-.092))*vec2(1.08,1.96);
-        float heads = sqrt(min(min(dot(bladeA,bladeA),dot(bladeB,bladeB)),dot(bladeC,bladeC)));
+        float d2 = min(min(dot(bladeA,bladeA),dot(bladeB,bladeB)),dot(bladeC,bladeC));
         float blur = footprint*.86;
-        float group = smoothstep(.43,.68,occupied) * smoothstep(.012,.053,footprint);
-        group *= .18 + .82*smoothstep(.24,.66,meadow+.47*(landPatch-.5));
-        float leaves = 1.-smoothstep(.043,.142+blur,heads);
-        float daisies = 1.-smoothstep(.012,.079+blur,heads);
-        float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
-        lawn = mix(lawn,vec3(.064,.194,.022),leaves*growth*.65);
-        lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
-        vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
-        lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
+        // Both leaf and flower weights vanish beyond .142 + blur.
+        float reach = .143 + blur;
+        if (d2 < reach*reach) {
+          float heads = sqrt(d2);
+          float group = smoothstep(.43,.68,occupied) * smoothstep(.012,.053,footprint);
+          group *= .18 + .82*smoothstep(.24,.66,meadow+.47*(landPatch-.5));
+          float leaves = 1.-smoothstep(.043,.142+blur,heads);
+          float daisies = 1.-smoothstep(.012,.079+blur,heads);
+          float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
+          lawn = mix(lawn,vec3(.064,.194,.022),leaves*growth*.65);
+          lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
+          vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
+          lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
+        }
       }
     }
   }

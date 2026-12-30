@@ -145,6 +145,7 @@ export class CoastField {
         // sand and shallow sea in the same world-space phase. Warping
         // one standing wave by another avoids a second Voronoi search.
         float coastFroth(vec2 s, float t, float footprint) {
+          if (footprint >= .151) return 0.;
           vec2 q = mat2(.8,.6,-.6,.8)*s;
           vec2 shape = q*vec2(10.8,8.5) + vec2(.8,-1.6)*t;
           shape += 1.04*sin(shape.yx*.72+vec2(t,-.6*t));
@@ -233,8 +234,13 @@ if (vGridW.y < .09 && uLand.y > 0.) {
   float sandShare = float(vColor.r > vColor.g && vColor.g > vColor.b);
   if (overlap > 0. && abs(vGridW.y - ${GROUND_SLAB_Y.toFixed(4)}) < .0005) {
     vec2 shore = mat2(.819,.574,-.574,.819) * vGridW.xz;
-    float patchTone = meadowNoise(shore*.58);
-    float grainTone = meadowNoise(vGridW.xz*4.6 + vec2(vGridW.y*1.4,patchTone));
+    // Reuse the exact pair already sampled for grass or warm sand.
+    // The cool floor and cobbles have no land samples.
+    float patchTone = slabNoise.x, grainTone = slabNoise.y;
+    if (patchTone < 0.) {
+      patchTone = meadowNoise(shore*.58);
+      grainTone = meadowNoise(vGridW.xz*4.6 + vec2(vGridW.y*1.4,patchTone));
+    }
     float fineScale = 1. - smoothstep(.025,.109,coastPixel);
     float tips = meadowNoise(shore*vec2(15.,7.) + 1.4*grainTone);
     float limit = edge.g + .52*(patchTone-.5)
@@ -377,18 +383,22 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       vec2 site = mat2(.80,.60,-.60,.80)*s*1.93;
       vec2 block = floor(site);
       float variant = meadowHash(block);
-      vec2 chip = fract(site)-.5 + .45*(vec2(meadowHash(block+11.),meadowHash(block+2.))-.5);
       float band = 1.-smoothstep(.42,1.62,abs(drift+1.88));
       float keep = smoothstep(.94-.46*band,.99,variant)*resolveShell*apron*sandShare;
-      float aa = min(.065,coastPixel*.84);
-      vec2 scaleChip = vec2(1.,1.47);
-      float shell = length(chip*scaleChip);
-      float second = length((chip-vec2(.145,-.073))*scaleChip);
-      float mask = 1.-smoothstep(.041-aa,.097+aa,min(shell,second*1.85));
-      float shade = 1.-smoothstep(.034,.122+aa,length((chip+vec2(.023,.039))*scaleChip));
-      vec3 shellTint = mix(vec3(.62,.285,.162),vec3(1.26,1.12,.798),meadowHash(block+7.));
-      diffuseColor.rgb *= 1.-.33*shade*keep;
-      diffuseColor.rgb = mix(diffuseColor.rgb,shellTint,keep*mask);
+      // The drift band is sparse. Avoid three hashes and the ellipse
+      // distances where no shell can affect the underlying pigment.
+      if (keep > 0.) {
+        vec2 chip = fract(site)-.5 + .45*(vec2(meadowHash(block+11.),meadowHash(block+2.))-.5);
+        float aa = min(.065,coastPixel*.84);
+        vec2 scaleChip = vec2(1.,1.47);
+        float shell = length(chip*scaleChip);
+        float second = length((chip-vec2(.145,-.073))*scaleChip);
+        float mask = 1.-smoothstep(.041-aa,.097+aa,min(shell,second*1.85));
+        float shade = 1.-smoothstep(.034,.122+aa,length((chip+vec2(.023,.039))*scaleChip));
+        vec3 shellTint = mix(vec3(.62,.285,.162),vec3(1.26,1.12,.798),meadowHash(block+7.));
+        diffuseColor.rgb *= 1.-.33*shade*keep;
+        diffuseColor.rgb = mix(diffuseColor.rgb,shellTint,keep*mask);
+      }
     }
   }
   // At a low camera pitch, the beach crest can hide the entire toe.
@@ -404,17 +414,20 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float atSea = coastDistance(plane);
     float reach = smoothstep(-.46,.015,beach)*(1.-smoothstep(.92,1.54,beach));
     float wet = reach*smoothstep(-.09,.27,atSea)*(1.-smoothstep(.72,1.14,atSea));
-    float now = uStreamTime*uTideFlags.y;
-    float net = coastFroth(plane,now,min(coastPixel,.033));
-    float broad = smoothstep(.031,.086,coastPixel);
-    if (broad > 0. && wet > 0.) {
-      net = max(net*(1.-.34*broad),broad*foamRaft(plane,now,coastPixel));
+    // Do not evaluate either moving foam network behind a zero mask.
+    if (wet > 0.) {
+      float now = uStreamTime*uTideFlags.y;
+      float net = coastFroth(plane,now,min(coastPixel,.033));
+      float broad = smoothstep(.031,.086,coastPixel);
+      if (broad > 0.) {
+        net = max(net*(1.-.34*broad),broad*foamRaft(plane,now,coastPixel));
+      }
+      vec3 shoal = mix(vec3(.107,.212,.152),vec3(.076,.374,.291),smoothstep(.12,.82,atSea));
+      diffuseColor.rgb = mix(diffuseColor.rgb,mix(shoal,vec3(.87,1.,.91),.87*net),wet);
+      // Keep a bright rolled face from breaking up the shared reflection.
+      beachBlend = mix(beachBlend,1.,wet);
+      beachGradient *= 1.-wet;
     }
-    vec3 shoal = mix(vec3(.107,.212,.152),vec3(.076,.374,.291),smoothstep(.12,.82,atSea));
-    diffuseColor.rgb = mix(diffuseColor.rgb,mix(shoal,vec3(.87,1.,.91),.87*net),wet);
-    // Keep a bright rolled face from breaking up the shared reflection.
-    beachBlend = mix(beachBlend,1.,wet);
-    beachGradient *= 1.-wet;
   }
 }
 `;
