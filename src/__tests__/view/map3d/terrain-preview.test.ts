@@ -182,6 +182,13 @@ describe('terrain preview', () => {
     const groundEnabled = fragmentShader.indexOf('if (uLand.x > 0. || uLand.y > 0.)');
     expect(groundEnabled).toBeGreaterThan(fragmentShader.indexOf('#include <color_fragment>'));
     expect(groundEnabled).toBeLessThan(fragmentShader.indexOf('vec3 lawn ='));
+    // In the dry interior only exposed sides may have a soil cross-section.
+    // A flat slab, dune or terrace carries the exact source colour into lighting.
+    const flat = fragmentShader.slice(groundEnabled,fragmentShader.indexOf('#include <alphamap_fragment>'));
+    expect(flat).toContain('vec3 lawn = diffuseColor.rgb;');
+    expect(flat.match(/diffuseColor\.rgb\s*[*+/-]?=/g)).toHaveLength(1);
+    expect(flat).toContain('if (top < 1.) diffuseColor.rgb = mix(earth, lawn');
+    expect(fragmentShader).toContain('reflectedLight.directDiffuse *= landGain');
     const roll = fragmentShader.indexOf('mat3(viewMatrix)*vRoll');
     const shore = fragmentShader.indexOf('shoreNormal');
     expect(roll).toBeGreaterThan(fragmentShader.indexOf('#include <normal_fragment_begin>'));

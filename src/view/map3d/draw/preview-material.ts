@@ -82,7 +82,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       else bindWater(mat, shader, surface === 'fall', surface === 'ocean');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uStreamTime;\n' + noise)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (surface === 'ground' ? 'float bladeShade = 0.; vec2 slabNoise = vec2(-1.);\n' : '') + '{\n' + body + '\n}');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + (surface === 'ground' ? 'float bladeShade = 0., landGain = 1.; vec2 slabNoise = vec2(-1.);\n' : '') + '{\n' + body + '\n}');
     }
     if (surface === 'object' || surface === 'ground') {
       shader.fragmentShader = '#define HQ_SUN\n' + shader.fragmentShader.replace('#include <opaque_fragment>', wrap + '\n#include <opaque_fragment>');

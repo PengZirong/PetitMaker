@@ -53,6 +53,10 @@ const roundedNormal = /* glsl */ `
 // pigment. Roll that compensation off under strong lateral sun so a turn
 // of the wall does not bleach the sediment or its grass foot.
 const sideReturn = /* glsl */ `
+  // Relief affects irradiance. The dry ground's albedo stays in the
+  // catalog colour space, including the distinct colour of each tier.
+  reflectedLight.directDiffuse *= landGain;
+  reflectedLight.indirectDiffuse *= mix(1., landGain, .72);
   if (vBank.x >= .5 && vGridW.y < vBank.x - .04) {
     float wall = 1. - smoothstep(.04,.62,abs(dot(normal,viewMatrix[1].xyz)));
     float exposure = (reflectedLight.directDiffuse.g + reflectedLight.indirectDiffuse.g)
@@ -113,30 +117,22 @@ if (grass) {
   if (vBank.y > .249) {
     damp = smoothstep(.42, 1.04, vBank.y + (.22 * (grain - .5) + .12 * (fleck - .5) * fine) * detail);
   }
-  float cover = .5 + (landPatch - .5) * uLand.y + .17 * (grain - .5) * detail;
-  vec3 lawn = mix(vec3(.061,.296,.028), vec3(.191,.511,.050), cover);
-  lawn = mix(lawn, diffuseColor.rgb, .126);
-  // Richer spring grass beneath the brighter tips. Preserve the diffuse
-  // return in shadowed hollows and the separate sand and wet-bank tones.
-  lawn *= mix(vec3(.804,.855,.543),vec3(.638,.732,.383),landPatch);
-  lawn *= 1.0 + .095 * (grain - .5) * detail;
-  float tips = 0., shade = 0.;
-  if (fine > 0.) {
-    float crisp = .036 + .16 * (1.0 - fine);
-    tips = smoothstep(.75-crisp,.75+crisp,fleck);
-    shade = 1.0 - smoothstep(.22-crisp,.22+crisp,fleck);
-    lawn += fine * (vec3(.067,.074,.018) * tips - vec3(.031,.057,.007) * shade);
-  }
-  // Carry a broken shelf of pale, exposed roots over the lip of a
-  // river, fading to silt at the wet edge. Reuse the ground samples so
-  // the blade pattern stays registered through tile and LOD changes.
-  // With no fine strokes the positive wash offset is at most .46.
-  if (fine > 0. || vBank.y > .02) {
-    float wash = vBank.y + detail * (.49*(grain-.5)+.43*(landPatch-.5)+.17*(fleck-.5)*fine);
-    float rush = smoothstep(.49,.78,wash) * (1.-smoothstep(.84,1.11,wash));
-    lawn = mix(lawn, vec3(.263,.304,.079), damp * .48);
-    lawn += vec3(.053,.023,.007) * rush * detail * (.37+.63*grain);
-  }
+  // A zone or raised terrace has an authored colour, not a grass texture.
+  // Resolve the tip and its shadow from a single stroke sample. The same
+  // field breaks up projected shadows on the receiving side of the lawn.
+  float crisp = .036 + .16*(1.-fine);
+  float tips = smoothstep(.75-crisp,.75+crisp,fleck);
+  float shade = 1.-smoothstep(.22-crisp,.22+crisp,fleck);
+  float blade = .64*(grain-.5) + .44*(tips-shade)*fine + .15*(landPatch-.5);
+  bladeShade = top * (1.-damp) * detail * blade;
+  float lawnLight = .69 + .24*(landPatch-.5) + .38*bladeShade;
+  // Broad areas still have a soft change of exposure beyond the last
+  // blades. Keep the high-frequency noise out of the distant silhouette.
+  float hollow = meadowNoise(soil*.064+vec2(6.13,8.7));
+  float meadow = meadowNoise(soil*.117 + .17*landPatch + .54*hollow);
+  float swath = smoothstep(.35,.79,meadow+.24*(hollow-.5));
+  landGain = mix(1., (lawnLight+.14*(swath-.5))*(1.-.32*damp), uLand.y);
+  vec3 lawn = diffuseColor.rgb;
   float depth = max(0., vBank.x - p.y);
   vec3 earth = lawn;
   float turf = top;
@@ -182,104 +178,14 @@ if (grass) {
     earth *= .79 + .21*smoothstep(.0,.19,edge);
     earth *= 1. + .32*(landPatch-.5)*uLand.y + .24*(grain-.5)*detail;
   }
-  if (top > 0.) {
-    // Use the same tilted blade marks for both pigment and partial occlusion.
-    // Leave the cliff, submerged bed and sandy side of the shore undisturbed.
-    bladeShade = top * (1.-damp) * detail *
-      (.64*(grain-.5) + .44*(tips-shade)*fine + .15*(landPatch-.5));
-    // Retain broad variations beyond the instanced meadow window. A low,
-    // broken band of seed heads is filtered before it can alias in the distance.
-    // Overlap the geometry window. Strips of warmer seed heads and cooler
-    // hollows stay attached to world space as the camera pitches forward.
-    float fieldScale = (.24 + .76*smoothstep(.024,.116,footprint + .031*(landPatch-.5))) * top * (1.-damp) * uLand.y;
-    vec2 pasture = soil * .117;
-    float hollow = meadowNoise(soil*.064+vec2(6.13,8.7));
-    float meadow = meadowNoise(pasture + .17 * landPatch + .54*hollow);
-    lawn *= mix(vec3(.87,.94,1.06),vec3(1.09,1.02,.91),hollow*fieldScale+.5*(1.-fieldScale));
-    // Above ~.2 cells per pixel, the 4.6 cycles/cell grain is subpixel.
-    // Keep the larger swath of clover visible without noisy single-pixel sparks.
-    float grainWeight = 1.-smoothstep(.092,.226,footprint);
-    float stalk = .5 + (grain-.5)*grainWeight;
-    float seedHead = smoothstep(.68,.92,stalk) * smoothstep(.39,.68,meadow);
-    lawn = mix(lawn, lawn * mix(vec3(.56,.72,.97),vec3(1.25,1.102,.87),smoothstep(.17,.82,meadow))
-      + seedHead * vec3(.15,.126,.022), fieldScale);
-    float tussock = smoothstep(.43,.65,landPatch) * smoothstep(.59,.82,meadow);
-    float straw = smoothstep(.67,.87,stalk);
-    lawn += fieldScale * tussock * (vec3(.059,.031,.006) + vec3(.089,.077,.025)*straw);
-    // Dry flowering patches. The grass under each patch is left visible.
-    float tuftEdge = meadow + .31*(hollow-.5) + .24*(landPatch-.5) + .22*(stalk-.5) + .13*(fleck-.5)*fine;
-    float pastureGold = smoothstep(.927,1.07,tuftEdge) * top * (1.-damp) * uLand.y;
-    lawn = mix(lawn,vec3(.425,.506,.072)*(.76+.37*stalk),pastureGold*(.33+.18*detail));
-    // Interrupted scallops of clover and cool spring growth. The same
-    // low-frequency field survives past the last individual grass clump.
-    float ribbon = smoothstep(.41,.61,meadow+.145*(stalk-.5)) *
-      (1.-smoothstep(.68,.85,meadow+.32*(hollow-.5)));
-    float clover = smoothstep(.47,.73,landPatch+.31*(stalk-.5));
-    float cool = ribbon * clover * fieldScale;
-    lawn = mix(lawn,lawn*vec3(.54,.81,1.44)+vec3(.022,.028,.025),cool);
-    // Coarser pasture tones carry the warm flower beds past the geometry
-    // window. The hollow field breaks them into groups several cells across.
-    if (footprint > .044) {
-      float farField = smoothstep(.044,.157,footprint) * fieldScale;
-      float bloom = smoothstep(.61,.84,meadow+.37*(landPatch-.5)-.26*(hollow-.5));
-      vec3 spring = mix(vec3(.155,.104,.012),vec3(.039,.092,.064),hollow);
-      lawn += farField * (spring*bloom - vec3(.025,.051,.002)*ribbon*(1.-clover));
-    }
-
-    // Broad flowering colonies are legible between the last 3D blades
-    // and the offshore mist. All four fields already serve the grass.
-    // A warmer heart sits inside an irregular, more broken yellow rim.
-    float dots = (stalk-.5)*.206 + fine*(fleck-.5)*.166;
-    float colony = .49*landPatch+.68*meadow-.17*hollow;
-    float petalEdge = colony + dots;
-    if (petalEdge > .728) {
-      float coverGold = smoothstep(.728,.826,petalEdge);
-      float petalLight = smoothstep(.73,.96,petalEdge+.176*(stalk-.5));
-      vec3 gold = mix(vec3(.491,.449,.047),vec3(.934,.689,.095),petalLight);
-      float rangeGold = .47+.41*smoothstep(.023,.114,footprint);
-      lawn = mix(lawn,gold,coverGold*rangeGold*top*(1.-damp)*uLand.y);
-    }
-
-    // Once petal groups no longer resolve, skip the plot hash and all
-    // three distance tests. Masks on both sides of this interval reach zero.
-    if (footprint > .012 && footprint < .155) {
-      vec2 herbs = mat2(.754,.657,-.657,.754) * p.xz * 1.27;
-      float plot = meadowHash(floor(herbs));
-      float occupied = plot+.27*(meadow-.55);
-      if (occupied > .43) {
-        vec2 q = fract(herbs) - .5 + vec2(.36*(plot-.5),.44*(fract(plot*27.)-.5));
-        // Stagger and mirror leaves in each group to avoid repeated triads.
-        q.x += q.y * .77 * (fract(plot*13.)-.5);
-        q.y *= plot < .5 ? -1. : 1.;
-        vec2 bladeA = q*vec2(1.1,1.81);
-        vec2 bladeB = (q-vec2(.097,.093))*vec2(1.34,1.81);
-        vec2 bladeC = (q+vec2(.082,-.092))*vec2(1.08,1.96);
-        float d2 = min(min(dot(bladeA,bladeA),dot(bladeB,bladeB)),dot(bladeC,bladeC));
-        float blur = footprint*.86;
-        // Both leaf and flower weights vanish beyond .142 + blur.
-        float reach = .143 + blur;
-        if (d2 < reach*reach) {
-          float heads = sqrt(d2);
-          float group = smoothstep(.43,.68,occupied) * smoothstep(.012,.053,footprint);
-          group *= .18 + .82*smoothstep(.24,.66,meadow+.47*(landPatch-.5));
-          float leaves = 1.-smoothstep(.043,.142+blur,heads);
-          float daisies = 1.-smoothstep(.012,.079+blur,heads);
-          float growth = top*(1.-damp)*group*(1.-smoothstep(.06,.155,footprint))*uLand.y;
-          lawn = mix(lawn,vec3(.064,.194,.022),leaves*growth*.65);
-          lawn += growth*daisies*mix(vec3(.095,.245,.042),vec3(.61,.49,.088),smoothstep(.8,.93,plot));
-          vec3 flower = mix(vec3(.74,.42,.25),vec3(.64,.78,.59),smoothstep(.33,.63,hollow));
-          lawn += flower * growth * daisies * ribbon * smoothstep(.53,.76,plot);
-        }
-      }
-    }
-  }
-  diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
+  // Only the exposed cross-section has a separate soil layer.
+  if (top < 1.) diffuseColor.rgb = mix(earth, lawn, max(turf,foot*(1.-damp)));
 } else if (diffuseColor.r > diffuseColor.b) {
-  vec3 sand = mix(vec3(.82,.56,.266), vec3(1.,.827,.477), landPatch * uLand.y);
-  sand *= 1.0 + .13 * (grain-.5) * detail + .21 * (fleck-.5) * fine;
+  // The two warm zones have different source colours. Do not collapse
+  // them into a common dune tint when applying dry grain or wet shading.
   float wet = smoothstep(.02,1.,vBank.y+.24*(landPatch-.5)+.08*(grain-.5));
-  sand *= mix(vec3(1.),vec3(.66,.49,.39),wet);
-  diffuseColor.rgb = mix(sand, diffuseColor.rgb, .2);
+  float ripple = .17*(landPatch-.5) + .13*(grain-.5)*detail + .21*(fleck-.5)*fine;
+  landGain = mix(1.,(.94+ripple)*(1.-.49*wet),uLand.y);
 }
 }
 `;

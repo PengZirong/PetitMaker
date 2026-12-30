@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
 import { bucketSpan } from '../../../core/grid/buckets';
-import { isGrassZone, isRimZone } from '../../../core/game/zones';
-import { DEEP_WATER } from '../draw/palette';
+import { GRASS_ZONE, SAND_ZONE, isGrassZone, isRimZone } from '../../../core/game/zones';
+import { DEEP_WATER, zoneColor } from '../draw/palette';
 import { SEA_FLOOR } from '../geometry/terrain/terrain-ground';
 import { GROUND_SLAB_Y, SEA_Y, zoneSurface } from '../geometry/coords';
 
@@ -218,6 +218,10 @@ export class CoastField {
 
 const floorTint = new THREE.Color().setRGB(...DEEP_WATER,THREE.SRGBColorSpace).toArray();
 
+// Match the linear RGB conversion used when uploading a ground mesh.
+const grassTint = new THREE.Color().setRGB(...zoneColor(GRASS_ZONE),THREE.SRGBColorSpace).toArray();
+const sandTint = new THREE.Color().setRGB(...zoneColor(SAND_ZONE),THREE.SRGBColorSpace).toArray();
+
 const wetSand = /* glsl */ `
 #include <alphamap_fragment>
 // Only the original ground slab carries grass/sand transitions. Road
@@ -245,15 +249,13 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     float tips = meadowNoise(shore*vec2(15.,7.) + 1.4*grainTone);
     float limit = edge.g + .52*(patchTone-.5)
       + fineScale*(.32*(grainTone-.5) + .19*(tips-.5));
-    // Small isolated sandy flecks on turf, short pale blades over dry sand.
-    float straw = smoothstep(-.43,.08,limit);
+    // Only blend the two source palettes at the grass / sand seam.
+    // Geometry coverage determines the mix. Grain modulates light alone.
     float sand = smoothstep(-.078 - coastPixel, .235 + coastPixel, limit);
-    vec3 lawn = mix(vec3(.11,.34,.029), vec3(.23,.56,.066),patchTone);
-    vec3 dune = mix(vec3(.84,.59,.30), vec3(1.,.84,.496),patchTone);
-    vec3 strawTips = mix(vec3(.37,.47,.09),vec3(.74,.67,.228),grainTone);
-    vec3 mixed = mix(mix(lawn,strawTips,straw*.8),dune,sand);
-    mixed *= 1. + fineScale*(.11*(grainTone-.5)+.18*(tips-.5));
+    vec3 mixed = mix(vec3(${grassTint.join(',')}),vec3(${sandTint.join(',')}),sand);
     diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
+    float seamLight = mix(.69,.94,sand) * (1.+fineScale*(.11*(grainTone-.5)+.18*(tips-.5)));
+    landGain = mix(landGain,seamLight,overlap);
     sandShare = mix(sandShare,sand,overlap);
   }
   // Foamy collars climb the wet flank but leave the dry rock caps visible.
