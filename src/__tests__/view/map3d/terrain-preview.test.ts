@@ -189,6 +189,11 @@ describe('terrain preview', () => {
     expect(flat.match(/diffuseColor\.rgb\s*[*+/-]?=/g)).toHaveLength(1);
     expect(flat).toContain('if (top < 1.) diffuseColor.rgb = mix(earth, lawn');
     expect(fragmentShader).toContain('reflectedLight.directDiffuse *= landGain');
+    const coverage = fragmentShader.indexOf('grassShare = mix(grassShare,1.-sand,overlap)');
+    const absorption = fragmentShader.indexOf('float canopy = grassShare *');
+    expect(coverage).toBeGreaterThan(groundEnabled);
+    expect(absorption).toBeGreaterThan(coverage);
+    expect(fragmentShader).not.toContain('vColor.g > max(vColor.r,vColor.b)');
     const roll = fragmentShader.indexOf('mat3(viewMatrix)*vRoll');
     const shore = fragmentShader.indexOf('shoreNormal');
     expect(roll).toBeGreaterThan(fragmentShader.indexOf('#include <normal_fragment_begin>'));

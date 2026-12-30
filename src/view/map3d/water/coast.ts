@@ -256,6 +256,9 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
     float seamLight = mix(.56,.94,sand) * (1.+fineScale*(.11*(grainTone-.5)+.18*(tips-.5)));
     landGain = mix(landGain,seamLight,overlap);
+    // Cross the source triangles with the same continuous coverage for
+    // light and pigment. A vertex-colour branch cuts across this fringe.
+    grassShare = mix(grassShare,1.-sand,overlap);
     sandShare = mix(sandShare,sand,overlap);
   }
   // Foamy collars climb the wet flank but leave the dry rock caps visible.
