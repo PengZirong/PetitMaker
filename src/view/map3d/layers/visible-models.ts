@@ -108,7 +108,14 @@ class ModelBatch {
       this.select(frustum, matrix, sphere, edited);
     }
     this.before = mesh.onBeforeRender;
-    if (this.sorted) instanceMatrix.array = this.packed;
+    if (this.sorted) {
+      // Three sorts even non-culled meshes by their cached sphere centre.
+      // Unioning instance spheres depends on slot order. Let the first HQ
+      // draw cache the editor's centre before installing a temporary order,
+      // or a later Classic draw can reverse overlapping batches.
+      if (mesh.boundingSphere === null) mesh.computeBoundingSphere();
+      instanceMatrix.array = this.packed;
+    }
     mesh.onBeforeRender = this.trim;
   }
 

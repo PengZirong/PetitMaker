@@ -63,6 +63,29 @@ it('uploads all casters once, trims interleaved models for colour and restores t
   expect(colour()).toHaveLength(16);
 });
 
+it('keeps the Classic sort centre when HQ packs slots before the first draw', () => {
+  const { mesh, cull, groups, camera } = fixture();
+  mesh.frustumCulled = false;
+  // Non-collinear instances make sphere union sensitive to slot order.
+  mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(20, 40, 0));
+  mesh.computeBoundingSphere();
+  const canonical = mesh.boundingSphere!.clone();
+  mesh.boundingSphere = null;
+  const source = mesh.instanceMatrix.array;
+  const compute = vi.spyOn(mesh, 'computeBoundingSphere');
+  const render = () => {
+    expect(mesh.instanceMatrix.array).not.toBe(source);
+    // Mirror WebGLRenderer.projectObject, before onBeforeRender trims count.
+    if (mesh.boundingSphere === null) mesh.computeBoundingSphere();
+  };
+  cull.draw(groups, camera, render);
+  cull.draw(groups, camera, render);
+  cull.reset(groups);
+  expect(mesh.instanceMatrix.array).toBe(source);
+  expect(mesh.boundingSphere).toEqual(canonical);
+  expect(compute).toHaveBeenCalledTimes(1);
+});
+
 it('tracks edits with unchanged visibility, changed camera and hidden slots without stale GPU uploads', () => {
   const { mesh, group, camera, draw } = fixture();
   draw();
