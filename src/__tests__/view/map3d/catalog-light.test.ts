@@ -144,6 +144,22 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     const step = model.parts[stepIndex]!;
     expect(u.uHomeStep!.value).toEqual(new THREE.Vector4(step.pos[2],step.size[0]/2,step.size[2]/2,step.size[1]));
     expect((u.uHomePanes!.value as THREE.Color[])[0]).toEqual(new THREE.Color(model.parts[paneIndex]!.color));
+    const rectangles = u.uPaneRects!.value as THREE.Vector4[];
+    const starts = u.uPaneStarts!.value as number[];
+    expect(starts).toEqual([...starts].sort((a,b)=>a-b));
+    const panes = model.parts.filter(part=>part.pos[1]<2.2 &&
+      (u.uHomePanes!.value as THREE.Color[]).some(c=>c.equals(new THREE.Color(part.color))));
+    expect(starts.filter(i=>i<position.count),id).toHaveLength(panes.length);
+    panes.forEach((part,i)=>{
+      const rect = rectangles[i]!;
+      const first = starts[i]!;
+      const paneX = rect.z<0 ? position.getZ(first) : position.getX(first);
+      expect(Math.abs((paneX*scale-rect.x)*rect.z),id).toBeLessThan(1.01);
+      expect(Math.abs((position.getY(first)*scale-rect.y)*rect.w),id).toBeLessThan(1.01);
+      expect(rect.z<0).toBe(Math.abs(part.rotY??0)===90);
+      expect(Math.abs(rect.z)*part.size[0]).toBeCloseTo(2);
+      expect(rect.w*(part.shape==='cylinder' ? part.size[2] : part.size[1])).toBeCloseTo(2);
+    });
     expect((u.uHomeLamp!.value as THREE.Vector3).y).toBe(lamp===undefined ? 0
       : model.parts[lamp]!.pos[1]+model.parts[lamp]!.size[1]/2);
     const door = u.uDoorFaces!.value as THREE.Vector2;
@@ -173,6 +189,8 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(light).not.toMatch(/diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor|outgoingLight\s*=/);
     const roof = shader.vertexShader.split('vCatalogLocal = position;')[1]!.split('#include <morphtarget_vertex>')[0]!;
     expect(roof).toContain('gl_VertexID');
+    expect(roof).toContain('uHomePanes');
+    expect(light).not.toContain('uHomePanes');
     expect(roof).not.toMatch(/transformed|vColor|position\s*[*+\-/]?=/);
     bind(other);
     expect(u.uHomeFull!.value).toBe(false);

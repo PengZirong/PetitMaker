@@ -316,7 +316,24 @@ function homeLighting(key: string, profile: Home) {
     const [a,b,c] = profile.caps;
     caps.set(offsets[a]!,offsets[b]!,offsets[c]!,offsets[c+1]!);
   }
+  // Match the glass paints only below the roof (two chimneys reuse
+  // those paints). Each pane has its own centre, opening and axis.
+  const paints = profile.panes.map(i=>spec.parts[i]!.color);
+  const rectangles = Array.from({length:9},()=>new THREE.Vector4(0,0,0,0));
+  const starts = Array<number>(9).fill(count);
+  let paneCount = 0;
+  for (const [i,part] of spec.parts.entries()) {
+    if (part.pos[1]>=2.2 || !paints.includes(part.color)) continue;
+    if (paneCount===rectangles.length) return;
+    const side = Math.abs(part.rotY??0)===90;
+    const height = part.shape==='cylinder' ? part.size[2] : part.size[1];
+    const y = part.pos[1]+(part.shape==='cylinder' ? 0 : height*.5);
+    rectangles[paneCount]!.set(part.pos[side?2:0],y,(side?-2:2)/part.size[0],2/height);
+    starts[paneCount++] = offsets[i]!;
+  }
   const uniforms = {
+    uPaneStarts:{value:starts},
+    uPaneRects:{value:rectangles},
     uDoorFaces:{value:new THREE.Vector2(offsets[profile.door]!,offsets[profile.door+1]!)},
     uLampFaces:{value:lit},
     uCapFaces:{value:caps},
@@ -325,7 +342,7 @@ function homeLighting(key: string, profile: Home) {
     uHomeStep:{value:new THREE.Vector4(step.pos[2],step.size[0]*.5,step.size[2]*.5,step.size[1])},
     uHomeLamp:{value:lamp ? new THREE.Vector3(lamp.pos[0],lamp.pos[1]+lamp.size[1]*.5,lamp.pos[2]) : new THREE.Vector3()},
     uHomeStack:{value:profile.stack ? new THREE.Vector4(...profile.stack) : new THREE.Vector4(0,0,0,0)},
-    uHomePanes:{value:profile.panes.map(i=>new THREE.Color(spec.parts[i]!.color))},
+    uHomePanes:{value:paints.map(color=>new THREE.Color(color))},
     uHomeBands:{value:bands},
     uHomeFull:{value:false},
     uHomeVilla:{value:key==='m:building-myhouse'},
@@ -338,6 +355,7 @@ function homeLighting(key: string, profile: Home) {
 // root to the exposed tip, without moving any vertex or touching albedo.
 const roofVertex = /* glsl */ `
   vRoofReturn = vec2(0.);
+  vPaneLocal = vec2(0.);
   if (uHomeFull) {
     float id = float(gl_VertexID);
     // Constant per triangle. Non-roof faces use X for the door leaf
@@ -363,7 +381,7 @@ const roofVertex = /* glsl */ `
     // Exclude the intervening leaf faces. Shape the return along
     // the original rings (Y = 3.03, 2.62 and 2.04 in these houses).
     if (vRoofReturn.x==0. && id>=uCapFaces.x && id<uCapFaces.w) {
-      float y = position.y;
+      float y = position.y*uHomeShell.w;
       vRoofReturn.x = 1.;
       if (id<uCapFaces.y) {
         vRoofReturn.y = -.29+.43*smoothstep(3.03,3.36,y);
@@ -374,12 +392,34 @@ const roofVertex = /* glsl */ `
       }
     }
   }
+  // Classify once per vertex. The merged catalog uses one paint per
+  // triangle. A simplified mesh has no stable part order, so it only
+  // receives the broad sky gradient, without the reflected reveal.
+  if (position.y*uHomeShell.w<2.2 && vRoofReturn.x==0.) {
+    vec3 paneA = color.rgb-uHomePanes[0], paneB = color.rgb-uHomePanes[1];
+    if (min(dot(paneA,paneA),dot(paneB,paneB))<.000004) {
+      vRoofReturn.x = -2.;
+      if (uHomeFull) {
+        int pane = 0;
+        for (int i=1;i<9;i++) {
+          if (float(gl_VertexID)<uPaneStarts[i]) break;
+          pane = i;
+        }
+        vec4 rect = uPaneRects[pane];
+        vec2 xy = vec2(rect.z<0. ? position.z : position.x,position.y);
+        vPaneLocal = (xy*uHomeShell.w-rect.xy)*abs(rect.zw);
+      } else {
+        vPaneLocal.y = position.y*uHomeShell.w-1.4;
+      }
+    }
+  }
 `;
 
 const homeUniforms = /* glsl */ `
   varying vec2 vRoofReturn;
   uniform vec4 uHomeShell,uHomeDoor,uHomeStep,uHomeStack;
-  uniform vec3 uHomeLamp,uHomePanes[2];
+  varying vec2 vPaneLocal;
+  uniform vec3 uHomeLamp;
   uniform bool uHomeVilla;
 `;
 
@@ -390,7 +430,6 @@ const facade = /* glsl */ `
   float relief = 1.-smoothstep(.048,.16,aa);
   float x = abs(p.x-uHomeDoor.x);
   float wall = uHomeShell.y;
-  vec3 paneA = c-uHomePanes[0], paneB = c-uHomePanes[1];
   outgoingLight *= (.70+.33*smoothstep(.0,.34,p.y))*(.80+.20*smoothstep(-.61,.09,up));
   if (vRoofReturn.x>.5) {
     // The lips of the rigid clay courses catch the sky. Their return
@@ -398,13 +437,25 @@ const facade = /* glsl */ `
     float facing = smoothstep(-.24,.72,up);
     outgoingLight *= 1.+relief*(vRoofReturn.y+.32*facing-.21);
     outgoingLight += (.056*rim*rim+.022*facing)*exposure*relief;
-  } else if (p.y<2.2 && min(dot(paneA,paneA),dot(paneB,paneB))<.000004) {
-    // Match the two original pane paints, including the villa's grey
-    // glazing. Rotate the reflected sky with the view, not the house.
-    float sky = smoothstep(-.57,.52,dot(reflect(-normalize(vViewPosition),normal),viewMatrix[1].xyz));
-    float lift = smoothstep(.78,1.94,p.y);
-    outgoingLight *= .77+.34*lift;
-    outgoingLight += vec3(.68,.86,1.)*(.034+.14*sky+.084*lift+.14*rim*rim)*exposure;
+  } else if (vRoofReturn.x< -1.5) {
+    // The sky return survives in shadow even on almost black panes.
+    // Frame reflections move with the eye inside the actual opening.
+    vec3 ray = reflect(-normalize(vViewPosition),normal);
+    float tilt = dot(ray,viewMatrix[1].xyz);
+    float drift = .18*ray.x;
+    vec2 pane = vPaneLocal;
+    float sky = smoothstep(-.48,.38,pane.y+.42*tilt+.11+pane.x*drift);
+    float edge = max(abs(pane.x),abs(pane.y));
+    float openSky = 1.-smoothstep(.64,1.03,edge);
+    float reveal = abs(abs(pane.x+drift)-.78);
+    float trim = (1.-smoothstep(.018,.135+aa,reveal))*relief;
+    float daylight = 1.;
+    #ifdef USE_FOG
+      daylight = .09+.91*smoothstep(.035,.45,fogColor.g);
+    #endif
+    outgoingLight *= .64+.36*openSky;
+    outgoingLight += daylight*(vec3(.61,.81,1.)*(.041+.205*sky+.095*rim*rim)
+      *(.42+.58*openSky)+vec3(.14)*trim);
   } else if (p.z<wall+.115 && p.y<uHomeDoor.w+.18 && x<uHomeDoor.z+.49) {
     float h = uHomeDoor.w-p.y;
     float edge = abs(x-uHomeDoor.z);
@@ -414,13 +465,18 @@ const facade = /* glsl */ `
     float foot = smoothstep(.05,.33,p.y);
     if (p.y>uHomeStep.w+.003) {
       outgoingLight *= (1.-.35*rebate*frame-.26*under)*(.82+.18*foot);
-      if (vRoofReturn.x<-.5 && aa<.062) {
-        // Only the authored door. A gentle drift in pitch keeps the
-        // fibres longitudinal without a repeating comb on the facade.
-        float along = p.x-uHomeDoor.x;
-        float warp = sin(5.1*p.y+along*13.);
-        float grain = sin(along*(63.+14.*along)+.83*warp);
-        outgoingLight *= 1.+.092*(1.-smoothstep(.017,.062,aa))*grain;
+      if (vRoofReturn.x<-.5) {
+        // A broad return from the landing remains visible long after
+        // the fine grain of the door has dropped below a pixel.
+        float opening = 1.-smoothstep(.57,1.,x/uHomeDoor.z);
+        float bounce = opening*(1.-smoothstep(.22,uHomeDoor.w,p.y));
+        outgoingLight *= .73+.33*opening+.21*bounce;
+        outgoingLight += reflectedLight.indirectDiffuse*(.27+.65*bounce);
+        if (aa<.045) {
+          float along = p.x-uHomeDoor.x;
+          float grain = sin(along*(63.+14.*along)+.44*p.y);
+          outgoingLight *= 1.+.092*(1.-smoothstep(.015,.045,aa))*grain;
+        }
       }
       // Indirect light enters through the open porch and returns from
       // the landing. Do not darken already shaded deeply recessed doors.
@@ -610,6 +666,8 @@ export class CatalogLighting {
       if (house) {
         Object.assign(shader.uniforms,house.uniforms);
         shader.vertexShader = 'varying vec2 vRoofReturn;\nuniform vec3 uHomeBands[3];\nuniform bool uHomeFull;\n'
+          + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell;\nuniform vec3 uHomePanes[2];\n'
+          + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9];\n'
           + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
         shader.fragmentShader = homeUniforms+shader.fragmentShader;
