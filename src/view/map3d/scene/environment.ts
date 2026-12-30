@@ -202,7 +202,18 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
   const sky = profile.sky ? cloudSky(profile.environment) : null;
   const hemi = scene.children.find((child): child is THREE.HemisphereLight => child instanceof THREE.HemisphereLight);
   const ambient = hemi?.intensity ?? 0;
+  // Both fills use the same up direction. The Lambert hemisphere response is a
+  // linear interpolation, so add their sky and ground radiances once per switch.
+  // Preserve a separately oriented light if a caller supplied one.
+  const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);
+  const combine = hemi?.visible && hemi.position.equals(bounce.position) && hemi.layers.mask === bounce.layers.mask;
+  const skyColor = hemi?.color.clone(), groundColor = hemi?.groundColor.clone();
   if (hemi) hemi.intensity *= palette.ambient;
+  if (hemi && combine) {
+    hemi.color.multiplyScalar(hemi.intensity).add(bounce.color.multiplyScalar(bounce.intensity));
+    hemi.groundColor.multiplyScalar(hemi.intensity).add(bounce.groundColor.multiplyScalar(bounce.intensity));
+    hemi.intensity = 1;
+  } else scene.add(bounce);
   const { bias, normalBias } = sun.shadow;
   const original = sun.position.clone();
   // Preserve the light-to-target distance and hence the padded shadow range.
@@ -212,10 +223,8 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
   sun.position.set(...daylight.direction).setLength(reach).add(sun.target.position);
   sun.shadow.bias = daylight.shadowBias;
   sun.shadow.normalBias = daylight.normalBias;
-  const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);
   scene.background = sky ?? background;
   if (fog instanceof THREE.Fog) scene.fog = profile.fog ? new THREE.Fog(palette.haze, fog.near, fog.far) : null;
-  scene.add(bounce);
   sun.color.setHex(palette.sun);
   sun.intensity = palette.energy;
   return () => {
@@ -227,7 +236,11 @@ export function previewDaylight(scene: THREE.Scene, sun: THREE.DirectionalLight,
     sun.shadow.normalBias = normalBias;
     sun.color.copy(tint);
     sun.intensity = intensity;
-    if (hemi) hemi.intensity = ambient;
+    if (hemi) {
+      hemi.intensity = ambient;
+      hemi.color.copy(skyColor!);
+      hemi.groundColor.copy(groundColor!);
+    }
     sky?.dispose();
   };
 }

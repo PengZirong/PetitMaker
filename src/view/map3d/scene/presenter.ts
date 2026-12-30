@@ -90,23 +90,14 @@ export class Presenter {
     }
   }
 
-  /** Render the scene once with the shadow pass switched off, so three has set the light state up
-   *  before the shadow map is ever baked.
-   *
-   *  `WebGLRenderer.render` runs `shadowMap.render` before `setupLights`, and a render state's light
-   *  arrays start empty, so a scene's first render keys every depth program with zero lights, counts
-   *  no later frame repeats. The programs are byte-identical but cached under keys nothing asks for
-   *  again, so the next bake, the user's first edit on a frozen map, links the whole set a second
-   *  time (over a second of driver link on a software rasterizer).
-   *
-   *  Offscreen: it draws into the target the next frame overwrites and skips the copy pass. Only the
-   *  profile with shadows pays for it (lite has neither shadows nor the MSAA target). */
+  /** Three r169 bakes shadows before setting up lights on its first render. Seed the
+   *  scene's light counts so the first depth programs also match later shadow bakes.
+   *  compile() gathers lights from its target but only compiles materials from its
+   *  first argument. An empty object avoids a throwaway full-size MSAA frame as well
+   *  as compiling materials from hidden groups or uploading off-camera geometry. */
   primeLightState(scene: THREE.Scene, camera: THREE.Camera): void {
     if (!this.renderer.shadowMap.enabled || !this.msaaTarget) return;
-    this.renderer.shadowMap.needsUpdate = false;
-    this.renderer.setRenderTarget(this.msaaTarget);
-    this.renderer.render(scene, camera);
-    this.renderer.setRenderTarget(null);
+    this.renderer.compile(new THREE.Object3D(), camera, scene);
   }
 
   /** Follows the container's css size; the pixel ratio is re-read, since page zoom moves it. */
@@ -168,6 +159,7 @@ export class Presenter {
     const size = this.targetSize(w, h);
     this.msaaTarget = new THREE.WebGLRenderTarget(size.w, size.h, {
       samples: USES_LIGHT_PICTURE ? 2 : 4,
+      resolveDepthBuffer: false, // Finish enables this only for passes that read depth.
       type: half ? THREE.HalfFloatType : THREE.UnsignedByteType,
     });
     const quadGeo = new THREE.PlaneGeometry(2, 2);

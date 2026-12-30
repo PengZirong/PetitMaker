@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { addLights, previewDaylight } from '../../../view/map3d/scene/environment';
-import { defaultProfile } from '../../../state/display/render-profile';
+import { defaultProfile, environments } from '../../../state/display/render-profile';
+import { weather } from '../../../view/map3d/atmosphere/weather';
+import { Presenter } from '../../../view/map3d/scene/presenter';
 import { ContactLayer } from '../../../view/map3d/lighting/contact';
 import type { InstanceGroup } from '../../../view/map3d/layers/object-layer';
 
@@ -18,6 +20,55 @@ it('retains the shadow range, supports simultaneous scenes and restores the exac
     expect(sun.position).toEqual(original);
     expect(scene.children.length).toBe(other.children.length);
   }
+});
+
+it('primes only the target lights without drawing an extra full frame or compiling hidden meshes', () => {
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  addLights(scene);
+  const renderer = {
+    shadowMap: { enabled: true },
+    compile(source: THREE.Object3D, eye: THREE.Camera, target: THREE.Scene) {
+      expect(source.children).toHaveLength(0);
+      expect(eye).toBe(camera);
+      expect(target).toBe(scene);
+      primes++;
+    },
+  };
+  let primes = 0;
+  const presenter = { renderer, msaaTarget: {} } as unknown as Presenter;
+  Presenter.prototype.primeLightState.call(presenter, scene, camera);
+  renderer.shadowMap.enabled = false;
+  Presenter.prototype.primeLightState.call(presenter, scene, camera);
+  expect(primes).toBe(1);
+});
+
+it('combines aligned fills without changing their linear radiance or the restored palette', () => {
+  const scene = new THREE.Scene(), sun = addLights(scene);
+  const fills = () => scene.children.filter((light): light is THREE.HemisphereLight => light instanceof THREE.HemisphereLight);
+  const initial = fills()[0]!.clone();
+  const sample = (light: THREE.HemisphereLight, up: number) =>
+    light.groundColor.clone().lerp(light.color, up).multiplyScalar(light.intensity);
+  for (const environment of environments) {
+    const palette = weather[environment];
+    const bounce = new THREE.HemisphereLight(palette.skyFill, palette.bounce, palette.fill);
+    const restore = previewDaylight(scene, sun, { ...defaultProfile, environment, sky: false });
+    expect(fills()).toHaveLength(1);
+    const combined = fills()[0]!;
+    for (const up of [0, .31, .5, 1]) {
+      const expected = sample(initial, up).multiplyScalar(palette.ambient).add(sample(bounce, up));
+      const actual = sample(combined, up);
+      for (const k of ['r','g','b'] as const) expect(actual[k]).toBeCloseTo(expected[k], 12);
+    }
+    restore();
+    expect(combined.intensity).toBe(initial.intensity);
+    expect(combined.color).toEqual(initial.color);
+    expect(combined.groundColor).toEqual(initial.groundColor);
+  }
+  fills()[0]!.position.set(1, 1, 0);
+  const restore = previewDaylight(scene, sun, { ...defaultProfile, sky: false });
+  expect(fills()).toHaveLength(2);
+  restore();
+  expect(fills()).toHaveLength(1);
 });
 
 it('uses the visible footprint for contacts, independently of scale and without picking faces', () => {

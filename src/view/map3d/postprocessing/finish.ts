@@ -19,6 +19,9 @@ export class Finish {
   configure(profile?: RenderProfile): void {
     const { target, copy } = this;
     const active = profile?.post && (profile.ao || profile.bloom || profile.contact || profile.exposure !== 1);
+    // Keep depth testing in every scene pass. Only AO and contact need a resolved
+    // depth copy after MSAA, even when bloom or exposure keeps the finish active.
+    target.resolveDepthBuffer = !!(profile?.post && (profile.ao || profile.contact));
     // r169 stores only the last compiled uniform dictionary on each material. A program
     // cache hit after HQ → Classic → HQ would otherwise sample the wrong depth binding.
     // Release just the program references on a variant change, never the source texture.

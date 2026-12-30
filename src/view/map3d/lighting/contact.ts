@@ -106,19 +106,43 @@ export class ContactLayer {
       varying vec3 vPatch;
       varying vec2 coord;
       varying float vShape;
-      void main() {
+      vec4 contactColor() {
         // Perspective interpolation can turn the same per-instance ID
         // into 2.9999998 on a neighbouring pixel. Recover the category
         // before branching so a circular root never leaks the box fallback.
         float shape = floor(vShape + .5);
+        // Most pixels belong to the broad foliage fringes or their roots.
+        // Finish these before evaluating the bridge and fixture profiles.
+        vec3 ink = vec3(.028,.021,.032);
+        float strength;
+        if (shape == 11. || shape == 12.) {
+          // Project a continuous, mip-filtered field. Local coordinates
+          // rotate with the crown and the two wind harmonics bend it gently.
+          vec2 q = coord - .012*vGust*vec2(1.,-.48);
+          float gap = texture2D(uGaps, vPatch.xy + .394*q).r;
+          float radius = length(q);
+          float rim = vPatch.z*(1.-smoothstep(.55,.96,radius+.15*gap));
+          if (shape == 11.) {
+            // Each overlapping crown absorbs some warm ground bounce.
+            // Restrict warm skylight leaks to the sheltered inner area.
+            float transmitted = smoothstep(.32,.93,gap)*(1.-smoothstep(.31,.77,radius));
+            ink = mix(vec3(.008,.018,.039),vec3(.68,.76,.26),transmitted);
+            strength = rim*mix(.328,.115,smoothstep(.015,.54,gap));
+          } else {
+            strength = .32*rim*(1.-.82*gap)*(.46+.54*smoothstep(.12,.48,radius));
+          }
+          return vec4(ink,strength);
+        }
         float root = 1.-smoothstep(.12,1.,length(coord));
         root = max(root, .47*(1.-smoothstep(.21,.91,length(coord*vec2(1.,1.51)))));
+        if (shape == 0.) return vec4(ink,.49*root + .29*(1.-smoothstep(.26,.54,length(coord))));
+        if (shape == 10.) return vec4(ink,.36*root+.48*(1.-smoothstep(.08,.43,length(coord))));
         vec2 edge = abs(coord);
-        float deck = (1.-smoothstep(.43,1.,edge.x)) * (1.-smoothstep(.16,1.,edge.y));
-        // Paired wooden anchors at either end. Overlap the deck shadow
-        // without extending the solid band across the whole stream.
-        vec2 anchor = (edge - vec2(.31,.71)) * vec2(6.,5.);
         if (shape == 1.) {
+          float deck = (1.-smoothstep(.43,1.,edge.x)) * (1.-smoothstep(.16,1.,edge.y));
+          // Paired wooden anchors at either end. Overlap the deck shadow
+          // without extending the solid band across the whole stream.
+          vec2 anchor = (edge - vec2(.31,.71)) * vec2(6.,5.);
           // Sixteen logs span the central 90% of the bridge. The profile
           // rolls off across the cords, leaving a faint reflected rim.
           float station = coord.x * (1.34*.5*16./.9);
@@ -133,9 +157,10 @@ export class ContactLayer {
           float shoe = 1.-smoothstep(.12,1.36,length(tip));
           deck += .91 * shoe * (1.-deck);
           deck = max(deck, .64 * (1.-smoothstep(.14,1.45,length(anchor))));
+          return vec4(.008,.059,.071,.79*deck);
         }
         float base = 1.-smoothstep(.67,1.,length(max(edge-.55,vec2(0.)))+.55);
-        float strength = shape < .5 ? .49*root + .29*(1.-smoothstep(.26,.54,length(coord))) : (shape < 1.5 ? .79*deck : .39*base);
+        strength = .39*base;
         if (shape == 3.) strength = .51 * (1.-smoothstep(.18,1.,length(coord)));
         if (shape == 4.) strength = .31 * (1.-smoothstep(.03,1.,length(coord)));
         if (shape == 9.) {
@@ -143,7 +168,6 @@ export class ContactLayer {
           vec2 shoe = (edge-vec2(.622,.437))*vec2(6.8,3.6);
           strength = .27*base + .52*(1.-smoothstep(.18,1.03,length(shoe)));
         }
-        if (shape == 10.) strength = .36*root+.48*(1.-smoothstep(.08,.43,length(coord)));
         if (shape == 7.) {
           // Three pairs of feet under the actual lounger stretcher.
           vec2 foot = vec2(edge.x-.51,min(edge.y,abs(edge.y-.69)));
@@ -157,7 +181,6 @@ export class ContactLayer {
           float open = shape == 5. ? 1. : 1.-smoothstep(-.72,.07,coord.x);
           strength = .32*pole*(1.-smoothstep(.68,1.,edge.x))*open;
         }
-        vec3 ink = shape == 1. ? vec3(.008,.059,.071) : vec3(.028,.021,.032);
         if (shape == 4.) ink = vec3(1.,.48,.056);
         if (shape == 13. || shape == 14.) {
           // The low landing narrows toward the path (local -Z = +UV.y).
@@ -217,24 +240,10 @@ export class ContactLayer {
           vec2 toe = (edge-pad)*vec2(1.5,1.);
           strength = .32*base+.47*(1.-smoothstep(.026,.256,length(toe)));
         }
-        if (shape == 11. || shape == 12.) {
-          // Project a continuous, mip-filtered field. Local coordinates
-          // rotate with the crown and the two wind harmonics bend it gently.
-          vec2 q = coord - .012*vGust*vec2(1.,-.48);
-          float gap = texture2D(uGaps, vPatch.xy + .394*q).r;
-          float radius = length(q);
-          float rim = vPatch.z*(1.-smoothstep(.55,.96,radius+.15*gap));
-          if (shape == 11.) {
-            // Each overlapping crown absorbs some warm ground bounce.
-            // Restrict warm skylight leaks to the sheltered inner area.
-            float transmitted = smoothstep(.32,.93,gap)*(1.-smoothstep(.31,.77,radius));
-            ink = mix(vec3(.008,.018,.039),vec3(.68,.76,.26),transmitted);
-            strength = rim*mix(.328,.115,smoothstep(.015,.54,gap));
-          } else {
-            strength = .32*rim*(1.-.82*gap)*(.46+.54*smoothstep(.12,.48,radius));
-          }
-        }
-        gl_FragColor = vec4(ink,strength);
+        return vec4(ink,strength);
+      }
+      void main() {
+        gl_FragColor = contactColor();
         #include <colorspace_fragment>
       }`,
   });

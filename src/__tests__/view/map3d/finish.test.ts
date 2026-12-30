@@ -27,6 +27,24 @@ it('invalidates the r169 copy program only on a variant switch and rebinds depth
   copy.dispose();
 });
 
+it('resolves MSAA depth only for enabled depth readers and keeps the scene depth test', () => {
+  const target = new THREE.WebGLRenderTarget(64, 32, { samples: 4 });
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  for (const post of [true, false, true]) {
+    for (const ao of [true, false]) for (const contact of [true, false]) {
+      finish.configure({ ...defaultProfile, post, ao, contact });
+      expect(target.depthBuffer).toBe(true);
+      expect(target.resolveDepthBuffer).toBe(post && (ao || contact));
+      expect(target.samples).toBe(4);
+    }
+  }
+  finish.configure();
+  expect(target.resolveDepthBuffer).toBe(false);
+  target.dispose();
+  copy.dispose();
+});
+
 it('recovers the same water level from depth in offset and banked cameras', () => {
   const target = new THREE.WebGLRenderTarget(1280, 720);
   const copy = new THREE.MeshBasicMaterial({ map: target.texture });

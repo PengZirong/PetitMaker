@@ -478,7 +478,6 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.cam.beginIntro(!isMotionReduced() && !this.lite);
 
     // Shadows are baked once and frozen: geometry, sun and water stand still while the camera moves.
-    // autoUpdate goes off first, so the priming render below cannot be the bake.
     this.renderer.shadowMap.autoUpdate = false;
     this.presenter.primeLightState(this.scene, this.camera);
     this.recastShadows();
