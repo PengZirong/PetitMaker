@@ -242,6 +242,8 @@ interface Home {
   // Half width, front wall Z, underside of the projecting roof.
   shell: [number,number,number];
   door: number;
+  // Circular trim recessed into the door around the original glazing.
+  port?: number;
   step: number;
   panes: [number,number];
   // Lamp and its two inclusive receiver ranges (porch and landing).
@@ -260,7 +262,7 @@ const clay = {shell:[1.44,-.66,1.13],door:132,step:107,stack:[1.16,.86,.43,2.70]
 const homes = new Map<string,Home>([
   ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,step:26,
     panes:[20,66],lamp:{fixture:30,faces:[0,31,145,147]},stack:[1.62,.50,.47,3.27],shingles:[[39,64],[77,94],[113,130]]}],
-  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],door:9,step:17,
+  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],door:9,port:10,step:17,
     panes:[11,25],shingles:[[38,72]]}],
   ['m:building-peach-cabin',{...round,count:129,rise:3.60999,stack:[1.28,1.14,.34,3.01]}],
   ['m:building-starbay-cabin',{...round,count:122,rise:3.659,stack:[1.28,1.14,.34,3.12]}],
@@ -297,6 +299,7 @@ function homeLighting(key: string, profile: Home) {
   if (!spec?.heightInLayers || spec.parts.length!==profile.count || spec.fitToFootprint || spec.heightScale==='vertical') return;
   const door = spec.parts[profile.door]!, step = spec.parts[profile.step]!;
   const lamp = profile.lamp && spec.parts[profile.lamp.fixture];
+  const port = profile.port === undefined ? undefined : spec.parts[profile.port];
   const offsets = [0];
   for (const part of spec.parts) offsets.push(offsets[offsets.length-1]!+corners(part));
   const count = offsets[offsets.length-1]!;
@@ -339,6 +342,7 @@ function homeLighting(key: string, profile: Home) {
     uCapFaces:{value:caps},
     uHomeShell:{value:new THREE.Vector4(...profile.shell,profile.rise/(spec.heightInLayers*LAYER_HEIGHT))},
     uHomeDoor:{value:new THREE.Vector4(door.pos[0],door.pos[2],door.size[0]*.5,door.pos[1]+door.size[1])},
+    uHomePort:{value:port ? new THREE.Vector3(port.pos[0],port.pos[1]+port.size[1]*.5,port.size[0]*.5) : new THREE.Vector3()},
     uHomeStep:{value:new THREE.Vector4(step.pos[2],step.size[0]*.5,step.size[2]*.5,step.size[1])},
     uHomeLamp:{value:lamp ? new THREE.Vector3(lamp.pos[0],lamp.pos[1]+lamp.size[1]*.5,lamp.pos[2]) : new THREE.Vector3()},
     uHomeStack:{value:profile.stack ? new THREE.Vector4(...profile.stack) : new THREE.Vector4(0,0,0,0)},
@@ -419,7 +423,7 @@ const homeUniforms = /* glsl */ `
   varying vec2 vRoofReturn;
   uniform vec4 uHomeShell,uHomeDoor,uHomeStep,uHomeStack;
   varying vec2 vPaneLocal;
-  uniform vec3 uHomeLamp;
+  uniform vec3 uHomeLamp,uHomePort;
   uniform bool uHomeVilla;
 `;
 
@@ -472,6 +476,15 @@ const facade = /* glsl */ `
         float bounce = opening*(1.-smoothstep(.22,uHomeDoor.w,p.y));
         outgoingLight *= .73+.33*opening+.21*bounce;
         outgoingLight += reflectedLight.indirectDiffuse*(.27+.65*bounce);
+        if (uHomePort.z>0.) {
+          // The projecting surround shelters a narrow strip of the
+          // leaf. Return porch light beyond it, never on the glazing,
+          // the flower grille, the lintel or neighbouring siding.
+          float inset = length(p.xy-uHomePort.xy)-uHomePort.z;
+          float reveal = smoothstep(.0,.075+aa,inset);
+          outgoingLight *= .68+.32*reveal;
+          outgoingLight += reflectedLight.indirectDiffuse*reveal*(.46+.63*opening);
+        }
         if (aa<.045) {
           float along = p.x-uHomeDoor.x;
           float grain = sin(along*(63.+14.*along)+.44*p.y);

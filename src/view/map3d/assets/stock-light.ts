@@ -50,16 +50,23 @@ const bonfire = /* glsl */ `
   // belongs to the incandescence, never to a moved vertex or alpha.
   float t = uStockBreeze.x*uStockBreeze.y;
   float gust = sin(5.2*t);
-  float pulse = .88+.12*gust+.08*sin(8.7*t);
+  // Share the two beats of the contact glow. The five sticks have
+  // different paints, each constant across the whole tapered cylinder.
+  float pulse = .89+.08*gust+.067*sin(8.7*t);
   if (c.r>.8) {
-    float lick = sin(9.*p.y-6.6*t+9.*c.g);
-    float plume = length(p.xz-vec2(.058*gust,.042*lick));
-    float heat = 1.-smoothstep(.82,1.37,p.y+.95*plume-.083*lick);
-    float focal = 1.-smoothstep(.03,.32,plume);
+    float phase = 16.*c.g;
+    float height = 1.02+.214*gust+.27*sin(6.7*t+phase);
+    float wave = .5+.5*sin(12.7*p.y+phase+3.2*p.z-10.1*t);
+    float front = height-p.y+.105*(wave-.5);
+    float lift = smoothstep(-.07-aa,.14+aa,front);
+    float tongue = 1.-smoothstep(.012,.169+aa,abs(front-.084));
+    float focus = 1.-smoothstep(.04,.59,length(p.xz));
     float edge = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-    float core = heat*(.45+.55*edge)*(.53+.48*focal);
-    outgoingLight *= (.54+.46*heat)*(.75+.25*edge);
-    outgoingLight += pulse*core*(vec3(1.22,.24,.026)+vec3(.65,.59,.13)*core);
+    // Incandescence climbs the inside of each piece. A narrow moving
+    // hot front separates the cool tips from the pulsing lower bed.
+    float heat = ((.24+.58*wave+.35*focus)*lift+.37*tongue)*(.65+.35*edge);
+    outgoingLight *= (.66+.33*lift)*(.79+.21*edge);
+    outgoingLight += pulse*heat*(1.13*c+vec3(.62,.49,.108)*heat);
   } else {
     // Two logs per tier, the middle pair turned 90 degrees. Only
     // the faces looking into the hearth see the full radiant return.
@@ -76,10 +83,11 @@ const bonfire = /* glsl */ `
       float along = wood.x;
       ${bark}
       float inward = 1.-smoothstep(.49,.77,abs(wood.y));
-      float axial = 1.-smoothstep(.08,.79,abs(wood.x-.051*gust));
+      float axial = 1.-smoothstep(.08,.79,abs(wood.x-.136*gust));
+      float flicker = .91+.34*sin(5.2*t+3.6*p.y+3.7*wood.x);
       float joint = 1.-smoothstep(.06,.24,abs(abs(wood.x)-.681));
       outgoingLight *= 1.-.41*joint*(1.-smoothstep(.50,.81,p.y));
-      outgoingLight += vec3(.94,.28,.049)*pulse*axial*(.058+.65*inward);
+      outgoingLight += vec3(.94,.28,.049)*pulse*axial*flicker*(.067+.65*inward);
     }
   }
 `;
@@ -92,19 +100,52 @@ const canvas = /* glsl */ `
 
 const meadow = /* glsl */ `
   ${canvas}
-  // Original opening, guy lines and the lantern below the ridge.
+  // Undo the scale from the original low-poly finial height to the
+  // catalog height before measuring the lamp and doorway.
+  p *= 2.09253/2.212;
   float x = abs(p.x);
-  float depth = smoothstep(-1.21,-.76,p.z)*(1.-smoothstep(.84,1.19,p.z));
-  float shelter = 1.-smoothstep(.77,1.07,x+.56*max(0.,p.y-.36));
-  outgoingLight *= 1.-.43*shelter*depth;
-  if (abs(p.z+.75)<.03 && p.y<1.13) {
-    float flap = max(x+.12*p.y-.236,p.y-1.094);
-    outgoingLight *= 1.-.52*(1.-smoothstep(-.02,.066+aa,flap));
-  }
-  float lamp = length((p-vec3(0.,1.78,-1.36))*vec3(1.25,.91,1.26));
+  vec3 source = vec3(0.,1.692,-1.29);
+  vec3 delta = p-source;
+  float lamp = length(delta*vec3(1.32,.96,1.33));
   float pool = max(0.,1.-lamp);
-  outgoingLight += vec3(.47,.235,.047)*pool*pool;
+  vec3 lantern = vec3(.47,.235,.047);
+  outgoingLight += lantern*pool*pool;
   if (lamp<.17 && c.b>c.r) outgoingLight += vec3(.64,.40,.115);
+
+  // The front consists of three separate flat pieces at z = -.700,
+  // -.704 and -.708. Keep the dark trapezoid clear of the old double
+  // occlusion and let its top catch the downward spill from the lamp.
+  if (abs(p.z+.708)<.0015 && x<.223 && p.y<1.03) {
+    float jamb = .22-.12*(p.y-.02)-x;
+    float reveal = smoothstep(.0,.058+aa,min(jamb,1.02-p.y));
+    float low = 1.-smoothstep(.07,.61,p.y);
+    float spill = max(0.,1./(1.+1.36*dot(delta,delta))-.115);
+    outgoingLight *= .62+.31*reveal;
+    outgoingLight += reflectedLight.indirectDiffuse*(.65+.68*low);
+    outgoingLight += c*lantern*spill*(1.15+1.39*reveal);
+  } else {
+    float depth = smoothstep(-1.15,-.72,p.z)*(1.-smoothstep(.8,1.13,p.z));
+    float shelter = 1.-smoothstep(.73,1.01,x+.56*max(0.,p.y-.34));
+    outgoingLight *= 1.-.34*shelter*depth;
+    if (abs(p.z+.704)<.0015 && x<.621 && p.y<1.481) {
+      float seam = max(x+.12*(p.y-.02)-.22,p.y-1.02);
+      float gap = 1.-smoothstep(.0,.052+aa,seam);
+      outgoingLight *= 1.-.31*gap;
+      outgoingLight += reflectedLight.indirectDiffuse*(.37-.29*gap);
+    } else if (c.r>.65 && c.r<.75 && c.b<.17) {
+      // Only the outer fly. The four ties on each eave pull the cloth
+      // taut, leaving a softer return halfway between adjacent ties.
+      float span = abs(abs(p.z)-.75);
+      float tension = smoothstep(.05,.38,span);
+      float hem = 1.-smoothstep(.36,.98,p.y);
+      float ridge = smoothstep(1.45,2.04,p.y);
+      outgoingLight *= 1.+hem*(.27*tension-.17)+.14*ridge;
+      #if NUM_DIR_LIGHTS > 0
+        float back = max(0.,-dot(normal,directionalLights[0].direction));
+        outgoingLight += c*directionalLights[0].color*back*(.051+.035*ridge+.024*hem*tension);
+      #endif
+    }
+  }
 `;
 
 const floral = /* glsl */ `

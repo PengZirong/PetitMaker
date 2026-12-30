@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
+import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { stockLight } from '../../../view/map3d/assets/stock-light';
 import { loadModels, getSpec } from '../../../view/map3d/models/registry';
 import { addProximityFade, createProximityFade } from '../../../view/map3d/draw/proximity-fade';
@@ -36,7 +37,37 @@ it('matches the actual thirteen cross-logs, six frame logs and five pieces of ki
   expect(materials.size).toBeGreaterThan(1);
   const frame = getSpec('decoration-wildwood-bonfire')!.parts;
   expect(frame.filter(p=>p.size[1]===1.84)).toHaveLength(6);
-  expect(frame.filter(p=>p.seg===5)).toHaveLength(5);
+  const hot = frame.filter(p=>new THREE.Color(p.color).r>.8);
+  expect(hot).toEqual(frame.filter(p=>p.seg===5));
+  // The emitter phase is constant on each of the five sticks.
+  expect(new Set(hot.map(p=>new THREE.Color(p.color).g)).size).toBe(5);
+});
+
+it('locates the original door and lamp without catching the rear vent or adjacent canvas', async () => {
+  const id = 'decoration-meadow-nap-tent';
+  await loadModels([id]);
+  const {parts} = getSpec(id)!;
+  const panel = parts[2]!, opening = parts[3]!, lamp = parts[27]!;
+  expect(lamp.pos[1]+lamp.size[1]/2).toBeCloseTo(1.692);
+  expect(lamp.pos[2]).toBeCloseTo(-1.29);
+  const geo = groupModelGeometry('m:'+id,'full')!;
+  const points = geo.getAttribute('position'), colors = geo.getAttribute('color');
+  const p = new THREE.Vector3(), c = new THREE.Color();
+  let doorCount = 0, panelCount = 0;
+  for (let i=0; i<points.count; i++) {
+    p.fromBufferAttribute(points,i).multiplyScalar(2.09253/2.212);
+    c.fromBufferAttribute(colors,i);
+    if (Math.abs(p.z+.708)<.0015 && Math.abs(p.x)<.223 && p.y<1.03) {
+      expect(c.getHexString()).toBe(opening.color.slice(1));
+      doorCount++;
+    }
+    if (Math.abs(p.z+.704)<.0015 && Math.abs(p.x)<.621 && p.y<1.481) {
+      expect(c.getHexString()).toBe(panel.color.slice(1));
+      panelCount++;
+    }
+  }
+  expect(doorCount).toBe(3*opening.mesh!.triangles.length);
+  expect(panelCount).toBe(3*panel.mesh!.triangles.length);
 });
 
 it('changes light only and retains source depth, fade, colour and shadow coordinates', () => {
@@ -54,6 +85,9 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     const bridge = id.startsWith('bridge-');
     expect(variant.onBeforeRender === source.onBeforeRender).toBe(!bridge);
     expect(variant.color).toEqual(source.color);
+    expect(variant.opacity).toBe(source.opacity);
+    expect(variant.transparent).toBe(source.transparent);
+    expect(variant.map).toBe(source.map);
     expect(variant.flatShading).toBe(source.flatShading);
     const shader = compile(variant);
     programs.add(variant.customProgramCacheKey());
@@ -78,6 +112,9 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     if (id==='decoration-wildwood-bonfire') {
       expect(shader.uniforms.uStockBreeze).toBe(breeze);
       expect(light).toContain('uStockBreeze.x*uStockBreeze.y');
+      expect(light).toContain('float front = height-p.y');
+      expect(light).toContain('pulse*axial*flicker');
+      expect(light).not.toMatch(/gl_FragColor|opacity|transformed|position/);
     } else expect(shader.uniforms.uStockBreeze).toBeUndefined();
     expect(stockLight(key+':2',source,breeze)).toBe(source);
     variant.dispose();

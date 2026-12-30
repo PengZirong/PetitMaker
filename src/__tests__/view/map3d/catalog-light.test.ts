@@ -162,6 +162,11 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     });
     expect((u.uHomeLamp!.value as THREE.Vector3).y).toBe(lamp===undefined ? 0
       : model.parts[lamp]!.pos[1]+model.parts[lamp]!.size[1]/2);
+    const port = u.uHomePort!.value as THREE.Vector3;
+    if (name==='pine-cabin') {
+      const trim = model.parts[10]!;
+      expect(port).toEqual(new THREE.Vector3(trim.pos[0],trim.pos[1]+trim.size[1]/2,trim.size[0]/2));
+    } else expect(port.lengthSq()).toBe(0);
     const door = u.uDoorFaces!.value as THREE.Vector2;
     expect(door.x).toBeGreaterThanOrEqual(0);
     expect(door.y).toBeGreaterThan(door.x);
