@@ -171,6 +171,20 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(door.x).toBeGreaterThanOrEqual(0);
     expect(door.y).toBeGreaterThan(door.x);
     expect(door.y).toBeLessThanOrEqual(position.count);
+    const frame = u.uFrameFaces!.value as THREE.Vector4;
+    // The arch is a separate part surrounding the door, never a shared
+    // wall paint. Validate the actual merged, calibrated vertex range.
+    expect(frame.x%3).toBe(0);
+    expect(frame.y).toBeLessThanOrEqual(door.x);
+    const bounds = new THREE.Box3();
+    for (let i=frame.x; i<frame.y; i++) {
+      bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(position,i).multiplyScalar(scale));
+    }
+    const size = bounds.getSize(new THREE.Vector3());
+    expect(size.x,id).toBeCloseTo(2*frame.z,2);
+    expect(size.y,id).toBeCloseTo(frame.w,2);
+    expect(frame.z).toBeGreaterThan((u.uHomeDoor!.value as THREE.Vector4).z);
+    expect(bounds.max.z,id).toBeLessThan(0);
     const caps = u.uCapFaces!.value as THREE.Vector4;
     const porch = u.uLampFaces!.value as THREE.Vector4;
     expect(porch.w>0,id).toBe(lamp!==undefined);
@@ -195,6 +209,8 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     const roof = shader.vertexShader.split('vCatalogLocal = position;')[1]!.split('#include <morphtarget_vertex>')[0]!;
     expect(roof).toContain('gl_VertexID');
     expect(roof).toContain('uHomePanes');
+    expect(roof).toContain('vPaneLocal = uFrameFaces.zw;');
+    expect(roof).toContain('vPaneLocal = midrib ?');
     expect(light).not.toContain('uHomePanes');
     expect(roof).not.toMatch(/transformed|vColor|position\s*[*+\-/]?=/);
     bind(other);

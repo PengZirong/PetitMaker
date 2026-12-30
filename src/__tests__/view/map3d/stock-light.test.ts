@@ -101,6 +101,17 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
       expect(shader.vertexShader).not.toContain('aObjFade.w * fadeScale');
       expect(shader.uniforms.uFadeHalf).toBeDefined();
       expect(shader.uniforms.uFadeMode).toBe(fade.uniforms.uFadeMode);
+    } else if (id==='decoration-wildwood-bonfire') {
+      const vertex = shader.vertexShader;
+      expect(vertex).toContain('varying float vHearthSeed;');
+      expect(vertex).toContain('#ifdef USE_INSTANCING');
+      expect(vertex).toContain('float seed = fract(dot(instanceMatrix[3].xz,vec2(.228,.541)));');
+      expect(vertex).toContain('vHearthSeed = seed;');
+      expect(vertex).toContain('vHearthSeed = fract(dot(modelMatrix[3].xz,vec2(.228,.541)));');
+      const stockVertex = vertex.replace('varying float vHearthSeed;\n','')
+        .replace('varying vec3 vStockLocal;\n','')
+        .replace(/\n\n +vStockLocal = position;[\s\S]*?#endif\n +/,'');
+      expect(stockVertex).toBe(stock.vertexShader);
     } else expect(shader.vertexShader.replace('varying vec3 vStockLocal;\n','')
       .replace('\nvStockLocal = position;','')).toBe(stock.vertexShader);
     expect(shader.uniforms.uSkyTime).toBe(time);
@@ -111,11 +122,18 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     expect(light.includes('indexX/13.')).toBe(id==='bridge-plank');
     if (id==='decoration-wildwood-bonfire') {
       expect(shader.uniforms.uStockBreeze).toBe(breeze);
-      expect(light).toContain('uStockBreeze.x*uStockBreeze.y');
+      expect(shader.fragmentShader).toContain('varying float vHearthSeed;');
+      expect(light).toContain('uStockBreeze.x*uStockBreeze.y + vHearthSeed*8.');
+      expect(light).toContain('float pulse = .89+.08*gust+.067*sin(8.7*t);');
       expect(light).toContain('float front = height-p.y');
       expect(light).toContain('pulse*axial*flicker');
       expect(light).not.toMatch(/gl_FragColor|opacity|transformed|position/);
     } else expect(shader.uniforms.uStockBreeze).toBeUndefined();
+    if (id==='decoration-meadow-nap-tent') {
+      expect(light).toContain('float inward = max(0.,jamb)/reach;');
+      expect(light).toContain('c*lantern*spill');
+      expect(light).toContain('abs(abs(p.z)-.383)');
+    }
     expect(stockLight(key+':2',source,breeze)).toBe(source);
     variant.dispose();
   }

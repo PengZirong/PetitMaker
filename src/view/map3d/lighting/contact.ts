@@ -52,15 +52,17 @@ export class ContactLayer {
   private readonly center = new THREE.Vector3();
   private readonly plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly breeze = { value: new THREE.Vector2() };
+  private readonly fireTime = { value: 0 };
   private readonly gaps = canopyGaps();
   private readonly focus = { value: new THREE.Vector3() };
   private readonly material = new THREE.ShaderMaterial({
-    uniforms: { uBreeze: this.breeze, uFocus: this.focus, uGaps: { value: this.gaps } },
+    uniforms: { uBreeze: this.breeze, uFireTime: this.fireTime, uFocus: this.focus, uGaps: { value: this.gaps } },
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     vertexShader: `
       varying vec2 coord;
       varying float vShape;
       uniform vec2 uBreeze;
+      uniform float uFireTime;
       uniform vec3 uFocus;
       varying float vGust;
       varying vec3 vPatch;
@@ -74,8 +76,14 @@ export class ContactLayer {
         if (footprint == 20. || footprint == 21.) {
           // Phase locked to the same wood pile even after slot compaction.
           float seed = fract(dot(instanceMatrix[3].xz,vec2(.228,.541)));
-          float clock = uBreeze.x*uBreeze.y + seed*8.;
-          vGust = .89+.08*sin(5.2*clock)+.067*sin(8.7*clock);
+          float clock = uFireTime + seed*8.;
+          float rise = sin(5.2*clock);
+          float pulse = .89+.08*rise+.067*sin(8.7*clock);
+          // The unobstructed fraction of the ember bed grows rapidly
+          // as it rises above the horizontal logs. Move the centroid
+          // only a few centimetres, keeping the pile's outline fixed.
+          vGust = smoothstep(.747,1.037,pulse);
+          vPatch.xy = vec2(.049*rise,.035*sin(6.7*clock));
         }
         if (footprint == 11. || footprint == 12.) {
           // Use the same undisturbed planting position and world wind
@@ -221,9 +229,9 @@ export class ContactLayer {
           // strongest between the two lower timbers and at the ends.
           float corners = max(edge.x,edge.y);
           float shelter = 1.-smoothstep(.39,.63,corners);
-          float heat = (1.-smoothstep(.08,.98,length(coord))) * vGust;
-          heat *= .41+.59*smoothstep(.29,.46,edge.y);
-          float light = heat * (shape == 21. ? .93 : .36);
+          float heat = 1.-smoothstep(.08,.83+.11*vGust,length(coord-vPatch.xy));
+          heat *= .38+.62*smoothstep(.29,.46,edge.y);
+          float light = heat * (shape == 21. ? .64+.36*vGust : .22+.35*vGust);
           strength = .71*shelter + light*(1.-.71*shelter);
           ink = mix(vec3(.069,.025,.012),vec3(1.,.365,.041),light/max(.001,strength));
         }
@@ -264,8 +272,9 @@ export class ContactLayer {
     scene.add(this.shadows);
   }
 
-  setBreeze(time: number, enabled: boolean): void {
+  setBreeze(time: number, enabled: boolean, fire = enabled): void {
     this.breeze.value.set(time, Number(enabled));
+    this.fireTime.value = fire ? time : 0;
   }
 
   update(groups: ReadonlyMap<string, InstanceGroup>, focus: THREE.Vector3, enabled: boolean, night = false): void {

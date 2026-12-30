@@ -248,6 +248,14 @@ it('keeps tent, fire and display contacts in the existing unpickable batch', () 
   const batch = scene.children[0] as THREE.InstancedMesh;
   const kind = batch.geometry.getAttribute('footprint');
   expect(Array.from(kind.array.slice(0,batch.count))).toEqual([20,22,23,24,24,25]);
+  const shader = batch.material as THREE.ShaderMaterial;
+  contacts.setBreeze(2, false, true);
+  expect(shader.uniforms.uFireTime!.value).toBe(2);
+  expect(shader.uniforms.uBreeze!.value.y).toBe(0);
+  contacts.setBreeze(3, false);
+  expect(shader.uniforms.uFireTime!.value).toBe(0);
+  expect(shader.vertexShader).toContain('uFireTime + seed*8.');
+  expect(shader.fragmentShader).toContain('length(coord-vPatch.xy)');
   contacts.update(groups,focus,true,true);
   expect(kind.getX(0)).toBe(21);
   expect(new THREE.Raycaster(new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0)).intersectObject(batch)).toEqual([]);

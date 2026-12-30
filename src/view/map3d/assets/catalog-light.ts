@@ -242,6 +242,7 @@ interface Home {
   // Half width, front wall Z, underside of the projecting roof.
   shell: [number,number,number];
   door: number;
+  frame: number;
   // Circular trim recessed into the door around the original glazing.
   port?: number;
   step: number;
@@ -256,25 +257,25 @@ interface Home {
   shingles: [number,number][];
 }
 
-const round = {shell:[1.4,-.75,2.27],door:102,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
+const round = {shell:[1.4,-.75,2.27],door:102,frame:101,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
 const hood = {shell:[1.33,-.67,1.47],panes:[64,6],caps:[28,29,42],shingles:[[30,41],[43,53]]} satisfies Partial<Home>;
-const clay = {shell:[1.44,-.66,1.13],door:132,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]]} satisfies Partial<Home>;
+const clay = {shell:[1.44,-.66,1.13],door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]]} satisfies Partial<Home>;
 const homes = new Map<string,Home>([
-  ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,step:26,
+  ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,frame:17,step:26,
     panes:[20,66],lamp:{fixture:30,faces:[0,31,145,147]},stack:[1.62,.50,.47,3.27],shingles:[[39,64],[77,94],[113,130]]}],
-  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],door:9,port:10,step:17,
+  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],door:9,frame:8,port:10,step:17,
     panes:[11,25],shingles:[[38,72]]}],
   ['m:building-peach-cabin',{...round,count:129,rise:3.60999,stack:[1.28,1.14,.34,3.01]}],
   ['m:building-starbay-cabin',{...round,count:122,rise:3.659,stack:[1.28,1.14,.34,3.12]}],
   ['m:building-bamboo-cabin',{...round,count:122,rise:3.577,step:110,stack:[1.675,1.16,.37,2.91]}],
   ['m:building-forest-cabin',{...clay,count:150,rise:3.344,panes:[134,92]}],
   ['m:building-orchard-cabin',{...clay,count:153,rise:3.342,panes:[135,92]}],
-  ['m:building-boat-cabin',{...hood,count:74,rise:3.48,door:61,step:60,stack:[1.63,.79,.31,2.40]}],
-  ['m:building-plush-cabin',{...hood,count:111,rise:3.48,door:91,step:90,panes:[93,6],stack:[1.63,.79,.31,2.40]}],
-  ['m:building-sunset-cabin',{...hood,count:83,rise:3.48,door:64,step:63,panes:[65,6],stack:[1.63,.79,.31,2.40]}],
-  ['m:building-wave-cabin',{count:179,rise:3.743,shell:[2.02,-.72,1.01],door:121,step:130,
+  ['m:building-boat-cabin',{...hood,count:74,rise:3.48,door:61,frame:59,step:60,stack:[1.63,.79,.31,2.40]}],
+  ['m:building-plush-cabin',{...hood,count:111,rise:3.48,door:91,frame:89,step:90,panes:[93,6],stack:[1.63,.79,.31,2.40]}],
+  ['m:building-sunset-cabin',{...hood,count:83,rise:3.48,door:64,frame:62,step:63,panes:[65,6],stack:[1.63,.79,.31,2.40]}],
+  ['m:building-wave-cabin',{count:179,rise:3.743,shell:[2.02,-.72,1.01],door:121,frame:120,step:130,
     panes:[123,140],lamp:{fixture:136,faces:[0,2,112,138]},stack:[-.77,1.54,.33,3.51],shingles:[[4,95]]}],
-  ['m:building-fluorite-cabin',{count:128,rise:4.001,shell:[1.62,-.74,.95],door:89,step:92,
+  ['m:building-fluorite-cabin',{count:128,rise:4.001,shell:[1.62,-.74,.95],door:89,frame:88,step:92,
     panes:[95,104],stack:[1.52,.84,.31,3.14],shingles:[[5,73]]}],
 ]);
 
@@ -298,6 +299,7 @@ function homeLighting(key: string, profile: Home) {
   const spec = getSpec(key.slice(2));
   if (!spec?.heightInLayers || spec.parts.length!==profile.count || spec.fitToFootprint || spec.heightScale==='vertical') return;
   const door = spec.parts[profile.door]!, step = spec.parts[profile.step]!;
+  const frame = spec.parts[profile.frame]!;
   const lamp = profile.lamp && spec.parts[profile.lamp.fixture];
   const port = profile.port === undefined ? undefined : spec.parts[profile.port];
   const offsets = [0];
@@ -338,6 +340,7 @@ function homeLighting(key: string, profile: Home) {
     uPaneStarts:{value:starts},
     uPaneRects:{value:rectangles},
     uDoorFaces:{value:new THREE.Vector2(offsets[profile.door]!,offsets[profile.door+1]!)},
+    uFrameFaces:{value:new THREE.Vector4(offsets[profile.frame]!,offsets[profile.frame+1]!,frame.size[0]*.5,frame.size[1])},
     uLampFaces:{value:lit},
     uCapFaces:{value:caps},
     uHomeShell:{value:new THREE.Vector4(...profile.shell,profile.rise/(spec.heightInLayers*LAYER_HEIGHT))},
@@ -365,6 +368,12 @@ const roofVertex = /* glsl */ `
     // Constant per triangle. Non-roof faces use X for the door leaf
     // and Y for lamp visibility, leaving wall boards and trim separate.
     if (id>=uDoorFaces.x && id<uDoorFaces.y) vRoofReturn.x = -1.;
+    // The jamb uses the actual surround, never the adjacent wall or
+    // the projecting grille. Reuse the pane varying on disjoint faces.
+    if (id>=uFrameFaces.x && id<uFrameFaces.y) {
+      vRoofReturn.x = -.25;
+      vPaneLocal = uFrameFaces.zw;
+    }
     if ((id>=uLampFaces.x && id<uLampFaces.y) ||
         (id>=uLampFaces.z && id<uLampFaces.w)) vRoofReturn.y = 1.;
     for (int k=0;k<3;k++) {
@@ -376,7 +385,11 @@ const roofVertex = /* glsl */ `
           float side = mod(floor((id-band.x)/6.)+float(corner==2. || corner==4.),8.);
           float tip = 1.-.25*abs(side-4.);
           bool midrib = corner==1. || corner==5.;
-          vRoofReturn.y = midrib ? .13 : -.38+.62*tip;
+          // The projected distance from the middle to the rolled edge
+          // is continuous across all eight spokes on either face.
+          vRoofReturn.x = 2.;
+          vPaneLocal = midrib ? vec2(0.,.5) : vec2(1.,tip);
+          vRoofReturn.y = midrib ? .17 : -.46+.72*tip;
           if (uCapFaces.w>0.) vRoofReturn.y *= 1.21;
         }
         break;
@@ -440,7 +453,19 @@ const facade = /* glsl */ `
     // faces remain sheltered. A leaf also has an exposed distal half.
     float facing = smoothstep(-.24,.72,up);
     outgoingLight *= 1.+relief*(vRoofReturn.y+.32*facing-.21);
-    outgoingLight += (.056*rim*rim+.022*facing)*exposure*relief;
+    if (vRoofReturn.x>1.5) {
+      float border = vPaneLocal.x;
+      float tip = vPaneLocal.y;
+      float overlap = smoothstep(.61,.94,border)*(1.-smoothstep(.48,.81,tip));
+      float lip = smoothstep(.82,.99,border)*smoothstep(.45,.86,tip);
+      outgoingLight *= 1.+relief*(.34*lip-.43*overlap);
+      outgoingLight += reflectedLight.indirectDiffuse*(.38*lip+.19*tip)*relief;
+    }
+    // A broad sky reflection on the raised planes breaks at the
+    // actual normals. No phase based on object identity or tile order.
+    float sky = smoothstep(.05,.92,2.*(1.-rim)*up-dot(normalize(vViewPosition),viewMatrix[1].xyz));
+    outgoingLight += (.045*rim*rim+.021*facing+.096*sky*sky)*exposure*relief;
+    outgoingLight += reflectedLight.indirectDiffuse*(.24+.36*relief)*(1.-facing);
   } else if (vRoofReturn.x< -1.5) {
     // The sky return survives in shadow even on almost black panes.
     // Frame reflections move with the eye inside the actual opening.
@@ -491,6 +516,19 @@ const facade = /* glsl */ `
           outgoingLight *= 1.+.092*(1.-smoothstep(.015,.045,aa))*grain;
         }
       }
+      if (vRoofReturn.x<-.1 && vRoofReturn.x>-.5) {
+        float outer = vPaneLocal.x-x;
+        float jamb = 1.-smoothstep(uHomeDoor.w*.62,vPaneLocal.y,p.y);
+        float edgeLight = 1.-smoothstep(.003,.048+aa,abs(outer));
+        float shade = 1.-smoothstep(.0,.068+aa,abs(x-uHomeDoor.z));
+        float returnLight = smoothstep(.0,.31,foot)*(1.-smoothstep(.51,1.,foot));
+        outgoingLight *= 1.+jamb*relief*(.42*edgeLight-.35*shade+.15*returnLight);
+        outgoingLight += reflectedLight.indirectDiffuse*(.43+.61*edgeLight)*jamb;
+        if (aa<.054) {
+          float fibre = outer*78.+1.3*sin(3.7*p.y+19.*outer);
+          outgoingLight *= 1.+.113*sin(fibre)*jamb*(1.-smoothstep(.016,.054,aa));
+        }
+      }
       // Indirect light enters through the open porch and returns from
       // the landing. Do not darken already shaded deeply recessed doors.
       outgoingLight += reflectedLight.indirectDiffuse*(.39+.61*frame+.29*(1.-foot));
@@ -501,11 +539,15 @@ const facade = /* glsl */ `
     float eave = smoothstep(top-.56,top,p.y)*(1.-smoothstep(top,top+.11,p.y));
     float corner = 1.-smoothstep(.015,.21+aa,abs(abs(p.x)-uHomeShell.x));
     outgoingLight *= 1.-.32*eave-.17*corner*(1.-smoothstep(top-.1,top+.2,p.y));
-    outgoingLight += reflectedLight.indirectDiffuse*(.094+.33*eave);
+    float cornerReturn = smoothstep(.0,.22,p.y)*(1.-smoothstep(.22,top,p.y));
+    outgoingLight += reflectedLight.indirectDiffuse*(.14+.60*eave+.29*cornerReturn);
   }
   if (abs(p.z-uHomeStep.x)<uHomeStep.z+.004 && x<uHomeStep.y+.004 && p.y<=uHomeStep.w+.004) {
     float lip = 1.-smoothstep(.006,.067+aa,p.z-uHomeStep.x+uHomeStep.z);
-    outgoingLight *= .84+.39*max(0.,up)+.28*lip*relief;
+    float inset = smoothstep(.17,.62,(p.z-uHomeStep.x)/uHomeStep.z+.5);
+    float toe = smoothstep(uHomeStep.y-.13,uHomeStep.y,x);
+    outgoingLight *= (.69+.49*max(0.,up)+.46*lip*relief)*(1.-.29*inset-.19*toe);
+    outgoingLight += reflectedLight.indirectDiffuse*(.36*lip+.22*(1.-inset));
   }
   if (uHomeVilla && p.y<.075 && p.z<-.95) {
     // The three original slabs are coplanar. Model their rolled edges
@@ -535,7 +577,9 @@ const facade = /* glsl */ `
     float side = max(offset.x,offset.y);
     float lip = 1.-smoothstep(.007,.113+aa,abs(p.y-uHomeStack.w));
     float shaft = 1.-smoothstep(uHomeStack.z,uHomeStack.z+.085,side);
-    outgoingLight *= 1.-.41*shaft*lip*relief;
+    float reach = smoothstep(uHomeStack.w-.56,uHomeStack.w-.08,p.y);
+    float shadow = reach*(1.-smoothstep(uHomeStack.w,uHomeStack.w+.09,p.y));
+    outgoingLight *= 1.-shaft*(.35*lip*relief+.27*shadow);
     outgoingLight += reflectedLight.indirectDiffuse*.28*shaft*rim;
   }
 `;
@@ -681,7 +725,7 @@ export class CatalogLighting {
         shader.vertexShader = 'varying vec2 vRoofReturn;\nuniform vec3 uHomeBands[3];\nuniform bool uHomeFull;\n'
           + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell;\nuniform vec3 uHomePanes[2];\n'
           + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9];\n'
-          + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces;\n'
+          + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces,uFrameFaces;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
         shader.fragmentShader = homeUniforms+shader.fragmentShader;
       }

@@ -48,7 +48,7 @@ const crossing = /* glsl */ `
 const bonfire = /* glsl */ `
   // The original five pieces of orange kindling are solid. Flicker
   // belongs to the incandescence, never to a moved vertex or alpha.
-  float t = uStockBreeze.x*uStockBreeze.y;
+  float t = uStockBreeze.x*uStockBreeze.y + vHearthSeed*8.;
   float gust = sin(5.2*t);
   // Share the two beats of the contact glow. The five sticks have
   // different paints, each constant across the whole tapered cylinder.
@@ -93,9 +93,14 @@ const bonfire = /* glsl */ `
 `;
 
 const canvas = /* glsl */ `
-  float thread = sin(158.*p.y+48.*p.x)*sin(143.*(p.x+p.z));
-  outgoingLight *= (.55+.45*smoothstep(.0,.29,p.y))*
-    (1.+.078*thread*(1.-smoothstep(.007,.023,aa)));
+  // Filter the coarse weave at distance and only resolve the thread
+  // direction when each pitch spans several screen pixels.
+  outgoingLight *= .55+.45*smoothstep(.0,.29,p.y);
+  if (aa<.021) {
+    float warp = sin(4.3*p.z+2.8*p.x);
+    float thread = sin(151.*p.y+47.*p.x+3.*warp)*sin(138.*(p.x+p.z)+2.*warp);
+    outgoingLight *= 1.+.059*thread*(1.-smoothstep(.006,.021,aa));
+  }
 `;
 
 const meadow = /* glsl */ `
@@ -120,9 +125,16 @@ const meadow = /* glsl */ `
     float reveal = smoothstep(.0,.058+aa,min(jamb,1.02-p.y));
     float low = 1.-smoothstep(.07,.61,p.y);
     float spill = max(0.,1./(1.+1.36*dot(delta,delta))-.115);
-    outgoingLight *= .62+.31*reveal;
-    outgoingLight += reflectedLight.indirectDiffuse*(.65+.68*low);
-    outgoingLight += c*lantern*spill*(1.15+1.39*reveal);
+    // An inward-facing strip just inside the trapezoid sees the lamp
+    // and the ground. Deeper inside, only a small part of the sky is visible.
+    float reach = max(.10,.22-.12*(p.y-.02));
+    float inward = max(0.,jamb)/reach;
+    float recess = smoothstep(.29,.91,inward)*smoothstep(.04,.41,p.y);
+    float fold = 1.-smoothstep(.008,.039+aa,abs(jamb-.052));
+    float fringe = reveal*(1.-.79*recess);
+    outgoingLight *= (.52+.44*reveal)*(1.-.38*recess+.27*fold);
+    outgoingLight += reflectedLight.indirectDiffuse*(.36+1.33*low+.77*fringe);
+    outgoingLight += c*lantern*spill*(.86+2.08*fringe+.66*fold);
   } else {
     float depth = smoothstep(-1.15,-.72,p.z)*(1.-smoothstep(.8,1.13,p.z));
     float shelter = 1.-smoothstep(.73,1.01,x+.56*max(0.,p.y-.34));
@@ -130,16 +142,22 @@ const meadow = /* glsl */ `
     if (abs(p.z+.704)<.0015 && x<.621 && p.y<1.481) {
       float seam = max(x+.12*(p.y-.02)-.22,p.y-1.02);
       float gap = 1.-smoothstep(.0,.052+aa,seam);
-      outgoingLight *= 1.-.31*gap;
-      outgoingLight += reflectedLight.indirectDiffuse*(.37-.29*gap);
+      float radius = max(.01,.22-.12*(p.y-.02));
+      float lap = abs(x-radius);
+      float turned = 1.-smoothstep(.018,.11+aa,lap);
+      float edgeLight = turned*(1.-gap)*(1.-smoothstep(.81,1.12,p.y));
+      outgoingLight *= 1.-.43*gap+.24*edgeLight;
+      outgoingLight += reflectedLight.indirectDiffuse*(.43-.33*gap+.51*edgeLight);
     } else if (c.r>.65 && c.r<.75 && c.b<.17) {
       // Only the outer fly. The four ties on each eave pull the cloth
       // taut, leaving a softer return halfway between adjacent ties.
-      float span = abs(abs(p.z)-.75);
-      float tension = smoothstep(.05,.38,span);
+      float tie = min(abs(abs(p.z)-1.12),abs(abs(p.z)-.383));
+      float tension = 1.-smoothstep(.02,.34,tie);
       float hem = 1.-smoothstep(.36,.98,p.y);
       float ridge = smoothstep(1.45,2.04,p.y);
-      outgoingLight *= 1.+hem*(.27*tension-.17)+.14*ridge;
+      float pull = 1.-smoothstep(.014,.126+aa,tie+.048*p.y);
+      outgoingLight *= 1.+hem*(.32*tension-.22)+.14*ridge+.19*pull;
+      outgoingLight += reflectedLight.indirectDiffuse*(.17+.26*pull)*hem;
       #if NUM_DIR_LIGHTS > 0
         float back = max(0.,-dot(normal,directionalLights[0].direction));
         outgoingLight += c*directionalLights[0].color*back*(.051+.035*ridge+.024*hem*tension);
@@ -243,7 +261,19 @@ export function stockLight(
     }
     if (response===bonfire) {
       shader.uniforms.uStockBreeze = breeze;
-      shader.fragmentShader = 'uniform vec2 uStockBreeze;\n'+shader.fragmentShader;
+      // Keep the same world anchor as the projected contact pool, even
+      // when an instanced batch is compacted after a deletion.
+      const phase = 'varying float vHearthSeed;\n';
+      shader.vertexShader = phase+shader.vertexShader.replace('vStockLocal = position;', /* glsl */ `
+        vStockLocal = position;
+        #ifdef USE_INSTANCING
+          float seed = fract(dot(instanceMatrix[3].xz,vec2(.228,.541)));
+          vHearthSeed = seed;
+        #else
+          vHearthSeed = fract(dot(modelMatrix[3].xz,vec2(.228,.541)));
+        #endif
+      `);
+      shader.fragmentShader = phase+'uniform vec2 uStockBreeze;\n'+shader.fragmentShader;
     }
     shader.fragmentShader = varying+shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
       {
