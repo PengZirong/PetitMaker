@@ -339,6 +339,16 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(lit.vertexShader.indexOf('vLeafPaint.z = 0.;')).toBeGreaterThan(lit.vertexShader.indexOf('transformed.xz += drift'));
   expect(lit.vertexShader).not.toContain('vColor.rgb *=');
   expect(lit.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
+  // Soft return operates after normal Lambert shading, only on
+  // non-wood tissue. It cannot brighten a completely occluded sun.
+  expect(lit.vertexShader).toContain('vBranch.w = .5+.5*aCrownAxis.y');
+  const light = lit.fragmentShader.split('#include <lights_fragment_end>')[1]!;
+  const scatter = light.slice(light.indexOf('float tissue'),light.indexOf('float grainLight'));
+  expect(scatter).toContain('vFoliage * (1.-vTreeLight.z)');
+  expect(scatter).toContain('NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0');
+  expect(scatter).toContain('diffuseColor.rgb * directLight.color');
+  expect(scatter).toContain('scattered - reflectedLight.directDiffuse');
+  expect(scatter).not.toMatch(/directionalLights\[|texture2D|\bnormal\b/);
   const snow = lit.fragmentShader.match(/if \(uSnowDust > 0\.\) \{([^}]*)\}/);
   expect(snow?.[1]).toContain('float deposit');
   expect(snow?.[1]).toContain('float powdered');

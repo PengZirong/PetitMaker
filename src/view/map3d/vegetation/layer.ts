@@ -35,13 +35,13 @@ interface FoliageInputs {
 // Three local projections avoid smearing the same vertical stripe over
 // the entire side of a rounded bough. Normal weights stay in rest space.
 const crownInputs = /* glsl */ `
-  centroid varying vec3 vBranch;
+  centroid varying vec4 vBranch;
   centroid varying vec3 vPlanes;
   centroid varying vec3 vTreeLight;
 `;
 const relief = /* glsl */ `
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
-  vec3 branch = vBranch;
+  vec3 branch = vBranch.xyz;
   if (vTreeLight.z > .5) {
     // Follow the grain up the trunk. The long seven-sided cylinders
     // have no intermediate rings to bend the relief at vertex density.
@@ -62,6 +62,20 @@ const relief = /* glsl */ `
   // the branch. Preserve the original albedo and the snow response.
   paintLight *= 1.+vLeafPaint.x;
 
+  // A fraction of the light hitting the thin crown scatters through
+  // neighbouring leaves. The broad return sees the open sky above the
+  // bough, while the surface keeps Three's flat Lambert response. Waxier
+  // fruit scatters less, and wood keeps its full surface contribution.
+  float tissue = vFoliage * (1.-vTreeLight.z);
+  float skyFraction = vBranch.w;
+  #if NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0
+    // Only split the direct term when it belongs to that one sun.
+    // Reuse its shadowed irradiance, including cloud cover and weather.
+    float scatter = tissue * (.46 + .14*vLeafPaint.z);
+    vec3 scattered = diffuseColor.rgb * directLight.color * (RECIPROCAL_PI * (.16 + .88*skyFraction));
+    outgoingLight += scatter * (scattered - reflectedLight.directDiffuse);
+  #endif
+
   // Retain reflected sky underneath the canopy and bounce from the
   // ground on sheltered wood. Leaf occlusion must not blacken the bark.
   float grainLight = shade.b*1.97 + .44*(shade.r-.52);
@@ -73,7 +87,7 @@ const relief = /* glsl */ `
   outgoingLight = max(vec3(0.),outgoingLight);
   // Keep the down-facing edges of a tier from emitting an unbroken
   // strip of warm light. Use the light already sampled for each spray.
-  float underside = (1.-smoothstep(-.55,.42,dot(normal,viewMatrix[1].xyz))) * vLeafPaint.z;
+  float underside = (1.-smoothstep(.225,.71,skyFraction)) * vLeafPaint.z;
   float openings = .68+.32*smoothstep(.42,1.26,paintLight);
   float transmission = mix(1.,(.26+.32*shelter)*openings,underside);
 `;
@@ -111,7 +125,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v22-' + Number(!!fade) + '-' + kind;
+  mat.customProgramCacheKey = () => 'vegetation-v23-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -201,8 +215,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         }
       }
       vPlanes *= vPlanes;
-      vBranch = site * (aLeafPaint.x * (.86+.32*variant))
+      vBranch.xyz = site * (aLeafPaint.x * (.86+.32*variant))
         + vec3(variant,.37*variant,.74*variant);
+      // Projected area of the sky hemisphere at this bough. Interpolate
+      // one scalar with the existing rest-space relief coordinates.
+      vBranch.w = .5+.5*aCrownAxis.y;
       ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
         // Use one hue across neighbouring flowers. The palette is tied
@@ -275,6 +292,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       outgoingLight *= mix(1.0, paintLight, reliefWeight);
       outgoingLight += .084 * bloom * diffuseColor.rgb * transmission;
       ${rimLight}
+      ${catalog ? 'rim *= 1.-.32*tissue;' : ''}
       #if NUM_DIR_LIGHTS > 0
         // Thin foliage transmits warm light when viewed against the sun.
         // Keep it on the painted parts, and let snow suppress it.
