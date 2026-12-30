@@ -215,7 +215,10 @@ if (grass) {
   // The two warm zones have different source colours. Do not collapse
   // them into a common dune tint when applying dry grain or wet shading.
   float wet = smoothstep(.02,1.,vBank.y+.24*(landPatch-.5)+.08*(grain-.5));
-  float ripple = .17*(landPatch-.5) + .13*(grain-.5)*detail + .21*(fleck-.5)*fine;
+  // Small windward ridges catch more skylight than sheltered grains.
+  // Use the three existing bands, leaving the zone pigment untouched.
+  float ridge = smoothstep(.29,.74,grain+.27*(landPatch-.5))-.5;
+  float ripple = .19*(landPatch-.5) + (.15*(grain-.5)+.104*ridge)*detail + .32*(fleck-.5)*fine;
   landGain = mix(1.,(.94+ripple)*(1.-.49*wet),uLand.y);
 }
 }

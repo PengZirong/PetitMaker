@@ -67,6 +67,23 @@ await page.route('**/map3d/scene/renderer-registry.ts*',async route=>{
  const response=await route.fetch()
  await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene; window.store = useEditorStore;\n'})
 })
+// Render a separate control set with both shelf shortcuts disabled. Preserve
+// the art changes so the comparison isolates only the skipped arithmetic.
+let shelfControl=false
+if(process.env.SHELF_CONTROL==='1'){
+ if(process.env.INTERLEAVE||!out.endsWith('-shelf-control'))throw Error('Use a separate shelf control directory')
+ await page.route('**/map3d/water/material.ts*',async route=>{
+   const response=await route.fetch()
+   let body=await response.text()
+   for(const [before,after] of [['if (nearBeach >= 11.8)','if (false)'],
+     ['group > 0. && (nearBeach < 1.48 || apron > 0.)','group > 0.']]){
+     if(body.split(before).length!==2)throw Error('Missing or ambiguous shelf shortcut: '+before)
+     body=body.replace(before,after)
+   }
+   await route.fulfill({response,body})
+   shelfControl=true
+ })
+}
 page.setDefaultTimeout(warm || maps.includes('F') ? 900000 : 240000)
 const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
 await page.addInitScript(tour=>{
@@ -266,6 +283,10 @@ for(const map of maps){
    if(changed)writeFileSync(out+'/'+map+'-'+view+'-coast-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
  }
  const {png,...metrics}=data
+ if(process.env.SHELF_CONTROL==='1'){
+   if(!shelfControl)throw Error('Shelf control not installed')
+   metrics.shelfControl=true
+ }
  const base=out+'/'+map+'-'+view+'-'+mode
  const checkRoads=async name=>{
    const live=await page.evaluate(inspectRoads)

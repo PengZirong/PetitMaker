@@ -167,3 +167,29 @@ it('keeps the offshore sand mask uniform along edited beach tips and bucket seam
   expect(mark(15,8)).toBe(0);
   field.dispose();
 });
+
+it('only bypasses the shelf past its last possible contribution including river mouths', () => {
+  const layer = new TerrainLayer3D({
+    scene: new THREE.Scene(), meshState: () => state, hiddenLayers: () => new Set(),
+    numbersShown: () => false, gridUniforms: createGridUniforms(),
+  });
+  const state = makeState(8,8);
+  layer.drape();
+  layer.buildAll(state);
+  layer.setPreview(true, { value: 0 });
+  const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+  layer.wetMat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  const source = shader.fragmentShader;
+  const threshold = Number(/if \(nearBeach >= ([\d.]+)\)/.exec(source)?.[1]);
+  // Both signed wave trains and the filtered normal can line up at their minima.
+  const minX = -.5-.057-.115, minY = -.5-.162-.081;
+  const coast = threshold + .22*minX + .09*minY;
+  expect(threshold).toBeLessThan(12);
+  expect(coast+1.08*minX+.38*minY).toBeGreaterThan(10.4);
+  expect(coast+.33*minX+.24*minY).toBeGreaterThan(1.74);
+  expect(coast).toBeGreaterThan(6.4);
+  expect(threshold+.052*minX+.039*minY).toBeGreaterThan(.85);
+  expect(source).toContain('nearBeach < 1.48 || apron > 0.');
+  expect(source.match(/foamRaft\(p,t,footprint\)/g)).toHaveLength(1);
+  layer.dispose();
+});

@@ -354,137 +354,151 @@ if (uWaterFlags.x > .5) {
   if (sea > 0.) {
     // The open sea and the saved rectangle share a single world-space shelf.
     float nearBeach = coastDistance(p);
-    // The rolled sand passes through the sheet between .35 and .5
-    // cells offshore. Reveal its matching wet foam through the last
-    // fraction of a cell, then regain opacity before the deep shelf.
-    float crossing = nearBeach+.052*grad.x+.039*grad.y;
-    toeCover = mix(1.,.045+.955*smoothstep(.48,.85,crossing),sea);
-    // Carry the wave front around a promontory, letting the retreating
-    // film follow the underlying slope instead of cutting a straight line.
-    vec2 trace = vec2(.74,.48);
-    float arc = nearBeach;
-    if (nearBeach < 9.) {
-      float rounded = .25*(coastDistance(p+trace)+coastDistance(p-trace)
-        +coastDistance(p+vec2(trace.y,-trace.x))+coastDistance(p-vec2(trace.y,-trace.x)));
-      arc = mix(rounded,nearBeach,smoothstep(7.6,9.,nearBeach));
-    }
-    float coast = max(0.,mix(nearBeach,arc,.53)+.22*grad.x+.09*grad.y);
-    float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
-    float shelf = 1.-smoothstep(2.8,10.4,shoal);
-    float shelfDepth = smoothstep(.36,3.52,shoal);
-    // A short path above exposed yellow sand returns less blue. Beyond
-    // the break the shelf takes on the absorption of the open water.
-    vec3 sandReturn = mix(vec3(1.,.96,.42),vec3(1.),shelfDepth);
-    vec3 lagoon = throughWater(litWater*sandReturn,absorption,.085+.78*shelfDepth);
-    lagoon += litWater*vec3(.39,.29,.16)*grad.x;
-    pool = mix(pool,lagoon,sea*shelf*.86);
-    // The shallows carry the warm colour of the sloping sand, broken by
-    // caustic ripples. Keep a moving gap between the swash and the next crest.
-    float shallows = 1.-smoothstep(.28,1.74,coast+.33*grad.x+.24*grad.y);
-    vec3 tidal = litWater * vec3(.76,.68,.32)*(.57+.36*swell);
-    pool = mix(pool,tidal,sea*shallows*.87);
-    // Emerald shelf above the sand. Transmitted light should be strongest
-    // beyond the silty swash, and fall away in deep blue water.
-    float windowLight = sea * smoothstep(.48,1.7,shoal) * (1.-smoothstep(4.,8.,shoal));
-    float sunWindow = smoothstep(.15,.89,swell+.23*grad.y);
-    vec3 aquamarine = throughWater(litWater,vec3(3.7,.83,1.28),.82-.48*sunWindow);
-    // Darker glass between the moving caustics gives each shallow
-    // sand bar a visible submerged edge before the next breaker.
-    pool = mix(pool,aquamarine,.83*windowLight);
-    // Shallow emerald glass against the blue outside the breakers.
-    // Share the depth field with the sea strips at the edge of the map.
-    pool *= 1. - vec3(.31,.09,.04)*windowLight;
-    pool *= 1.-vec3(.26,.17,.12)*windowLight*(1.-smoothstep(.21,.69,swell+.26*grad.y));
-    pool += litWater*vec3(.4,.38,.17)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast))
-      * (.31+.97*smoothstep(.22,.74,swell+.42*grad.y));
-    // Outside the furthest crest and its wake all terms below vanish.
-    // Keep the low-frequency swell and sky reflections in open water.
-    float coastDetail = 1.-smoothstep(.16,.42,footprint);
-    if (coast < 6.4 && coastDetail > 0.) {
-      // Angled broken waves roll ashore. Suppress details smaller than a pixel.
-      float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
-      float bore = coast*3.34 + t*2.14 + crossSea;
-      float crest = .5+.5*cos(bore+.44*sin(crossSea));
-      float travel = 1.14+.53*sin(t*1.45 + crossSea*.71)+.63*grad.x+.23*grad.y;
-      float aa = min(.21,.68*footprint);
-      float wash = 1.-smoothstep(travel-.37-aa,travel+.14+aa,coast);
-      float backwash = 1.-smoothstep(.05,.22+aa,abs(coast-travel));
-      float breaker = smoothstep(.89,.998,crest)*smoothstep(.31,.78,crossWave+.4*grad.x);
-      float lace = smoothstep(.24,.69,crossWave+.31*grad.x);
-      float surf = .089*wash + (.22+.56*lace)*backwash + .57*breaker*(1.-smoothstep(1.2,5.1,coast));
-      float rimWidth = .23 + .31*lace;
-      float band = smoothstep(.18,.63,coast) * (1.-smoothstep(1.08,3.28,coast));
-      float sheet = 1.-smoothstep(.012,.125+aa,abs(coast-travel+.19*grad.y));
-      float froth = bubbleNet * band * (.045 + .21*lace + .072*crest);
-      // Break reflected light at the crest, keeping foam in connected
-      // patches and exposing turquoise windows between wave sets.
-      surf = max(surf,(.51+.34*lace)*sheet) + froth;
-      surf *= .38+.62*smoothstep(.17,.66,swell+.26*grad.y);
-      surf *= smoothstep(.19,.51+rimWidth,coast+.21*grad.x);
-      float group = smoothstep(.031,.086,footprint);
-      float raft = group > 0. ? group*foamRaft(p,t,footprint) : 0.;
-      if (nearBeach < 1.84) {
-        float lapping = 1.-smoothstep(.031,.25+aa,abs(nearBeach-.39-.28*grad.x-.12*grad.y));
-        float filmEdge = swashLine(p,t);
-        float trail = 1.-smoothstep(.032,.18+aa,abs(nearBeach-filmEdge));
-        float forkEdge = nearBeach-filmEdge-.09-swashFork(p,t)+.082*grad.y;
-        float forkTrail = 1.-smoothstep(.016,.107+aa,abs(forkEdge));
-        float fringe = max(trail*.61,forkTrail*(.33+.42*lace));
-        surf += max(fringe,lapping*(.17+.33*lace)*wash);
-        if (nearBeach < 1.48) {
-          // Interleave arcs, keeping dark openings at the first crest.
-          float rim = 1.-smoothstep(.54,1.48,nearBeach);
-          float recoil = max(raft,coastFroth(p,t,footprint)*(1.-.34*group));
-          float threads = max(recoil*(.79+.23*lace),bubbleNet*(.31+.39*lace));
-          surf *= 1.-.73*rim*(1.-threads);
-          surf = max(surf,rim*(threads+.105*lapping));
-          // Use precisely the same cells as the exposed sand at contact.
-          // Ease back into the larger breakers beyond the submerged toe.
-          surf = mix(.91*recoil,surf,smoothstep(.41,.92,nearBeach));
-        }
+    // Beyond the last sand bar the shelf colour, window and surf
+    // weights are identically zero. This includes mixed river mouths:
+    // |grad| <= (.672,.743), arc = nearBeach, so even the minimum
+    // shoal is 11.8 - 1.30*.672 - .47*.743 > 10.4. Keep deep water,
+    // animated lenses, reflection and opacity on their normal path.
+    if (nearBeach >= 11.8) {
+      foam *= 1.-sea;
+    } else {
+      // The rolled sand passes through the sheet between .35 and .5
+      // cells offshore. Reveal its matching wet foam through the last
+      // fraction of a cell, then regain opacity before the deep shelf.
+      float crossing = nearBeach+.052*grad.x+.039*grad.y;
+      toeCover = mix(1.,.045+.955*smoothstep(.48,.85,crossing),sea);
+      // Carry the wave front around a promontory, letting the retreating
+      // film follow the underlying slope instead of cutting a straight line.
+      vec2 trace = vec2(.74,.48);
+      float arc = nearBeach;
+      if (nearBeach < 9.) {
+        float rounded = .25*(coastDistance(p+trace)+coastDistance(p-trace)
+          +coastDistance(p+vec2(trace.y,-trace.x))+coastDistance(p-vec2(trace.y,-trace.x)));
+        arc = mix(rounded,nearBeach,smoothstep(7.6,9.,nearBeach));
       }
-      // A distinct offshore breaker, separated from the foam and the
-      // refracted grid on the bottom by an unbroken strip of teal.
-      float direction = dot(p,vec2(.51,-.38));
-      // Let a broad roller fold towards the sand. The leading edge is
-      // smooth. Water drains out through holes in the rear of the crest.
-      // Its long arc still reads when individual foam cells are subpixel.
-      float bow = sin(direction*.71+.67*t);
-      float swellFront = coast-3.92+.69*bow+.23*sin(direction*1.87+.91*t)+.39*grad.x;
-      float signedGap = swellFront+.46*sin(.93*t+direction*.43);
-      float gap = abs(signedGap);
-      float crestLight = smoothstep(.17,.79,.41+.36*bow+.39*(swell-.5)+.33*crossWave);
+      float coast = max(0.,mix(nearBeach,arc,.53)+.22*grad.x+.09*grad.y);
+      float shoal = max(0.,coast + 1.08*grad.x + .38*grad.y);
+      float shelf = 1.-smoothstep(2.8,10.4,shoal);
+      float shelfDepth = smoothstep(.36,3.52,shoal);
+      // A short path above exposed yellow sand returns less blue. Beyond
+      // the break the shelf takes on the absorption of the open water.
+      vec3 sandReturn = mix(vec3(1.,.96,.42),vec3(1.),shelfDepth);
+      vec3 lagoon = throughWater(litWater*sandReturn,absorption,.085+.78*shelfDepth);
+      lagoon += litWater*vec3(.39,.29,.16)*grad.x;
+      pool = mix(pool,lagoon,sea*shelf*.86);
+      // The shallows carry the warm colour of the sloping sand, broken by
+      // caustic ripples. Keep a moving gap between the swash and the next crest.
+      float shallows = 1.-smoothstep(.28,1.74,coast+.33*grad.x+.24*grad.y);
+      vec3 tidal = litWater * vec3(.76,.68,.32)*(.57+.36*swell);
+      pool = mix(pool,tidal,sea*shallows*.87);
+      // Emerald shelf above the sand. Transmitted light should be strongest
+      // beyond the silty swash, and fall away in deep blue water.
+      float windowLight = sea * smoothstep(.48,1.7,shoal) * (1.-smoothstep(4.,8.,shoal));
+      float sunWindow = smoothstep(.15,.89,swell+.23*grad.y);
+      vec3 aquamarine = throughWater(litWater,vec3(3.7,.83,1.28),.82-.48*sunWindow);
+      // Darker glass between the moving caustics gives each shallow
+      // sand bar a visible submerged edge before the next breaker.
+      pool = mix(pool,aquamarine,.83*windowLight);
+      // Shallow emerald glass against the blue outside the breakers.
+      // Share the depth field with the sea strips at the edge of the map.
+      pool *= 1. - vec3(.31,.09,.04)*windowLight;
+      pool *= 1.-vec3(.26,.17,.12)*windowLight*(1.-smoothstep(.21,.69,swell+.26*grad.y));
+      pool += litWater*vec3(.4,.38,.17)*lightNet*windowLight*(.37+.63*smoothstep(1.1,2.8,coast))
+        * (.31+.97*smoothstep(.22,.74,swell+.42*grad.y));
+      // Outside the furthest crest and its wake all terms below vanish.
+      // Keep the low-frequency swell and sky reflections in open water.
+      float coastDetail = 1.-smoothstep(.16,.42,footprint);
+      if (coast < 6.4 && coastDetail > 0.) {
+        // Angled broken waves roll ashore. Suppress details smaller than a pixel.
+        float crossSea = dot(p,vec2(.62,-.45)) + 1.68*grad.x;
+        float bore = coast*3.34 + t*2.14 + crossSea;
+        float crest = .5+.5*cos(bore+.44*sin(crossSea));
+        float travel = 1.14+.53*sin(t*1.45 + crossSea*.71)+.63*grad.x+.23*grad.y;
+        float aa = min(.21,.68*footprint);
+        float wash = 1.-smoothstep(travel-.37-aa,travel+.14+aa,coast);
+        float backwash = 1.-smoothstep(.05,.22+aa,abs(coast-travel));
+        float breaker = smoothstep(.89,.998,crest)*smoothstep(.31,.78,crossWave+.4*grad.x);
+        float lace = smoothstep(.24,.69,crossWave+.31*grad.x);
+        float surf = .089*wash + (.22+.56*lace)*backwash + .57*breaker*(1.-smoothstep(1.2,5.1,coast));
+        float rimWidth = .23 + .31*lace;
+        float band = smoothstep(.18,.63,coast) * (1.-smoothstep(1.08,3.28,coast));
+        float sheet = 1.-smoothstep(.012,.125+aa,abs(coast-travel+.19*grad.y));
+        float froth = bubbleNet * band * (.045 + .21*lace + .072*crest);
+        // Break reflected light at the crest, keeping foam in connected
+        // patches and exposing turquoise windows between wave sets.
+        surf = max(surf,(.51+.34*lace)*sheet) + froth;
+        surf *= .38+.62*smoothstep(.17,.66,swell+.26*grad.y);
+        surf *= smoothstep(.19,.51+rimWidth,coast+.21*grad.x);
+        float group = smoothstep(.031,.086,footprint);
+        // A distinct offshore breaker, separated from the foam and the
+        // refracted grid on the bottom by an unbroken strip of teal.
+        float direction = dot(p,vec2(.51,-.38));
+        // Let a broad roller fold towards the sand. The leading edge is
+        // smooth. Water drains out through holes in the rear of the crest.
+        // Its long arc still reads when individual foam cells are subpixel.
+        float bow = sin(direction*.71+.67*t);
+        float swellFront = coast-3.92+.69*bow+.23*sin(direction*1.87+.91*t)+.39*grad.x;
+        float signedGap = swellFront+.46*sin(.93*t+direction*.43);
+        float gap = abs(signedGap);
+        float crestLight = smoothstep(.17,.79,.41+.36*bow+.39*(swell-.5)+.33*crossWave);
 
-      float waveTip = 1.-smoothstep(.074+.051*group,.314+.125*group+aa,gap);
-      float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
-      float bubbles = mix(.11+.32*lace,.65,bubbleNet);
-      float breakerFoam = max(.95*waveTip,wake*bubbles)*(.28+.72*crestLight);
-      // A continuous, asymmetric hem binds the broken inner arcs.
-      float shoreLip = coast-.78-.29*bow-.32*grad.y;
-      float ribbon = 1.-smoothstep(.085,.31+aa,abs(shoreLip));
-      float shoreFoam = max(surf,(.37+.32*group+.16*lace)*ribbon) + .17*band*(1.-lace)*wash;
-      // Individual cells submerge under the pixel footprint well before
-      // the unions of bubbles behind the roller. Carry the same warped
-      // sea foam as the beach, at a coarser physical scale. The material
-      // only needs these forks within two cells of the travelling lips.
-      float apron = max(1.-smoothstep(.27,1.67,abs(shoreLip-.24)),
-                        1.-smoothstep(.21,1.52,abs(signedGap-.35)));
-      // Concentrate the bubbles on the receding side of the curl.
-      // In open water leave darker glass between the two white lips.
-      float wakeMask = max(.82*ribbon + .31*wash, wake);
-      float forks = raft*apron*(.43+.38*lace)*(.34+.66*wakeMask);
-      float front = max(max(shoreFoam,breakerFoam),forks);
-      front += group*(1.-front)*(.26*ribbon+.37*waveTip);
-      // Do this last. At the sand intersection only the shared foam
-      // may contribute, or the brighter lip ends on a straight mesh edge.
-      surf = mix(surf,front,smoothstep(.56,1.08,nearBeach));
-      pool *= 1.-sea*vec3(.26,.21,.14)*(1.-smoothstep(.11,.71,abs(signedGap+.39)));
-      seaSpray = sea*coastDetail*(1.-smoothstep(4.8,6.35,coast));
-      // A window of clear green between wave fronts. Reserve this
-      // correction for the diffuse shallows viewed through low mist.
-      pool *= 1. + vec3(-.41,.15,-.095)*seaSpray*group*smoothstep(.37,1.31,coast);
-      foam = mix(foam,clamp(surf,0.,1.)*coastDetail,sea);
-    } else foam *= 1.-sea;
+        // Thicken the landward lip where the crest catches up to the
+        // cross swell. Reuse the filtered swell for quiet, tapering ends.
+        float curlWidth = (.76+.54*crestLight) + .28*(swell-.5);
+        float waveTip = 1.-smoothstep((.074+.051*group)*curlWidth,(.314+.125*group)*curlWidth+aa,gap);
+        float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
+        float bubbles = mix(.11+.32*lace,.65,bubbleNet);
+        float breakerFoam = max(.95*waveTip,wake*bubbles)*(.28+.72*crestLight);
+        // A continuous, asymmetric hem binds the broken inner arcs.
+        float shoreLip = coast-.78-.29*bow-.32*grad.y;
+        float ribbonWidth = .68+.64*lace;
+        float ribbon = 1.-smoothstep(.085*ribbonWidth,.31*ribbonWidth+aa,abs(shoreLip));
+        // Individual cells submerge under the pixel footprint well before
+        // the unions of bubbles behind the roller. Carry the same warped
+        // sea foam as the beach, at a coarser physical scale. The material
+        // only needs these forks within two cells of the travelling lips.
+        float apron = max(1.-smoothstep(.27,1.67,abs(shoreLip-.24)),
+                          1.-smoothstep(.21,1.52,abs(signedGap-.35)));
+        float raft = 0.;
+        if (group > 0. && (nearBeach < 1.48 || apron > 0.)) raft = group*foamRaft(p,t,footprint);
+        if (nearBeach < 1.84) {
+          float lapping = 1.-smoothstep(.031,.25+aa,abs(nearBeach-.39-.28*grad.x-.12*grad.y));
+          float filmEdge = swashLine(p,t);
+          float trail = 1.-smoothstep(.032,.18+aa,abs(nearBeach-filmEdge));
+          float forkEdge = nearBeach-filmEdge-.09-swashFork(p,t)+.082*grad.y;
+          float forkTrail = 1.-smoothstep(.016,.107+aa,abs(forkEdge));
+          float fringe = max(trail*.61,forkTrail*(.33+.42*lace));
+          surf += max(fringe,lapping*(.17+.33*lace)*wash);
+          if (nearBeach < 1.48) {
+            // Interleave arcs, keeping dark openings at the first crest.
+            float rim = 1.-smoothstep(.54,1.48,nearBeach);
+            float recoil = max(raft,coastFroth(p,t,footprint)*(1.-.34*group));
+            float threads = max(recoil*(.79+.23*lace),bubbleNet*(.31+.39*lace));
+            surf *= 1.-.73*rim*(1.-threads);
+            surf = max(surf,rim*(threads+.105*lapping));
+            // Use precisely the same cells as the exposed sand at contact.
+            // Ease back into the larger breakers beyond the submerged toe.
+            surf = mix(.91*recoil,surf,smoothstep(.41,.92,nearBeach));
+          }
+        }
+        float shoreFoam = max(surf,(.37+.32*group+.16*lace)*ribbon) + .17*band*(1.-lace)*wash;
+        // Concentrate the bubbles on the receding side of the curl.
+        // In open water leave darker glass between the two white lips.
+        float wakeMask = max(.82*ribbon + .31*wash, wake);
+        float forks = raft*apron*(.43+.38*lace)*(.34+.66*wakeMask);
+        float front = max(max(shoreFoam,breakerFoam),forks);
+        front += group*(1.-front)*(.26*ribbon+.37*waveTip);
+        // Do this last. At the sand intersection only the shared foam
+        // may contribute, or the brighter lip ends on a straight mesh edge.
+        surf = mix(surf,front,smoothstep(.56,1.08,nearBeach));
+        pool *= 1.-sea*vec3(.26,.21,.14)*(1.-smoothstep(.11,.71,abs(signedGap+.39)));
+        seaSpray = sea*coastDetail*(1.-smoothstep(4.8,6.35,coast));
+        // A window of clear green between wave fronts. Reserve this
+        // correction for the diffuse shallows viewed through low mist.
+        pool *= 1. + vec3(-.41,.15,-.095)*seaSpray*group*smoothstep(.37,1.31,coast);
+        foam = mix(foam,clamp(surf,0.,1.)*coastDetail,sea);
+      } else foam *= 1.-sea;
+    }
   }
   #endif
   // Wet soil under an overhang sees little sky. Carry that mask
