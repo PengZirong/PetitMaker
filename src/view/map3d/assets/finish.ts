@@ -306,6 +306,7 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         ground = smoothstep(.01,.22,vLocalPart.y);
       }
       ${finish === 'canvas' ? `
+      float fabricReturn = 0.;
       if (c.g > c.r && vLocalPart.y > 1.35) {
         float reach = length(vLocalPart.xz);
         float wedge = atan(vLocalPart.z,vLocalPart.x)*1.27324;
@@ -318,9 +319,14 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         float visible = 1.-smoothstep(.04,.12,aa);
         vec3 silk = c;
         float ridge = 1.-smoothstep(.024,.49,spoke);
-        silk *= .76+.32*ridge+.146*detail.g;
-        diffuseColor.rgb = silk * (1.+.26*max(stitch,piping)*visible);
-        diffuseColor.rgb *= .66+.34*smoothstep(1.94,2.12,vLocalPart.y);
+        float hem = smoothstep(1.94,2.12,vLocalPart.y);
+        float mast = smoothstep(.08,.47,reach);
+        silk *= (.72+.4*ridge+.146*detail.g)*(.69+.31*mast);
+        diffuseColor.rgb = silk * (1.+.31*max(stitch,piping)*visible);
+        diffuseColor.rgb *= .64+.36*hem;
+        // Each existing rib blocks transmission and the valance receives
+        // a little bounced skylight. Reuse the seam and slope above.
+        fabricReturn = (.24+.44*(1.-ridge))*mast*(.78+.22*hem);
         grain = .08*detail.r;
       }
       ` : ''}
@@ -363,6 +369,9 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
     `).replace('#include <opaque_fragment>', /* glsl */ `
       float sheen = pow(1.0 - abs(dot(normal,normalize(vViewPosition))), 3.);
       outgoingLight += vec3(1.,.90,.72) * sheen * (glaze || uFinish == 3. ? .16 : .034);
+      ${finish === 'canvas' ? `
+      outgoingLight += reflectedLight.indirectDiffuse * fabricReturn;
+      ` : ''}
       if (glassPane) {
         // Reflect a cool strip of sky above warm ground. The diagonal glint
         // moves across the opening as the viewer passes the window.

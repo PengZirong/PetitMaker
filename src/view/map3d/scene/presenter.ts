@@ -76,7 +76,7 @@ export class Presenter {
   /** Draws one frame: the scene into the MSAA target, then the resolved copy to the canvas. */
   present(scene: THREE.Scene, camera: THREE.Camera): void {
     if (this.msaaTarget && this.copyScene && this.backdrop) {
-      this.finish?.frame(camera);
+      this.finish?.frame(camera, this.renderer.domElement);
       this.renderer.setRenderTarget(this.msaaTarget);
       this.backdrop.draw(this.renderer, scene, camera);
       this.frameCalls = this.renderer.info.render.calls;

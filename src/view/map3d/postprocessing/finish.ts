@@ -4,11 +4,12 @@ import type { RenderProfile } from '../../../state/display/render-profile';
 
 /** Piggyback on the existing linear resolve. Depth is sampled only in full-quality previews. */
 export class Finish {
-  private buffer?: THREE.DepthTexture;
+  private active = false;
   private params = {
     uD: { value: null as THREE.DepthTexture | null },
     uTexel: { value: new THREE.Vector2() },
-    uFocal: { value: 1 },
+    uNative: { value: false },
+    uProjection: { value: new THREE.Vector2() },
     uSeaRay: { value: new THREE.Vector4() },
     uPlane: { value: new THREE.Vector2() },
     uFinish: { value: new THREE.Vector4() },
@@ -18,34 +19,35 @@ export class Finish {
 
   configure(profile?: RenderProfile): void {
     const { target, copy } = this;
-    const active = profile?.post && (profile.ao || profile.bloom || profile.contact || profile.exposure !== 1);
+    const active = !!(profile?.post && (profile.ao || profile.bloom || profile.contact || profile.exposure !== 1));
     // Keep depth testing in every scene pass. Only AO and contact need a resolved
     // depth copy after MSAA, even when bloom or exposure keeps the finish active.
     target.resolveDepthBuffer = !!(profile?.post && (profile.ao || profile.contact));
-    // r169 stores only the last compiled uniform dictionary on each material. A program
-    // cache hit after HQ → Classic → HQ would otherwise sample the wrong depth binding.
-    // Release just the program references on a variant change, never the source texture.
-    if (!!active !== !!this.buffer) copy.dispose();
-    if (active && !this.buffer) {
-      target.dispose();
-      this.buffer = new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType);
-      target.depthTexture = this.params.uD.value = this.buffer;
-      copy.customProgramCacheKey = () => 'preview-linear-finish';
-      copy.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, this.params);
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', functions)
-          .replace('#include <opaque_fragment>', pass);
-      };
-      copy.needsUpdate = true;
-    } else if (!active && this.buffer) {
-      target.dispose();
-      target.depthTexture = null;
-      if (copy.defines) delete copy.defines.DENSE_RESOLVE;
-      this.params.uD.value = null;
-      this.buffer = undefined;
-      delete (copy as Partial<THREE.MeshBasicMaterial>).customProgramCacheKey;
-      delete (copy as Partial<THREE.MeshBasicMaterial>).onBeforeCompile;
+    const depth = target.resolveDepthBuffer;
+    // r169 stores only the last compiled uniform dictionary on each material.
+    // Dispose the program on a mode change to avoid stale sampler bindings.
+    if (active !== this.active || depth !== !!this.params.uD.value) {
+      copy.dispose();
+      if (depth !== !!this.params.uD.value) {
+        target.dispose();
+        target.depthTexture = this.params.uD.value = depth
+          ? new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType) : null;
+      }
+      if (active) {
+        copy.customProgramCacheKey = () => depth ? 'preview-linear-finish' : 'preview-colour-finish';
+        copy.onBeforeCompile = shader => {
+          Object.assign(shader.uniforms, this.params);
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', functions + (depth ? depthFunctions : ''))
+            .replace('#include <map_fragment>', centre)
+            .replace('#include <opaque_fragment>', depth ? pass : colourPass);
+        };
+      } else {
+        if (copy.defines) delete copy.defines.DENSE_RESOLVE;
+        delete (copy as Partial<THREE.MeshBasicMaterial>).customProgramCacheKey;
+        delete (copy as Partial<THREE.MeshBasicMaterial>).onBeforeCompile;
+      }
+      this.active = active;
       copy.needsUpdate = true;
     }
     if (active && copy.defines?.DENSE_RESOLVE !== !!profile?.ultra) {
@@ -56,9 +58,14 @@ export class Finish {
       profile.bloom ? (profile.ultra ? .24 : .16) : 0, profile.exposure);
   }
 
-  frame(camera: THREE.Camera): void {
-    if (!this.buffer || !(camera instanceof THREE.PerspectiveCamera)) return;
-    this.params.uFocal.value = camera.projectionMatrix.elements[5]! * .5;
+  frame(camera: THREE.Camera, output?: { width: number; height: number }): void {
+    if (!this.active) return;
+    const { width, height } = this.target;
+    this.params.uNative.value = output?.width === width && output.height === height;
+    this.params.uTexel.value.set(1 / width, 1 / height);
+    // Horizontal bloom extent in UV space and AO radius at unit depth.
+    this.params.uProjection.value.set(.008 * height / width, .147 * camera.projectionMatrix.elements[5]! * .5 * height);
+    if (!this.params.uD.value || !(camera instanceof THREE.PerspectiveCamera)) return;
     this.params.uPlane.value.set(camera.near, camera.far);
     // Recover height relative to the sea with one dot product in the
     // resolve. Include projection offsets (asymmetric and tiled views).
@@ -66,16 +73,29 @@ export class Finish {
     const p = camera.projectionMatrix.elements, w = camera.matrixWorld.elements;
     const x = w[1]! / p[0]!, y = w[5]! / p[5]!;
     this.params.uSeaRay.value.set(x, y, x*p[8]! + y*p[9]! - w[9]!, w[13]! - SEA_Y);
-    this.params.uTexel.value.set(1 / this.target.width, 1 / this.target.height);
   }
 }
 
 const functions = /* glsl */ `
 #include <common>
+uniform bool uNative;
+uniform vec2 uTexel, uProjection;
+uniform vec4 uFinish;
+`;
+
+// The render target is linear and mip-free. Use a single exact sample at
+// native scale and preserve bilinear interpolation for a clamped buffer.
+const centre = /* glsl */ `
+ivec2 endCell = textureSize(map,0) - 1;
+ivec2 pixel = clamp(ivec2(vMapUv * vec2(endCell+1)),ivec2(0),endCell);
+vec2 uv = (vec2(pixel) + .5) * uTexel;
+diffuseColor *= uNative ? texelFetch(map,pixel,0) : textureLod(map,vMapUv,0.);
+`;
+
+const depthFunctions = /* glsl */ `
 uniform highp sampler2D uD;
-uniform vec2 uTexel, uPlane;
-uniform float uFocal;
-uniform vec4 uFinish, uSeaRay;
+uniform vec2 uPlane;
+uniform vec4 uSeaRay;
 float linearDistance(ivec2 cell, ivec2 endCell) {
   highp float z = texelFetch(uD,clamp(cell,ivec2(0),endCell),0).x;
   return uPlane.x * uPlane.y / mix(uPlane.y,uPlane.x,z);
@@ -84,7 +104,7 @@ float linearDistance(ivec2 cell, ivec2 endCell) {
 
 // Material variants have fixed radii and directions. Emit constant
 // offsets instead of recomputing a trigonometric spiral per fragment.
-function resolveDisc(count: number): string {
+function resolveDisc(count: number, depth = true): string {
   const samples = (length: number, body: (i: number) => string) => Array.from({ length }, (_, i) => {
     const a = i * 2.39996, ring = .22 + .78 * i / (count-1);
     return /* glsl */ `
@@ -94,17 +114,22 @@ function resolveDisc(count: number): string {
     ${body(i)}
   }`;
   }).join('');
-  // Only one depth-dependent branch for the whole spiral. Bloom does
-  // not depend on the depth mask. Its final tap would have zero weight.
-  return /* glsl */ `
+  // At a two-pixel minimum radius, the east and south taps (and two
+  // west taps in Ultra) can coincide with a slope sample or the centre.
+  const difference = (i: number): string => {
+    const read = 'z - linearDistance(pixel + ivec2(offsetPx),endCell)';
+    if (i === 0) return `offsetPx.x <= 1. ? -right.x * offsetPx.x : ${read}`;
+    if (i === 2) return `offsetPx.y >= -1. ? -left.y * offsetPx.y : ${read}`;
+    if (count === 8 && (i === 1 || i === 4)) return `offsetPx.x >= -1. && offsetPx.y == 0. ? -left.x * offsetPx.x : ${read}`;
+    return read;
+  };
+  // Bloom is independent of the depth mask. Its final tap has zero weight.
+  const disc = depth ? /* glsl */ `
 if (fadeAO > 0.) {
+  float radiusPx = clamp(uProjection.y / max(1.,z), 2., 13.);
   ${samples(count, i => `
     vec2 offsetPx = floor(radiusPx * dir * ring + .5);
-    // The innermost east tap often lands on the centre or its
-    // immediate neighbour. Both depths were fetched with the slope.
-    float delta;
-    if (${i} == 0 && offsetPx.x <= 1.) delta = -right.x * offsetPx.x;
-    else delta = z - linearDistance(pixel + ivec2(offsetPx),endCell);
+    float delta = ${difference(i)};
     // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
     float plane = dot(slope,offsetPx);
     float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
@@ -112,37 +137,45 @@ if (fadeAO > 0.) {
     shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
   `)}
 }
+` : '';
+  return /* glsl */ `
+${disc}
 if (uFinish.z > 0.) {
   ${samples(count-1, () => `
-    vec3 tap = texture2D(map,uv + dir * ring * .008 * vec2(uTexel.x/uTexel.y,1.)).rgb;
+    vec3 tap = textureLod(map,uv + dir * ring * vec2(uProjection.x,.008),0.).rgb;
     halo += max(tap - .69, vec3(0.)) * (1.-ring);
   `)}
 }
 `;
 }
 
+const colourPass = /* glsl */ `
+vec3 halo = vec3(0.);
+#ifdef DENSE_RESOLVE
+const int taps = 8;
+${resolveDisc(8,false)}
+#else
+const int taps = 5;
+${resolveDisc(5,false)}
+#endif
+outgoingLight = (outgoingLight + halo * uFinish.z * (2./float(taps))) * uFinish.w;
+#include <opaque_fragment>
+`;
+
 const pass = /* glsl */ `
-// Use the actual target dimensions even when the drawing buffer is
-// limited by the device. Offsets and clipping are in target pixels.
-ivec2 endCell = textureSize(uD,0) - 1;
-ivec2 pixel = ivec2(vMapUv * vec2(endCell+1));
-vec2 uv = (vec2(pixel) + .5) * uTexel;
-// The grade and bloom do not depend on depth. Only sample a depth
-// footprint when contact or ambient occlusion will use it.
-bool useDepth = uFinish.x > 0. || uFinish.y > 0.;
-float z = useDepth ? linearDistance(pixel,endCell) : 51.;
+float z = linearDistance(pixel,endCell);
 float fadeAO = 0.;
 float contour = 0.;
 float contact = 0.;
 vec2 slope = vec2(0.);
 vec2 right = vec2(0.);
-float radiusPx = clamp(.147 * uFocal / (max(1.,z) * uTexel.y), 2., 13.);
+vec2 left = vec2(0.);
 // At 51 cells both contour and occlusion have reached zero.
 if (z < 51.) {
   // Reconstruct the local slope from the shallower of two one-sided differences.
   // Never borrow a derivative across a foreground silhouette.
   ivec2 dx = ivec2(1,0), dy = ivec2(0,1);
-  vec2 left = z - vec2(linearDistance(pixel-dx,endCell),linearDistance(pixel-dy,endCell));
+  left = z - vec2(linearDistance(pixel-dx,endCell),linearDistance(pixel-dy,endCell));
   right = vec2(linearDistance(pixel+dx,endCell),linearDistance(pixel+dy,endCell)) - z;
   slope = mix(left,right,lessThan(abs(right),abs(left)));
   fadeAO = (1.-smoothstep(22.,48.,z)) * (1.-smoothstep(.06,.24,length(slope)));

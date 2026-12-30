@@ -49,3 +49,49 @@ export function leafPaint(): THREE.DataTexture {
   texture.needsUpdate = true;
   return texture;
 }
+
+/** Linear lighting responses, sampled together. R is the existing folded
+ * leaf relief, G is a five-lobed blossom cup and B is longitudinal bark.
+ * No palette is encoded here. Wrap the neighbours of border cells as well. */
+export function crownLight(leaves: THREE.DataTexture) {
+  const size = leaves.image.width, source = leaves.image.data as Uint8Array;
+  const data = new Uint8Array(size * size * 4);
+  const period = Math.PI * 2 / size;
+  for (let y = 0; y < size; y++) {
+    const v = y * period;
+    for (let x = 0; x < size; x++) {
+      const u = x * period, i = y*size+x;
+      const lean = .74*Math.sin(2*v+.6*Math.cos(u*3)) + .27*Math.sin(v*4+u*5);
+      const ridge = .64*Math.sin(15*u+lean)+.36*Math.sin(27*u+.5*lean+v);
+      const crack = Math.max(0,-ridge-.45);
+      data[4*i] = source[i]!;
+      data[4*i+1] = Math.round(source[i]! * .59);
+      data[4*i+2] = Math.round(134 + 17*ridge - 99*crack*crack + 5*Math.sin(56*u+lean));
+      data[4*i+3] = 255;
+    }
+  }
+  for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) {
+    const jitter = (n: number) => seedHash01(1711+j*181+k*7,n)-.5;
+    const cx = Math.round((k+.5*(j%2)+.57*jitter(0))*size/8);
+    const cy = Math.round((j+.51*jitter(1))*size/7);
+    const radius = 12+7*jitter(2), yaw = 6*jitter(3);
+    for (let y=-17; y<=17; y++) for (let x=-17; x<=17; x++) {
+      const angle = Math.atan2(y,x)+yaw;
+      const roll = Math.cos(5*angle);
+      const d = Math.hypot(x,y)/(radius*(1+.18*roll));
+      if (d>1.12) continue;
+      const i = ((cy+y+size)%size)*size+(cx+x+size)%size;
+      const rim = Math.max(0,1-Math.abs(d-.82)*5);
+      const core = d<.2 ? 41 : -38*Math.max(0,1-d*1.7);
+      const level = d>1 ? 72 : 151 + 21*roll + 27*rim + core - 23*y/radius;
+      data[4*i+1] = Math.max(data[4*i+1]!,Math.round(level));
+    }
+  }
+  const tex = new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}

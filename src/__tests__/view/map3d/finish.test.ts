@@ -103,3 +103,73 @@ it('keeps the five and eight tap resolve variants on clamped target pixels', () 
   target.dispose();
   copy.dispose();
 });
+
+it('uses unfiltered centre texels at native scale and updates its ray and footprint on resize and zoom', () => {
+  const target = new THREE.WebGLRenderTarget(1280, 720);
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  finish.configure(defaultProfile);
+  const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+  copy.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  expect(shader.fragmentShader).toContain('uNative ? texelFetch(map,pixel,0) : textureLod(map,vMapUv,0.)');
+  const camera = new THREE.PerspectiveCamera(45, 16/9, .1, 200);
+  const output = { width: 1280, height: 720 };
+  for (const [w, h, zoom] of [[1280,720,1], [960,540,1.8], [1279,720,2], [1280,720,.9]] as const) {
+    target.setSize(w, h);
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+    finish.frame(camera, output);
+    expect(shader.uniforms.uNative!.value).toBe(w === output.width && h === output.height);
+    const scale = shader.uniforms.uProjection!.value as THREE.Vector2;
+    expect(scale.x).toBeCloseTo(.008 * h / w, 10);
+    expect(scale.y).toBeCloseTo(.147 * camera.projectionMatrix.elements[5]! * .5 * h, 10);
+  }
+  target.dispose();
+  copy.dispose();
+});
+
+it('keeps bloom while detaching unused depth, then restores a fresh depth sampler', () => {
+  const target = new THREE.WebGLRenderTarget(1280, 720, { samples: 4 });
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  let prior: THREE.DepthTexture | null = null;
+  for (const depth of [true, false, true]) {
+    finish.configure({ ...defaultProfile, ao: depth, contact: false });
+    const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    copy.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    expect(shader.fragmentShader).toContain('halo +=');
+    expect(shader.fragmentShader.includes('linearDistance(')).toBe(depth);
+    expect(shader.uniforms.uD!.value).toBe(target.depthTexture);
+    if (depth) {
+      expect(target.depthTexture).toBeInstanceOf(THREE.DepthTexture);
+      expect(target.depthTexture).not.toBe(prior);
+      prior = target.depthTexture;
+    } else expect(target.depthTexture).toBeNull();
+  }
+  target.dispose();
+  copy.dispose();
+});
+
+it('only substitutes slope differences for taps that actually coincide with the centre or its direct neighbours', () => {
+  // Pixel offsets are monotone on each ray. Check both sides of each rounding
+  // transition across the entire supported radius range, including clamped edges.
+  for (const n of [5, 8]) {
+    for (const i of n === 5 ? [0,2] : [0,1,2,4]) {
+      const angle = i * 2.39996, ring = .22 + .78 * i / (n-1);
+      const dx = Math.cos(angle) * ring, dy = Math.sin(angle) * ring;
+      const radii = [2,13];
+      for (const d of [dx,dy]) {
+        for (let k = .5; k <= 13 * Math.abs(d); k++) {
+          const r = k / Math.abs(d);
+          if (r > 2) radii.push(r-1e-6, r+1e-6);
+        }
+      }
+      for (const radius of radii) {
+        const x = Math.floor(dx * radius + .5), y = Math.floor(dy * radius + .5);
+        if (i === 0 && x <= 1) expect(y).toBe(0);
+        if (i === 2 && y >= -1) expect(x).toBe(0);
+        if ((i === 1 || i === 4) && x >= -1 && y === 0) expect(x).toBeLessThanOrEqual(0);
+      }
+    }
+  }
+});

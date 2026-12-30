@@ -68,8 +68,12 @@ function softenLambert(): void {
           float petitDistance = (vFogDepth - fogNear) / max(.001, fogFar-fogNear);
           // Ground humidity pools below the crowns. The upper canopy
           // keeps its silhouette until it reaches the distant mist.
-          vec3 hazeSite = cameraPosition - vViewPosition * mat3(viewMatrix);
-          float lowMist = 1.-smoothstep(.35,4.7,hazeSite.y);
+          #if defined(HQ_TURF) || defined(HQ_SHELF)
+            float hazeHeight = vGridW.y;
+          #else
+            float hazeHeight = cameraPosition.y - dot(vViewPosition, viewMatrix[1].xyz);
+          #endif
+          float lowMist = 1.-smoothstep(.35,4.7,hazeHeight);
           float nearVeil = smoothstep(.062,.276,petitDistance)
                          * (1.-smoothstep(.33,.72,petitDistance));
           // Fade the near half of the linear fog shoulder more slowly.
@@ -85,7 +89,7 @@ function softenLambert(): void {
             // Fade the vertical veil up from the wet end of the piles,
             // including the lower half of the ramp in the dry-air band.
             // Preserve the horizon and the immediate foreground.
-            float pierAir = smoothstep(-.42,.63,hazeSite.y);
+            float pierAir = smoothstep(-.42,.63,hazeHeight);
             fogFactor -= (.65+.32*pierAir)*fogFactor*(1.-fogFactor);
           #endif
         }
@@ -113,6 +117,7 @@ function softenLambert(): void {
     // Keep skylight when occluded. Shift the remaining direct contribution
     // towards blue in penumbrae instead of multiplying the final pixel.
     {
+      float up = dot(geometryNormal, viewMatrix[1].xyz);
       float visibility = ( directLight.visible && receiveShadow ) ? ${lit} : 1.0;
       // Recover the narrow shadow cores lost to the wide map-space PCF
       // kernel. Full sun and fully occluded surfaces keep their end values.
@@ -125,7 +130,13 @@ function softenLambert(): void {
       // Project a broad, broken sky shadow through the actual sun vector.
       // Compute in world space so roof, path, water and crown agree while
       // orbiting. Cool skylight remains visible even in the deeper pockets.
-      vec3 site = cameraPosition - vViewPosition * mat3(viewMatrix);
+      // The terrain and water grid already carries the exact displaced site.
+      // Other materials can have local animation or instancing transforms.
+      #if defined(HQ_TURF) || defined(HQ_SHELF)
+        vec3 site = vGridW;
+      #else
+        vec3 site = cameraPosition - vViewPosition * mat3(viewMatrix);
+      #endif
       vec2 cloud = site.xz - site.y * vec2(-.94,.23) / 1.23;
       // Move the same front over roofs, trees, terrain and roads. Anchor
       // in world space, independent of camera and pause on the scene clock.
@@ -139,12 +150,11 @@ function softenLambert(): void {
         // A receiver turned away from the sun cannot gain direct light
         // through gaps between shadow texels. Preserve its warm bounce.
         float incidence = dot(geometryNormal,directLight.direction);
-        float steep = 1.-smoothstep(.22,.77,abs(dot(geometryNormal,viewMatrix[1].xyz)));
+        float steep = 1.-smoothstep(.22,.77,abs(up));
         visibility *= 1.-steep*(1.-smoothstep(-.1,.23,incidence));
       #endif
       // Light grazes the tips and a soft warm return bounces from soil
       // onto protected vertical faces. Avoid tinting fully lit planes.
-      float up = dot(geometryNormal, viewMatrix[1].xyz);
       float shelter = (1.-visibility) * (1.-abs(up));
       directLight.color *= (1.084 - veil * vec3(.544,.458,.308))
         * (mix(vec3(.026,.058,.128),vec3(1.),visibility)

@@ -5,12 +5,27 @@ import * as THREE from 'three';
  * source colours, position, depth ranks, pick order and fade anchors intact.
  * Facets on either side of a thin petal must never cancel one another.
  */
-export function catalogTree(source: THREE.BufferGeometry): THREE.BufferGeometry {
+export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.BufferGeometry {
   const g = source.clone();
   if (!g.boundingBox) g.computeBoundingBox();
   const { min, max } = g.boundingBox!;
   const height = Math.max(.001, max.y - min.y);
   const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color');
+  // Bake a small sky visibility field once. Taps just above the local
+  // branch distinguish a sheltered joint from an exposed leaf tip.
+  const width = 32;
+  const cell = Math.max(max.x-min.x, max.z-min.z, .01) / (width-1);
+  const canopy = new Float32Array(width*width).fill(min.y);
+  for (let i = 0; i < p.count; i++) {
+    const col = Math.round((p.getX(i)-min.x)/cell), row = Math.round((p.getZ(i)-min.z)/cell);
+    const at = row*width+col;
+    canopy[at] = Math.max(canopy[at]!,p.getY(i));
+  }
+  // Small fir sprays and broad ginkgo fans should not project at the
+  // same scale. Keep the same spacing at every camera distance.
+  const frequency = id === 'tree-fir' ? 1.56 : id === 'tree-ginkgo' ? .83 :
+    id === 'tree-mango' ? .91 : id === 'tree-peach' ? 1.17 : 1;
+  const lightField = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   const bend = new Float32Array(p.count);
   const light = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
   const normals = new Map<string, THREE.Vector3[]>();
@@ -25,9 +40,17 @@ export function catalogTree(source: THREE.BufferGeometry): THREE.BufferGeometry 
     const r = c.getX(i), green = c.getY(i), b = c.getZ(i);
     const leaf = green >= r || (green > b * 2.2 && green > r * .42);
     const blossom = r > green && b > green && r > b;
+    const wood = !leaf && !blossom && (t < .39 || (r < .47 && r > green && green > b));
     const strength = leaf || blossom ? THREE.MathUtils.smoothstep(t, .13, .39) : 0;
-    // The small-scale paint affects incident light only, never the base RGB.
-    light.setXYZ(i, .56*x + .39*z, .67*y + .19*z - .15*x, strength * .82);
+    light.setXYZ(i,frequency,0,strength);
+    const col = Math.round((x-min.x)/cell), row = Math.round((z-min.z)/cell);
+    let shadow = 0;
+    for (let k = Math.max(0,row-2); k<=Math.min(width-1,row+2); k++) {
+      for (let j = Math.max(0,col-2); j<=Math.min(width-1,col+2); j++) {
+        shadow += THREE.MathUtils.smoothstep(canopy[k*width+j]!-y,.02,.39);
+      }
+    }
+    lightField.setXYZ(i, 1-.54*Math.min(1,shadow/12),Number(blossom),Number(wood));
     face.fromBufferAttribute(n, i);
     const cluster = normals.get(key);
     const match = cluster?.find(v => v.dot(face) > .55 * v.length());
@@ -45,5 +68,6 @@ export function catalogTree(source: THREE.BufferGeometry): THREE.BufferGeometry 
   }
   g.setAttribute('aFlex', new THREE.BufferAttribute(bend, 1));
   g.setAttribute('aLeafPaint', light);
+  g.setAttribute('aTreeLight',lightField);
   return g;
 }
