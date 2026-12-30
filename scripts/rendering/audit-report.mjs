@@ -35,6 +35,7 @@ async function metrics(path,baseline){
   if(c)assert.equal(c.length,p.length)
   const count=p.length/3,values=new Float32Array(count)
   let sum=0,m2=0,sat=0,edge=0,shadow=0,green=0,high=0,changed=0
+  let black=0
   const hist=Array(16).fill(0)
   for(let i=0;i<count;i++){
     const [r,g,b]=[p[3*i],p[3*i+1],p[3*i+2]]
@@ -44,6 +45,7 @@ async function metrics(path,baseline){
     sum+=l
     m2+=l*l
     const max=Math.max(r,g,b)
+    if(max===0)black++
     sat+=max?(max-Math.min(r,g,b))/max:0
     if(l<80)shadow++
     if(g>1.1*r&&g>1.16*b)green++
@@ -54,7 +56,7 @@ async function metrics(path,baseline){
     }
     if(c&&(r!==c[3*i]||g!==c[3*i+1]||b!==c[3*i+2]))changed++
   }
-  return {hist,luma:sum/count,contrast:Math.sqrt(m2/count-(sum/count)**2),saturation:sat/count,
+  return {hist,black,luma:sum/count,contrast:Math.sqrt(m2/count-(sum/count)**2),saturation:sat/count,
     dark:shadow/count,green:green/count,edge:edge/count,high:high/count,changed:c?changed:undefined}
 }
 const catalog=read(join(stage,'catalog-audit/catalog'))
@@ -68,23 +70,30 @@ for(const key of selection){
   assert.deepEqual(catalog.scenes[key].counts,counts)
   const {roadCells,trees,modeled}=catalog.scenes[key]
   const variants=new Map()
+  let groups=0,stock=0,checkedTrees=0
   for(const {view} of evidence){
     const current=read(join(root,'audit'+n,key+'-'+view+'-hq'))
     assert.deepEqual(current.replacements,[])
     for(const [id,m] of Object.entries(current.inventory.meshes)){
-      if(m.sameSource)continue
+      groups++
+      if(m.sameSource){stock++;continue}
+      if(n>=54){
+        assert(current.inventory.strict&&id.startsWith('m:tree-')&&m.positions&&m.colors)
+        checkedTrees++
+      }
       const status=m.positions&&m.colors?'原坐标与顶点色':'细化或分级网格'
       const row=variants.get(id)||{id,views:{}}
       row.views[view]=status
       variants.set(id,row)
     }
   }
-  const audit={roadCells,trees,modeled,variants:[...variants.values()]}
+  const audit={roadCells,trees,modeled,groups,stock,checkedTrees,variants:[...variants.values()]}
   const describe=({id,views})=>{
     const name=catalog.entries[id.replace(/^m:/,'').split('|')[0]]?.name||''
     return line([esc(name)+' <small>'+esc(id)+'</small>',...evidence.map(e=>views[e.view]||'—')])
   }
   const inventory='<details><summary>核对存档与实际绘制　道路 '+roadCells+' 格 · 模型 '+modeled+' 件（树 '+trees+' 棵）</summary>'+
+    (n>=54?'<p>共 '+groups+' 条跨机位物件组记录。'+stock+' 条沿用原网格引用，'+checkedTrees+' 条树木记录逐角核对通过。重复机位分别计入，记录数不同于存档件数。</p>':'')+
     '<p>仅列出与原网格引用不同的组，含本帧被裁剪的缓存。坐标和顶点色相同仍可能有不同的法线、着色或风动。细化或分级网格的顶点流有别于原版，需逐项核对。横线代表该机位没有记录到不同的网格。</p>'+
     '<div class="scroll"><table><thead><tr><th>物件与组 ID</th>'+evidence.map(e=>'<th>'+({medium:'中景',player:'玩家构图',focus:'近景',side:'侧视'}[e.view])+'</th>').join('')+
     '</tr></thead><tbody>'+audit.variants.map(describe).join('')+'</tbody></table></div></details>'
@@ -122,7 +131,9 @@ for(const key of selection){
     '<div class="strip">'+parts+'</div><figure><img loading="lazy" alt="'+name+'多机位对比，可点击放大" src="data:image/jpeg;base64,'+thumb.toString('base64')+'"></figure>'+
     '<p>点击图片切换原尺寸。转镜为确定时钟下采集的 8 帧，不能反映实时帧率。</p>'+
     inventory+'<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
-    (perf?'<p>六次热帧耗时（毫秒）　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
+    (perf?'<p>完整档同步读回（毫秒）<br>Classic　'+perf.classic.times.map(t=>t.toFixed(1)).join(' · ')+
+    '<br>R'+(n-1)+'　'+perf.previousTimes.map(t=>t.toFixed(1)).join(' · ')+
+    '<br>R'+n+'　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
     '<h3>优先调整</h3><ul>'+review.priorities.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div><ul>'+review.observations.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div></section>'
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

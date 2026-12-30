@@ -186,7 +186,9 @@ it('follows the cabin door under rotation and separates the ground plinth from t
   const batch = scene.children[0] as THREE.InstancedMesh;
   expect(batch.count).toBe(1);
   const alternate = geo.clone();
-  alternate.userData.cabinLanding = true;
+  // Three r169 shares userData across BufferGeometry clones.
+  alternate.userData = { ...geo.userData, cabinLanding: true };
+  expect(geo.userData.cabinLanding).toBeUndefined();
   mesh.geometry = alternate;
   contacts.update(groups,new THREE.Vector3(),true);
   expect(batch.count).toBe(2);
