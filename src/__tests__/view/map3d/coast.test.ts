@@ -12,8 +12,8 @@ it('carries a continuous signed shelf beyond the outer cells, without uploads fo
   for (let x=0; x<32; x++) setZone(state,x,15,OFF_MAP_ZONE);
   const field = new CoastField(state);
   const { width, height, data } = field.texture.image;
-  expect(field.texture.format).toBe(THREE.RGFormat);
-  const value = (x: number,y: number) => data[2*((y+(height-16)/2)*width+x+(width-32)/2)]!;
+  expect(field.texture.format).toBe(THREE.RGBAFormat);
+  const value = (x: number,y: number) => data[4*((y+(height-16)/2)*width+x+(width-32)/2)]!;
   expect(value(16,12)).toBeLessThan(value(16,14));
   expect(value(16,14)).toBeLessThan(128);
   expect(value(16,15)).toBeGreaterThan(128);
@@ -115,12 +115,14 @@ it('blends grass quarters into sand across bucket seams without changing the wat
   }
   const field = new CoastField(state);
   const { width, height, data } = field.texture.image;
-  const offset = (x: number) => 2 * ((height / 2) * width + x + (width - 32) / 2);
+  const offset = (x: number) => 4 * ((height / 2) * width + x + (width - 32) / 2);
   const land = (x: number) => data[offset(x) + 1]!;
   expect(land(14)).toBe(0);
   expect(land(15)).toBeGreaterThan(0);
   expect(land(15)).toBeLessThan(128);
   expect(land(16)).toBe(128);
+  expect(data[offset(16)+2]).toBe(255);
+  expect(data[offset(17)+2]).toBe(0);
   expect(land(17)).toBeGreaterThan(128);
   expect(land(18)).toBe(255);
   const previous = data.slice();
@@ -132,22 +134,23 @@ it('blends grass quarters into sand across bucket seams without changing the wat
   expect(field.texture.version).toBe(version + 1);
   expect(land(15)).toBeLessThan(previous[offset(15)+1]!);
   expect(land(16)).toBeLessThan(128);
-  expect(data.every((v, i) => i % 2 === 1 || v === previous[i])).toBe(true);
+  expect(data[offset(16)+2]).toBe(0);
+  expect(data.every((v, i) => i % 4 !== 0 || v === previous[i])).toBe(true);
   field.updateBucket(state, 1, 0);
   field.flush();
   expect(field.texture.version).toBe(version + 1);
   field.dispose();
 });
 
-it('marks only sea cells with cobbles and clears stale tips across a bucket seam', () => {
+it('keeps the offshore sand mask uniform along edited beach tips and bucket seams', () => {
   const state = makeState(32,16);
   for (let y=0;y<16;y++) for (let x=0;x<32;x++) setZone(state,x,y,OFF_MAP_ZONE);
   setZone(state,16,8,SAND_ZONE);
   const field = new CoastField(state);
   const {width,height,data} = field.texture.image;
-  const mark = (x: number,y: number) => 255-data[2*((y+(height-16)/2)*width+x+(width-32)/2)+1]!;
-  // Four axial tips, no pebble on the diagonals or on the sand itself.
-  expect([mark(15,8),mark(17,8),mark(16,7),mark(16,9)]).toEqual([1,8,3,6]);
+  const mark = (x: number,y: number) => 255-data[4*((y+(height-16)/2)*width+x+(width-32)/2)+1]!;
+  // No decorative directions packed into the offshore samples.
+  expect([mark(15,8),mark(17,8),mark(16,7),mark(16,9)]).toEqual([0,0,0,0]);
   expect([mark(15,7),mark(17,9),mark(16,8)]).toEqual([0,0,0]);
   setZone(state,16,9,SAND_ZONE);
   field.updateBucket(state,1,0);
@@ -157,7 +160,7 @@ it('marks only sea cells with cobbles and clears stale tips across a bucket seam
   field.updateBucket(state,0,0);
   field.flush();
   // The same sea cell now has a cove opening towards the lower left.
-  expect(mark(15,8)).toBe(7);
+  expect(mark(15,8)).toBe(0);
   setZone(state,14,8,SAND_ZONE);
   field.updateBucket(state,0,0);
   field.flush();

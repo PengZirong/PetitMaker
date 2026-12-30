@@ -17,9 +17,16 @@ function extract(source, signature) {
 const previous = extract(original, 'vec4 riverCells(').replace('riverCells(', 'exhaustive(')
 const candidate = extract(current, 'vec2 riverSite(').replace('vec2 id =', 'visits++; vec2 id =')
 assert(candidate.includes('visits++'))
+// Exercise the real post-Lambert bodies independently of the game's lighting.
+const direction = readFileSync('src/view/map3d/render-profiles/daylight.ts', 'utf8').match(/direction: \[([^\]]+)\]/)[1]
+function block(name) {
+  const code = current.split('const ' + name + ' = /* glsl */ `')[1].split('\n`;')[0]
+  return code.replace("${daylight.direction.join(',')}", direction)
+}
+const optics = ['spillColour','bedFunctions','water','fall'].map(block)
 // If a larger support is introduced, review the pruning rule and the thresholds below.
 for (const term of ['smoothstep(.013,.119,lens.w)', 'clamp(footprint * 2.,.0,.2)',
-  'smoothstep(.0,.112+lensBlur,lens.y)', 'smoothstep(.025,.105+lensBlur,lens.y)']) {
+  'riverCells(lensUV,t*1.08,lensBlur)', 'smoothstep(.0,.112+lensBlur,lens.y)', 'smoothstep(.025,.105+lensBlur,lens.y)']) {
   assert(current.includes(term), term)
 }
 
@@ -27,12 +34,12 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
   args: ['--enable-unsafe-swiftshader'] })
 try {
   const page = await browser.newPage()
-  const result = await page.evaluate(({ previous, candidate }) => {
+  const result = await page.evaluate(({ previous, candidate, optics }) => {
     const canvas = document.createElement('canvas')
     const size = canvas.width = canvas.height = 512
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: false })
     if (!gl) throw Error('WebGL2 required')
-    const program = gl.createProgram()
+    let program = gl.createProgram()
     function attach(type, code) {
       const shader = gl.createShader(type)
       gl.shaderSource(shader, '#version 300 es\n' + code)
@@ -40,24 +47,26 @@ try {
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
       gl.attachShader(program, shader)
     }
-    attach(gl.VERTEX_SHADER, `
+    const triangle = `
       void main() {
         gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.);
-      }`)
+      }`
+    attach(gl.VERTEX_SHADER, triangle)
     attach(gl.FRAGMENT_SHADER, `
       precision highp float;
-      uniform vec3 sampleGrid;
+      uniform vec4 sampleGrid;
       out vec4 result;
       int visits = 0;
       ${previous}
       ${candidate}
       void main() {
         vec2 p = (floor(gl_FragCoord.xy) - 256.) * sampleGrid.x + sampleGrid.y;
-        vec4 a = exhaustive(p, sampleGrid.z), b = riverCells(p, sampleGrid.z);
-        // Both lobes and the foam are zero at .112 + max blur.
+        vec4 a = exhaustive(p, sampleGrid.z), b = riverCells(p, sampleGrid.z, sampleGrid.w);
+        // Both lobes and the foam are zero at .112 + actual blur.
         // The third distance only enters the junction component.
+        float support = .112 + sampleGrid.w;
         result = vec4(float(a.x != b.x || a.z != b.z),
-                      float(min(a.y, .312) != min(b.y, .312)),
+                      float(min(a.y, support) != min(b.y, support)),
                       float(min(a.w, .119) != min(b.w, .119)),
                       float(visits)/255.);
       }`)
@@ -69,8 +78,9 @@ try {
     const pixels = new Uint8Array(size * size * 4)
     const errors = [0, 0, 0], histogram = Array(10).fill(0)
     let samples = 0, sites = 0
-    for (const step of [1 / 64, .125, .733]) for (const time of [0, 1.57, 3.14159, 4.7, 45.1]) {
-      gl.uniform3f(grid, step, step === .125 ? .5 : 0, time)
+    const blurs = [0, .05, .10, .15, .2]
+    for (const step of [1 / 64, .125, .733]) for (const [i,time] of [0, 1.57, 3.14159, 4.7, 45.1].entries()) {
+      gl.uniform4f(grid, step, step === .125 ? .5 : 0, time, blurs[i])
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
       if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw Error('Readback failed')
@@ -83,11 +93,58 @@ try {
         samples++
       }
     }
-    return { samples, errors, histogram, meanSites: sites / samples }
-  }, { previous, candidate })
+    // Isolate source colour from glare by changing only green at constant
+    // peak radiance. Noise and shore distance are controlled test inputs.
+    const [spill,bed,water,fall] = optics
+    program = gl.createProgram()
+    attach(gl.VERTEX_SHADER, triangle)
+    attach(gl.FRAGMENT_SHADER, `
+      precision highp float;
+      #define COAST_FIELD
+      out vec4 result;
+      float meadowNoise(vec2 p) { return .5; }
+      float coastDistance(vec2 p) { return 7.; }
+      float foamRaft(vec2 p,float t,float w) { return 0.; }
+      float coastFroth(vec2 p,float t,float w) { return 0.; }
+      float swashLine(vec2 p,float t) { return 0.; }
+      float swashFork(vec2 p,float t) { return 0.; }
+      ${spill}
+      ${bed}
+      void main() {
+        int mode = int(gl_FragCoord.y);
+        vec4 uWaterFlags = vec4(1.,1.,1.,0.);
+        float uStreamTime = 0., vLip = 0., seaSpray = 0., rippleSlope = 0.;
+        vec3 cameraPosition = vec3(0.,10.,0.), vGridW = vec3(0.);
+        vec2 vFlow = vec2(0.);
+        vec4 vWaterField = mode == 2 ? vec4(1.,.6,0.,1.) : vec4(0.,0.,float(mode),1.);
+        vec4 vPulse = vec4(.5,.2,0.,0.);
+        float waterOpacity = gl_FragCoord.x > 2. ? 0. : (mode == 0 ? .45 : (mode == 1 ? .8 : .7));
+        vec4 diffuseColor = vec4(.3,gl_FragCoord.x < 1. ? .12 : .85,.95,waterOpacity);
+        vec3 outgoingLight = diffuseColor.rgb;
+        if (mode == 2) { ${fall} } else { ${water} }
+        result = vec4(outgoingLight,diffuseColor.a);
+      }`)
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    gl.viewport(0,0,4,6)
+    gl.drawArrays(gl.TRIANGLES,0,3)
+    const probes = new Uint8Array(4*3*4)
+    gl.readPixels(0,0,4,3,gl.RGBA,gl.UNSIGNED_BYTE,probes)
+    if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw Error('Water probe failed')
+    const source = ['pool','sea','fall'].map((kind,i) => {
+      const row = probes.subarray(i*16)
+      return { kind, green: [row[1],row[5]], alpha: [row[3],row[7],row[11]] }
+    })
+    return { samples, errors, histogram, meanSites: sites / samples, blurs, source }
+  }, { previous, candidate, optics })
   console.log(JSON.stringify(result))
   assert.deepEqual(result.errors, [0, 0, 0])
   assert(result.meanSites < 9)
+  for (const { kind, green, alpha } of result.source) {
+    assert(green[1] > green[0] + 5, kind + ' lost its source colour')
+    assert(alpha[0] > 0 && alpha[0] === alpha[1] && alpha[2] === 0, kind + ' lost its alpha')
+  }
 } finally {
   await browser.close()
 }
