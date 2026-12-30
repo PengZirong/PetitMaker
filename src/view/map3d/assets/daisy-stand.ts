@@ -24,8 +24,6 @@ function blossom(p: ModelPart, parts: ModelPart[]): void {
   const upper = p.pos[1]>.9;
   const pale = p.color==='#fefce7';
   const count = pale ? 8 : upper ? 9 : 7;
-  const tint = pale ? upper ? ['#fffbdc','#f7dea0'] : ['#e8e6ff','#dbb7f5']
-    : upper ? ['#ff9171','#e66056'] : ['#ffbd58','#ff843e'];
   for (let parity=0;parity<2;parity++) {
     const mesh: Mesh = {vertices:[],triangles:[]};
     for (let j=parity;j<count;j+=2) {
@@ -39,16 +37,14 @@ function blossom(p: ModelPart, parts: ModelPart[]): void {
         blade(r,0,1),blade(r*.85,.078,.98),blade(.295,.125,.84),blade(.34,0,.36));
       for (let i=0;i<6;i++) mesh.triangles.push([a+6,a+i,a+(i+1)%6]);
     }
-    parts.push({...p,shape:'mesh',mesh,size:[upper ? .258:.239,p.size[1],p.size[2]],color:tint[parity]!});
+    parts.push({...p,shape:'mesh',mesh,size:[upper ? .258:.239,p.size[1],p.size[2]]});
   }
 }
 
 // Each clay cup has a tapered body, flared collar and turned lip.
 // Only the soil closes the top and the supporting shelf closes the base.
 function flowerPot(p: ModelPart, parts: ModelPart[]): void {
-  const upper = p.pos[1]>.6;
-  const glazes = upper ? ['#72a79b','#cb8747'] : ['#ba683f','#68999f'];
-  const color = glazes[Number(p.pos[0]>0)]!;
+  const color = p.color;
   const profile = [[.318,0],[.425,.74],[.5,.83],[.5,1],[.376,1],[0,.91]] as const;
   const vertices: Point[] = [];
   const sides = 7;
@@ -56,7 +52,7 @@ function flowerPot(p: ModelPart, parts: ModelPart[]): void {
     const t = i*2*Math.PI/sides;
     vertices.push([radius*Math.sin(t),y,radius*Math.cos(t)]);
   }
-  for (const [first,last,tint] of [[0,1,color],[1,2,'#81462e'],[2,4,'#e3ae70'],[4,5,'#613a24']] as const) {
+  for (const [first,last,tint] of [[0,1,color],[1,2,color],[2,4,color],[4,5,'#613a24']] as const) {
     const triangles: Mesh['triangles'] = [];
     for (let row=first;row<last;row++) for (let i=0;i<sides;i++) {
       const a = sides*row+i, b = sides*row+(i+1)%sides;
@@ -74,10 +70,10 @@ export function daisyStand(source: ModelPart[]): ModelPart[] {
       flowerPot(p,parts);
       continue;
     }
-    // Retire the square pot decal and the flat leaf pad.
-    if (p.color==='#75b5b8' || (p.color==='#688345' && p.shape==='box')) continue;
+    // Preserve the turquoise mark on each pot.
+    if (p.color==='#688345' && p.shape==='box') continue;
     if (p.color==='#ffd65d') {
-      parts.push({...p,shape:'mesh',mesh:pollen(),color:'#dd8619'});
+      parts.push({...p,shape:'mesh',mesh:pollen()});
       continue;
     }
     if (p.color==='#ff9a6e' || p.color==='#fefce7') {
@@ -85,7 +81,7 @@ export function daisyStand(source: ModelPart[]): ModelPart[] {
       continue;
     }
     if (p.shape==='petal') {
-      parts.push({...p,shape:'leaf',color:(p.rotY??0)>0?'#9aca4c':'#659538',
+      parts.push({...p,shape:'leaf',
         size:[.11,.156,.041],rotX:p.pos[0]>0?61:48});
       continue;
     }
@@ -101,10 +97,10 @@ export function daisyStand(source: ModelPart[]): ModelPart[] {
     if (p.mesh && p.size[0]>.8 && p.size[2]<.11) {
       // Only the rear crossbars lose their end bevels. Keep both
       // rounded shelves and the original sloping side boards.
-      parts.push({shape:'box',pos:p.pos,size:p.size,color:p.pos[1]>.6?'#5c8e66':'#405737'});
+      parts.push({shape:'box',pos:p.pos,size:p.size,color:p.color});
       continue;
     }
-    parts.push({...p,color:p.color==='#92a364'?'#69985b':'#598458'});
+    parts.push({...p});
   }
   for (const [y,z] of [[.163,-.339],[.627,-.101]] as const) {
     parts.push({shape:'box',pos:[0,y,z],size:[.891,.035,.018],color:'#deb269'});

@@ -135,7 +135,7 @@ it('uses the original pick surface and restores the catalog at long range', asyn
     mesh.name = key;
     const pick = mesh.raycast;
     const groups = new Map([[key,{geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false}]]);
-    layer.update(groups, id === lamp ? 12 : 38);
+    layer.update(groups, id === lamp ? 12 : 38, undefined, 55, true);
     expect(mesh.geometry).not.toBe(geo);
     expect(mesh.raycast).not.toBe(pick);
     if (id === lamp) {
@@ -156,7 +156,7 @@ it('bounds the curved slate and ceramic tessellation and keeps source data uncha
   for (const id of [PLANTER,PAVILION]) {
     const key = 'm:' + id;
     const source = JSON.stringify(getSpec(id));
-    const geo = detailedModel(key)!;
+    const geo = detailedModel(key,false,true)!;
     const original = groupModelGeometry(key,'full')!;
     geo.computeBoundingBox();
     expect(geo.boundingBox!.min.y).toBeCloseTo(original.boundingBox!.min.y,4);
@@ -193,9 +193,16 @@ it('keeps the three small garden details in the original pick shell and within o
     const delta = (detail.getAttribute('position').count - geo.getAttribute('position').count)/3;
     expect(delta,key).toBeLessThanOrEqual(id.startsWith('greenery-') ? -860 : id.startsWith('outdoor-') ? -24 : 0);
     if (id==='greenery-colorful-daisy-box') {
-      // Leave headroom in linear albedo for sunlight on the pale petals
-      // and the top of the binding, before lighting and tonemapping.
-      expect(detail.getAttribute('color').array.every(x=>x>=0 && x<=.82)).toBe(true);
+      // The pale original petals include components above the previous
+      // hand-picked enamel limit. Check all catalogue pigments directly.
+      const actual = detail.getAttribute('color');
+      const colours = new Set<string>();
+      for (let i=0; i<actual.count; i++) {
+        colours.add(new THREE.Color().fromBufferAttribute(actual as THREE.BufferAttribute,i).getHexString());
+      }
+      for (const p of getSpec(id)!.parts.filter(p=>p.shape==='petal')) {
+        expect(colours.has(p.color.slice(1))).toBe(true);
+      }
     }
     expect(detail.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
     expect(JSON.stringify(getSpec(id))).toBe(snapshot);
@@ -219,7 +226,7 @@ it('keeps the glazing gradient on the local window axes, including side bays', a
   let v = 0;
   for (const yaw of [180,-90,0]) {
     const pane = parts.shift()!;
-    expect(pane.color).toBe('#69aacd');
+    expect(getSpec(id)!.parts).toContainEqual(pane);
     expect(pane.rotY === yaw).toBe(true);
     let bottom = 0, top = 0;
     for (const face of pane.mesh!.triangles) for (const i of face) {
@@ -238,7 +245,7 @@ it('joins the pavilion shafts to their collars and reduces the pot without thinn
   await loadModels([PAVILION,PLANTER]);
   const parts = getSpec(PAVILION)!.parts.map(p=>({...p}));
   pavilion(parts);
-  const shafts = parts.filter(p=>p.color==='#be5542');
+  const shafts = parts.filter(p=>p.color==='#934c46');
   expect(shafts).toHaveLength(12);
   const ranges = shafts.map(p=>p.mesh!.vertices.map(v=>v[1]));
   expect(ranges.filter(ys=>Math.min(...ys)===.513 && Math.max(...ys)===1.061)).toHaveLength(6);
@@ -248,7 +255,7 @@ it('joins the pavilion shafts to their collars and reduces the pot without thinn
   expect(pot[2]!.mesh!.vertices[1]![2]*2).toBeCloseTo(.707,4);
   const bud = pot.find(p=>p.color==='#4fa3bf')!;
   expect(bud.mesh!.vertices.length).toBe(48);
-  const geo = detailedModel('m:'+PLANTER)!;
+  const geo = detailedModel('m:'+PLANTER,false,true)!;
   expect(geo.getAttribute('position').count/3).toBe(1700);
   geo.dispose();
 });

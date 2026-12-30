@@ -195,7 +195,7 @@ function canopy(parts: ModelPart[]): void {
     if (i) mesh.triangles.push([i-2,i,i-1],[i-1,i,i+1]);
   }
   for (let k=0;k<8;k++) parts.push({shape:'mesh',mesh,pos:[-.875+.25*k,1.905,0],
-    size:[.25,.258,.9667],color:k%2?'#9ce2c5':'#449ea2'});
+    size:[.25,.258,.9667],color:'#87b497'});
   parts.push(box([0,1.915,.45585],[1.99,.055,.055],'#db9b56'));
 }
 
@@ -218,7 +218,7 @@ function counter(source: Mesh): Mesh {
   return mesh;
 }
 
-export function stall(parts: ModelPart[], cloth: boolean): void {
+export function stall(parts: ModelPart[], cloth: boolean, remodel = false): void {
   const trim: ModelPart[] = [];
   for (const p of parts) {
     if (p.pos[1]===.75 && p.mesh?.vertices.length===50) p.mesh = counter(p.mesh);
@@ -236,7 +236,6 @@ export function stall(parts: ModelPart[], cloth: boolean): void {
       p.size = [p.size[0],p.size[1]+drop,p.size[2]];
       p.pos = [p.pos[0],p.pos[1]-drop,p.pos[2]];
       trim.push(piping(p,cloth));
-      if (cloth) p.color = Math.round((p.pos[0]+.875)*4)%2 ? '#78c8ad' : '#358b95';
     }
     // Spend the hidden bevels of the plinth, support and rear lintel
     // on the display goods. Keep the rounded countertop and front trim.
@@ -246,18 +245,14 @@ export function stall(parts: ModelPart[], cloth: boolean): void {
       if (p.color==='#87b497') {
         p.pos = [0,1.7833,0];
         p.size = [2,.167,.9667];
-        p.color = '#396e73';
       }
-      if (p.color==='#bcab97') p.color = '#ebcf99';
     }
     if (cloth && p.shape==='sphere' && p.pos[1]<2) {
       p.shape = 'mesh';
       p.mesh = rivet;
-      p.color = '#bd8031';
       p.size = [.128,p.size[1],.102];
     } else if (!cloth && p.shape==='sphere' && p.detail) {
       p.detail = 0;
-      p.color = Math.abs(p.pos[0])>.4 ? '#ffad41' : '#fff6b6';
       p.size = [.14,.144,.14];
     }
     if (cloth && p.shape==='cylinder' && p.size[0]<.11) p.seg = 6;
@@ -269,6 +264,6 @@ export function stall(parts: ModelPart[], cloth: boolean): void {
   parts.push(box([0,.733,cloth?-.391:-.445],[cloth?1.85:1.67,.048,.034],'#dfa160'));
   if (cloth) {
     canopy(parts);
-    parcels(parts);
-  } else produce(parts);
+    if (remodel) parcels(parts);
+  } else if (remodel) produce(parts);
 }

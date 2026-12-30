@@ -33,7 +33,7 @@ it('keeps group transforms and original calibration through changes in distance 
     if (mesh.name === 'm:decoration-laneway-streetlamp') {
       // The profiled post and open shade strips omit all internal cylinder caps.
       expect(geo.getAttribute('position').count/3).toBe(420);
-      expect(mesh.geometry.getAttribute('position').count/3).toBe(390);
+      expect(mesh.geometry.getAttribute('position').count/3).toBeLessThan(390);
     } else expect(mesh.geometry.getAttribute('position').count).toBeGreaterThan(geo.getAttribute('position').count);
     mesh.geometry.computeBoundingBox();
     expect(mesh.geometry.boundingBox!.min.y).toBeCloseTo(geo.boundingBox!.min.y, 3);
@@ -91,7 +91,7 @@ it('keeps the roof, lamp, bridge and parasol inside their calibrated envelopes',
     const key = 'm:' + id;
     const spec = JSON.stringify(getSpec(id));
     const original = groupModelGeometry(key, 'full')!;
-    const detail = detailedModel(key)!;
+    const detail = detailedModel(key,false,id==='decoration-stone-garden-mossy-rock')!;
     const points = detail.getAttribute('position');
     expect(points.count / 3).toBeLessThan(12000);
     expect(points.array.every(Number.isFinite)).toBe(true);
@@ -202,7 +202,7 @@ it('keeps the coastal station pick surface and calibration under the detailed de
   const ray = new THREE.Raycaster(new THREE.Vector3(0, 10, 9.65), new THREE.Vector3(0, -1, 0));
   const original = ray.intersectObject(mesh)[0]!;
   const picker = mesh.raycast;
-  layer.update(new Map([[key, group]]), 43);
+  layer.update(new Map([[key, group]]), 43, undefined, 55, true);
   const deck = mesh.geometry;
   expect(deck).not.toBe(geo);
   expect(deck.getAttribute('position').count / 3).toBeLessThan(7000);

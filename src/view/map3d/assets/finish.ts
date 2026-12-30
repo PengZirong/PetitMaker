@@ -155,25 +155,6 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
       float pitch = length(instanceMatrix[0].xyz)/14.;
       vSlat = vec2(position.x*14.+7., abs(abs(position.z)-.44)<.001 && normal.y>.4 ? pitch : 0.);
       ` : ''}
-      ${finish === 'house' ? `
-      // A stable warm/cool stain on each plot. Keep the glazing neutral
-      // and let the light on the blades carry the tone into the eaves.
-      #ifdef USE_COLOR
-        float stain = vPatina-.5;
-        float coat = smoothstep(.65,1.95,position.y)*step(color.b,color.g*1.16);
-        vColor.rgb *= vec3(1.)+vec3(.39,.13,-.31)*stain*coat;
-        // Keep a cool, mossy patch on one flank of the folded leaves.
-        // Seed its position separately from the timber stain, so adjacent
-        // plots do not echo the same stripe. Exclude glass and door frames.
-        float foliage = smoothstep(.04,.18,color.g-color.b)
-                        * smoothstep(-.12,.045,color.g-color.r)
-                        * smoothstep(1.48,2.42,position.y);
-        float leafSite = fract(dot(instanceMatrix[3].xz,vec2(.271,.181)));
-        vec2 bank = position.xz * vec2(.38,.33) - vec2(1.25*leafSite-.625,stain);
-        float moss = 1. - smoothstep(.05,.92,dot(bank,bank));
-        vColor.rgb *= 1. + foliage * mix(vec3(.15,.07,-.09),vec3(-.34,-.09,.38),moss);
-      #endif
-      ` : ''}
       if (uFinish == 4. && abs(position.z) > .45 && abs(normal.z) > .98 && color.r > .98) {
         // End-grain coordinates in unstretched bridge space. The station at
         // each bank rises above the catenary by the same amount as the logs.
@@ -202,16 +183,6 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         }
         if (position.y > .012) vLocalPart.xz = position.xz;
         vLocalPart.y = transformed.y;
-      }
-      if (uFinish == 10.) {
-        // A stable lean and a different balance of the two slabs, with both
-        // feet still planted. No variation exceeds the catalog envelope.
-        float slab = smoothstep(-.18,.19,position.x);
-        float lift = mix(vPatina,1.-vPatina,slab);
-        transformed.y *= .66 + .34*lift;
-        transformed.x *= .84 + .16*fract(vPatina*3.1);
-        transformed.z *= .82 + .10*lift;
-        transformed.z += .13*position.y*(vPatina-.5);
       }
       ${market ? `
       // Anchor the canopy seam and the base of the leaves. Piping,
@@ -332,8 +303,6 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
           diffuseColor.rgb *= mix(.72,1.06,smoothstep(.15,.96,vFacing.y));
       }
       if (fence) {
-        float cap = smoothstep(.14,.26,c.r);
-        diffuseColor.rgb = mix(vec3(.268,.123,.056),vec3(.65,.365,.151),cap);
         ground = smoothstep(.01,.22,vLocalPart.y);
       }
       ${finish === 'canvas' ? `
@@ -345,45 +314,18 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
         float aa = max(.004,fwidth(reach));
         float stitch = 1.-smoothstep(.008,.019+aa,cord);
         float piping = 1.-smoothstep(.012,.032+aa,abs(reach-1.168));
-        // Three cuts from the green-street range. Dye lots are stable
-        // under orbit and wind. The print fades before its seams shimmer.
-        float bolt = floor(fract(vPatina*2.43)*3.);
-        float panel = step(.5,fract(.5*wedge));
-        float dye = fract(vPatina*3.735);
-        vec3 silk = mix(vec3(.043,.273,.176),vec3(.32,.462,.059),dye);
-        vec3 thread = vec3(.87,.764,.379);
+        // Keep the catalog's two green fabrics at every placement.
         float visible = 1.-smoothstep(.04,.12,aa);
-        if (bolt<.5) {
-          silk = mix(silk,vec3(.86,.79,.43),panel*(.23+.53*vPatina));
-        } else if (bolt<1.5) {
-          // Ochre diamonds above the hem of the pale citrus panels.
-          silk = mix(silk,vec3(.985,.762,.387),.81*panel);
-          float diamond = abs(reach-.75)+.49*(.5-spoke);
-          vec3 mark = mix(vec3(.989,.789,.348),vec3(.889,.26,.102),panel);
-          silk = mix(silk,mark,(1.-smoothstep(.092,.134+aa,diamond))*visible);
-        } else {
-          // Sea-green cloth has a broad, scalloped ivory border.
-          silk = mix(vec3(.014,.238,.194),vec3(.136,.491,.315),.68*panel+.32*dye);
-          float shell = smoothstep(.739-aa,.791+aa,reach+.238*(spoke-.25));
-          silk = mix(silk,vec3(.956,.859,.534),.74*shell);
-          thread = vec3(.234,.786,.615);
-        }
+        vec3 silk = c;
         float ridge = 1.-smoothstep(.024,.49,spoke);
         silk *= .76+.32*ridge+.146*detail.g;
-        float band = 1.-smoothstep(.008,.022+aa,abs(reach-.96));
-        float leaf = abs(reach-1.049+.056*cos(wedge*6.283185));
-        float scallop = 1.-smoothstep(.012,.025+aa,leaf);
-        float trim = max(max(stitch,piping),max(band,scallop));
-        diffuseColor.rgb = mix(silk,thread,.62*trim*visible);
+        diffuseColor.rgb = silk * (1.+.26*max(stitch,piping)*visible);
         diffuseColor.rgb *= .66+.34*smoothstep(1.94,2.12,vLocalPart.y);
         grain = .08*detail.r;
       }
       ` : ''}
       if (uFinish == 7.) {
-        // Keep the original joined fence geometry and available picking
-        // area. Its rectangular root block reads as a low layer of leaves.
-        if (c.r > c.g) diffuseColor.rgb = vec3(.061,.132,.021);
-        else diffuseColor.rgb *= mix(vec3(.82,.94,1.06),vec3(1.22,1.13,.85),vPatina);
+        // Keep the authored wood under the leaves on every joined pose.
         grain = detail.r * .033;
       }
       if (uFinish == 12.) {
@@ -407,13 +349,9 @@ export function finishMaterial(fade: ProximityFade | undefined, texture: THREE.T
           float tide = ${(SEA_Y - GROUND_SLAB_Y).toFixed(4)} + .135 + .025*sin(19.*vLocalPart.x + 17.*vLocalPart.z);
           diffuseColor.rgb *= mix(vec3(.36,.51,.56),vec3(1.),smoothstep(tide-.028,tide+.025,vLocalPart.y));
         }
-        // Distant LOD retains the original smooth slab. Keep it wood coloured.
-        if (c.r > .75 && c.g > .51 && c.b < .025) diffuseColor.rgb = vec3(.51,.22,.12);
       }
       if (uFinish == 10.) {
         grain = detail.g*.25;
-        if (c.g > c.r) diffuseColor.rgb *= mix(vec3(.85,.97,.79),vec3(1.29,1.18,.94),vPatina);
-        else diffuseColor.rgb *= mix(vec3(.88,.91,1.05),vec3(1.08,1.04,.93),vPatina);
       }
       if (glassPane) {
         // Reflect sky in the upper pane, with a warm lower bounce and

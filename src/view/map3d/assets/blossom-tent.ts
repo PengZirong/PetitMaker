@@ -25,7 +25,6 @@ function petals(fly: ModelPart, parts: ModelPart[]): void {
     (edge ? hem : skirt).push(t);
   }
   fly.mesh={vertices,triangles:skirt};
-  fly.color='#ed929f';
   parts.push({...fly,mesh:{vertices,triangles:hem},color:'#b84261'});
 
   // A narrow turned band runs along the row of scallops. Pull the
@@ -55,16 +54,10 @@ export function blossomTent(parts: ModelPart[]): ModelPart[] {
       return [x,y,z];
     });
     lining.mesh={vertices,triangles:lining.mesh.triangles.filter(t=>!t.includes(0))};
-    lining.color='#643341';
     parts.push({shape:'cylinder',pos:[0,.051,-.53],size:[.693,.023,.68],seg:8,color:'#62aa8c'});
   }
   for (const p of parts) {
-    if (p.color==='#53796b') p.color='#368780';
-    if (p.color==='#5a7f70') p.color='#81bf8f';
-    if (p.color==='#4f7464') p.color='#65ad86';
-    if (p.color==='#6f8f72') p.color='#477360';
     if (p.color==='#d9ad55') {
-      p.color='#ffd25a';
       // Bring the three pendants out of the folds on the sloping sides.
       if (p.pos[1]<1) {
         const [x,,z]=p.pos;
@@ -76,7 +69,6 @@ export function blossomTent(parts: ModelPart[]): ModelPart[] {
       const [x,y,z]=p.pos;
       p.pos=[x*1.1,y,z*1.1];
       p.size=[.145,.16,.128];
-      p.color='#749c59';
     }
   }
   return parts;

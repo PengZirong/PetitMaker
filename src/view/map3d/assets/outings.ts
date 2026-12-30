@@ -13,12 +13,16 @@ export function campCraft(key: string): boolean {
   return key===tent || key===blossomKey || key===bonfireKey;
 }
 
-export function outingCraft(key: string): boolean {
-  return key===bazaar || key===food || campCraft(key);
+export function marketStall(key: string): boolean {
+  return key===bazaar || key===food;
 }
 
-export function dressOuting(key: string, parts: ModelPart[]): ModelPart[] {
-  if (key===food || key===bazaar) stall(parts,key===bazaar);
+export function outingCraft(key: string): boolean {
+  return marketStall(key) || campCraft(key);
+}
+
+export function dressOuting(key: string, parts: ModelPart[], remodel = false): ModelPart[] {
+  if (marketStall(key)) stall(parts,key===bazaar,remodel);
   if (key===blossomKey) return blossomTent(parts);
   if (campCraft(key)) return campsite(parts,key===bonfireKey);
   return parts;

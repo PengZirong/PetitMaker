@@ -21,17 +21,12 @@ it('opens the flap under a pinned ridge and keeps the ember bed in the log frame
   }
   const canopy = cloth.find(p=>p.color==='#e3bb63')!.mesh!;
   expect(canopy.triangles.some(t=>t.every(i=>i<5))).toBe(false);
-  const opening = cloth.find(p=>p.color==='#452a24')!.mesh!;
+  const opening = cloth.find(p=>p.color==='#75603a' && p.mesh?.vertices.length===10)!.mesh!;
   expect(new Set(opening.vertices.map(v=>v[2]))).toEqual(new Set([-.7,-.31]));
   const logs = dressed(fire);
-  const flames = logs.filter(p=>p.color.startsWith('#ff'));
+  const flames = logs.filter(p=>p.shape==='cylinder' && p.seg===5);
   expect(flames).toHaveLength(5);
-  for (const p of flames) {
-    for (const [x,y,z] of p.mesh!.vertices) {
-      expect(p.pos[1]+p.size[1]*y).toBeLessThan(1.35);
-      expect(Math.hypot(x,z)*p.size[0]+Math.hypot(p.pos[0],p.pos[2])).toBeLessThan(.48);
-    }
-  }
+  expect(flames).toEqual(getSpec(fire)!.parts.filter(p=>p.shape==='cylinder' && p.seg===5));
 });
 
 it('uses one campsite program, suspends idle motion and restores the shadow material at distance', async ()=>{

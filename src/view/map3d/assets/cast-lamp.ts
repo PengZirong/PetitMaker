@@ -1,33 +1,25 @@
 import type { ModelPart } from '../../../config/catalog/model-spec';
 
-const iron = '#413b33', bronze = '#736044', gilt = '#bb8a43', finial = '#b69a4f';
 type Ring = readonly [height: number, radius: number, surface: string];
 
-/** Street Lamp 01, Josh Dean / Poly Haven (CC0), lower post only.
- * Each entry is the rounded height and maximum radial distance of an
- * actual source loop, in metres. See docs/rendering/catalog-r33.md. */
-const post: Ring[] = [
-  [0,.149,iron], [.135,.148,gilt], [.154,.130,bronze], [.206,.093,bronze],
-  [.313,.092,iron], [.33,.081,bronze], [.581,.081,iron], [.597,.092,bronze],
-  [.704,.093,gilt], [.724,.109,gilt], [.752,.079,iron], [.802,.050,bronze],
-  [.913,.083,bronze], [.962,.050,iron], [2.436,.034,iron],
-];
-
-// Retain the catalogue lantern's footprint and six uprights. The collar
-// under the glass, glass to shade and finial seams need horizontal ledges.
-const shade: Ring[] = [
-  [1.66,.11,iron], [1.71,.18,iron], [1.807,.207,gilt], [1.829,.214,iron],
-  [1.85,.22,iron], [1.85,.19,'#ffda81'], [2.05,.21,iron], [2.05,.275,iron],
-  [2.166,.327,gilt], [2.188,.3335,iron], [2.21,.23,bronze], [2.33,.07,iron],
-  [2.35,.07,bronze], [2.35,.135,finial], [2.4,.095,finial], [2.45,.05,finial],
-  [2.583,0,finial],
-];
-
-/** Share every ring between adjacent strips. No overlapping cylinder
- * lids inside the post, even at the two changes of metal. */
+/** Follow the catalog post and shade profile. Drop buried cylinder ends
+ * while keeping each original material boundary, tapered rim and ledge. */
 export function lampTrim(parts: ModelPart[]): void {
-  const rings: Ring[] = post.map(([y, r, color]) => [y*1.66/2.436, r*.22/.149, color]);
-  rings.push(...shade);
+  const rings: Ring[] = [];
+  for (const p of parts) {
+    if (p.shape!=='cylinder' && p.shape!=='cone') continue;
+    const y = p.pos[1], r = p.size[0]/2;
+    const tip = p.shape==='cone' ? 0 : r*(p.taper ?? 1);
+    const prev = rings[rings.length-1];
+    if (prev) {
+      // Where two sections overlap, continue from their visible junction.
+      if (prev[0] > y) rings[rings.length-1] = [y,prev[1],prev[2]];
+      if (Math.abs(prev[1]-r)<1e-6) rings.pop();
+    }
+    rings.push([y,r,p.color], [y+p.size[1],tip,p.color]);
+  }
+  if (!rings.length) return;
+  const iron = rings[0]![2];
   const meshes = new Map<string, NonNullable<ModelPart['mesh']>>();
   for (let i=1; i<rings.length; i++) {
     const [y0,r0,color] = rings[i-1]!;

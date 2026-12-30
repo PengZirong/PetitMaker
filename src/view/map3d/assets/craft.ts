@@ -88,17 +88,20 @@ function house(parts: ModelPart[]): void {
     parts.push({ shape: 'box', pos: [sign * 1.565, 1.93, 0.5], size: [0.125, 0.122, 3.94], color: '#28564e' },
       { shape: 'box', pos: [sign * 1.58, 2.048, 0.5], size: [0.124, 0.057, 3.96], color: '#78b9a1' });
   }
-  for (const p of parts) {
-    if (p.color === '#525458') p.color = '#488ca7';
-    if (p.color === '#457768') p.color = '#315d54';
-    if (p.color === '#c7b0a2') p.color = '#f6d5aa';
-    if (p.color === '#d3c0ac') p.color = '#f5debc';
-    if (p.color === '#c4ad9c') p.color = '#a86842';
-  }
+}
+
+// These studies replace a catalog silhouette or a painted assembly. Match
+// by catalog ID, including tiered keys, before building any trial geometry.
+export function remodelOnly(key: string): boolean {
+  if (!key.startsWith('m:')) return false;
+  const id = key.split(/[:|]/,2)[1];
+  return id === 'decoration-stone-garden-mossy-rock' || id === 'facility-station' ||
+    id === PLANTER || id === PAVILION;
 }
 
 /** Detail variants are exclusive to the scene. No writes to the catalog sidecars. */
-export function detailedModel(key: string, compact = false): THREE.BufferGeometry | null {
+export function detailedModel(key: string, compact = false, remodel = false): THREE.BufferGeometry | null {
+  if (!remodel && remodelOnly(key)) return null;
   const outing = outingCraft(key);
   const small = outing || gardenCraft(key);
   if (!small && key !== 'm:' + PAVILION && key !== 'm:' + PLANTER && (!/^m:(building-|bridge-|ramp-|facility-|decoration-.*lamp|decoration-stone-garden-mossy-rock$|decoration-green-street-patio-umbrella$|furniture-sunflower-lounger$|furniture-park-bench)/.test(key) || key.includes('|'))) return null;
@@ -117,7 +120,7 @@ export function detailedModel(key: string, compact = false): THREE.BufferGeometr
     if (part.shape === 'cylinder' && id !== 'decoration-laneway-streetlamp') return { ...part, seg: Math.max(12, part.seg ?? 8) };
     return { ...bevel(part, id === 'building-myhouse') };
   });
-  const parts = outing ? dressOuting(key,clone) : clone;
+  const parts = outing ? dressOuting(key,clone,remodel) : clone;
   if (isCabin) {
     cabin(parts);
     for (let i=0; i<parts.length; i++) parts[i] = bevel(parts[i]!, true);
@@ -147,7 +150,7 @@ export function detailedModel(key: string, compact = false): THREE.BufferGeometr
   if (isCabin) cabinShade(geo);
   if (id==='furniture-park-bench') benchEdges(geo);
   if (id === PLANTER) glazePlanter(geo);
-  if (id === 'furniture-food-stall') smoothProduce(geo,parts);
+  if (remodel && id === 'furniture-food-stall') smoothProduce(geo,parts);
   ensureFadeRadius(geo);
   if (bridgeSurface(key)) markBoxFade(geo);
   return geo;

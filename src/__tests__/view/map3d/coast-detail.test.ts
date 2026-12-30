@@ -14,8 +14,8 @@ it('keeps the coastal footprint and chair bearing plane at both distances', asyn
   for (const id of ids) {
     const key = 'm:'+id;
     const catalog = JSON.stringify(getSpec(id));
-    const close = detailedModel(key)!;
-    const middle = detailedModel(key,true)!;
+    const close = detailedModel(key,false,true)!;
+    const middle = detailedModel(key,true,true)!;
     close.computeBoundingBox();
     middle.computeBoundingBox();
     expect(middle.getAttribute('position').count).toBeLessThan(close.getAttribute('position').count*.90);
@@ -42,7 +42,8 @@ it('separates constant surface shaders and preserves the wake cutout only on the
     expect(s.fragmentShader.includes('#define HQ_PIER')).toBe(kind==='pier');
     expect(s.fragmentShader.includes('float crest =')).toBe(kind==='pier');
     expect(s.fragmentShader.includes('vec3 coach =')).toBe(kind==='pier');
-    expect(s.fragmentShader.includes('float diamond =')).toBe(kind==='canvas');
+    expect(s.fragmentShader.includes('vec3 silk = c;')).toBe(kind==='canvas');
+    expect(s.fragmentShader).not.toContain('float dye =');
     m.dispose();
   }
   expect(keys.size).toBe(4);
@@ -85,7 +86,7 @@ it('keeps the three flowering shoots in both meshes and restores the fade near t
 it('rests all four station tyres on the walking surface and keeps both deck budgets', async () => {
   await loadModels(['facility-station']);
   for (const compact of [false,true]) {
-    const geo = detailedModel('m:facility-station',compact)!;
+    const geo = detailedModel('m:facility-station',compact,true)!;
     const p = geo.getAttribute('position'), c = geo.getAttribute('color');
     const tyre = new THREE.Color('#383133');
     const feet = [Infinity,Infinity,Infinity,Infinity];
@@ -103,7 +104,7 @@ it('rests all four station tyres on the walking surface and keeps both deck budg
 
 it('sets two exposed fasteners and a transverse wear strip above the last tread inside the station', async () => {
   await loadModels(['facility-station']);
-  const geo = detailedModel('m:facility-station')!;
+  const geo = detailedModel('m:facility-station',false,true)!;
   const p = geo.getAttribute('position'), c = geo.getAttribute('color');
   const pins = new THREE.Color('#7894aa'), bronze = new THREE.Color('#725840');
   const sides = new Set<number>();

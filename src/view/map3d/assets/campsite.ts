@@ -15,11 +15,11 @@ function entrance(parts: ModelPart[]): void {
   const door = parts.find(p=>p.color==='#75603a' && p.pos[2]<0);
   if (!wall?.mesh || !flap || !door) return;
   wall.mesh = {...wall.mesh, triangles:wall.mesh.triangles.filter(t=>t.some(i=>i>=5))};
-  Object.assign(flap,patch('#e8bd66',[
+  Object.assign(flap,patch(flap.color,[
     [-.92,0,-.7],[-.92,.36,-.7],[0,1.94,-.7],[.92,.36,-.7],[.92,0,-.7],
     [-.53,0,-.7],[-.56,.36,-.7],[0,1.32,-.7],[.56,.36,-.7],[.53,0,-.7],
   ],[[0,1,6],[0,6,5],[1,2,7],[1,7,6],[2,3,8],[2,8,7],[3,4,9],[3,9,8]]));
-  Object.assign(door,patch('#452a24',[
+  Object.assign(door,patch(door.color,[
     [-.53,0,-.7],[-.56,.36,-.7],[0,1.32,-.7],[.56,.36,-.7],[.53,0,-.7],
     [-.53,0,-.31],[-.56,.36,-.31],[0,1.32,-.31],[.56,.36,-.31],[.53,0,-.31],
   ],[[0,1,6],[0,6,5],[1,2,7],[1,7,6],[2,3,8],[2,8,7],[3,4,9],[3,9,8],
@@ -42,7 +42,7 @@ function entrance(parts: ModelPart[]): void {
         if (y!==1.32) dst.push([i-7,i,i-1]);
       }
     }
-    parts.push(patch('#ffe090',vertices,triangles),patch('#d57532',vertices,binding),
+    parts.push(patch(flap.color,vertices,triangles),patch('#d57532',vertices,binding),
       {shape:'box',pos:[sign*.467,.314,-.753],size:[.231,.071,.098],color:'#964b2b'});
   }
 }
@@ -74,11 +74,6 @@ function canvas(parts: ModelPart[]): void {
     fly.mesh = {vertices,triangles:fabric};
     parts.push({...fly,color:'#bb7137',mesh:{vertices,triangles:thread}});
   }
-  for (const p of parts) {
-    if (p.color==='#9caeb3') p.color='#ffe29d';
-    if (p.color==='#75603a') p.color='#593425';
-    if (p.color==='#f2be55') p.color='#f9b441';
-  }
 }
 
 // End grain is a continuous radial pattern on one disc per cut. The
@@ -90,21 +85,6 @@ for (let i=0;i<8;i++) {
   cut.triangles.push([0,(i+1)%8+1,i+1]);
 }
 
-function tongue([x,z]: [number,number], height: number, width: number, angle: number, color: string): ModelPart {
-  const vertices: Point[] = [], triangles: Mesh['triangles'] = [];
-  for (const [radius,y,lean] of [[.7,0,0],[1,.32,.22],[.59,.61,-.19]] as Point[]) {
-    for (let i=0;i<6;i++) {
-      const a = angle+Math.PI*i/3;
-      const u = vertices.length, v = i===5 ? u-5 : u+1;
-      vertices.push([radius*Math.cos(a)+lean,y,radius*Math.sin(a)]);
-      if (u>=6) triangles.push([u-6,u,v],[u-6,v,v-6]);
-      if (u>=12) triangles.push([u,18,v]);
-    }
-  }
-  vertices.push([.44,1,.26]);
-  return {...patch(color,vertices,triangles),pos:[x,.14,z],size:[width,height,width],rotY:angle*180/Math.PI};
-}
-
 export function campsite(parts: ModelPart[], fire: boolean): ModelPart[] {
   if (!fire) {
     canvas(parts);
@@ -112,18 +92,12 @@ export function campsite(parts: ModelPart[], fire: boolean): ModelPart[] {
   }
   for (const p of parts) {
     if (p.color==='#957245' && p.shape==='cylinder') {
-      p.color='#9f5f35';
       p.shape='mesh';
       p.mesh=cut;
     }
-    if (p.shape==='cylinder' && p.seg===5) p.color='#62301f';
   }
-  parts.push({shape:'cylinder',seg:10,pos:[0,.005,0],size:[1.19,.116,1.19],color:'#362326',taper:.89},
-    tongue([0,0],1.205,.252,2.2,'#ff9920'),
-    tongue([.235,.055],.786,.165,1.2,'#ff6c18'),
-    tongue([-.202,.086],.911,.146,4.3,'#ff5812'),
-    tongue([-.055,-.236],.716,.164,3.7,'#ffbc35'),
-    tongue([.072,.243],.878,.158,5.1,'#ffb129'));
+  // Retain the five orange cones and animate their original silhouettes.
+  parts.push({shape:'cylinder',seg:10,pos:[0,.005,0],size:[1.19,.116,1.19],color:'#362326',taper:.89});
   // Low, irregular embers overlap at the base of the kindling.
   for (let i=0;i<10;i++) {
     const a=i* Math.PI/5, x=.32+.063*Math.cos(17*a);

@@ -41,20 +41,10 @@ export function basketMaterial(fade: ProximityFade, breeze: {value: THREE.Vector
           objectNormal.xz = turn*objectNormal.xz;
           objectNormal.y /= rise;
         }
-        if (aBouquet.y==1.) {
-          // A dominant colour per basket, with one or two contrasting
-          // clusters and a pale rim on each petal.
-          float dye = fract(plot+.31*(shoot-.5));
-          vec3 pigment = dye < .28 ? vec3(.97,.26,.18) : dye < .51 ?
-            vec3(.56,.21,.81) : dye < .76 ? vec3(.13,.63,.82) : vec3(.99,.61,.085);
-          float rim = smoothstep(.56,1.,vBasket.z);
-          vColor.rgb = mix(vColor.rgb,pigment,.68)*(.64+.47*vBasket.z);
-          vColor.rgb = mix(vColor.rgb,vec3(1.,.84,.65),rim*.27);
-        } else if (aBouquet.y==2.) {
-          vColor.rgb = mix(vec3(.68,.24,.015),vec3(.94,.62,.041),shoot);
-        } else if (aBouquet.y<0.) {
-          vColor.rgb *= vec3(.85,1.06,.73)*(.88+.21*vBasket.z);
-        }
+        // Only modulate the local fold. Flower and pollen colours belong
+        // to the catalog, including when the basket moves to another plot.
+        if (aBouquet.y==1.) vColor.rgb *= .64+.47*vBasket.z;
+        if (aBouquet.y<0.) vColor.rgb *= .88+.21*vBasket.z;
       `);
     s.fragmentShader = '#define HQ_SUN\n#define CLOUD_TIME uAssetWind.x\nuniform vec2 uAssetWind;\n'
       + shared + s.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
@@ -70,7 +60,6 @@ export function basketMaterial(fade: ProximityFade, breeze: {value: THREE.Vector
           float seam = (1.-smoothstep(.02,.088+width,thread))*(1.-smoothstep(.15,.48,width));
           float twine = smoothstep(.12,.46,thread)-.5;
           float wicker = smoothstep(.06,.105,tub.y)*(1.-smoothstep(.285,.30,tub.y));
-          diffuseColor.rgb *= mix(vec3(.94,.76,.72),vec3(1.17,1.19,1.07),vBasket.x);
           diffuseColor.rgb *= 1.+wicker*(.225*twine-.36*seam);
           diffuseColor.rgb *= .69+.31*smoothstep(.025,.175,tub.y);
         }

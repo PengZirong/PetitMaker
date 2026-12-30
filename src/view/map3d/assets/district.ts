@@ -75,7 +75,7 @@ export function cabinGlass(parts: ModelPart[]): (geo: BufferGeometry) => void {
     const p = parts[i]!;
     if (!p.mesh || !panes.has(p.color) || p.size[2]>=.14 || p.pos[1]<=.35) continue;
     parts.splice(i,1);
-    glass.push({...p,color:'#69aacd'});
+    glass.push(p);
   }
   parts.unshift(...glass);
   return geo=>{
@@ -179,13 +179,6 @@ export function cabin(parts: ModelPart[]): void {
         parts.push(box([sx+ox,sy+part.size[1]*.58,sz+oz],[part.size[0]-.03,.022,.019],'#dcaa6e',yaw));
       }
     }
-    // The pine rosette and the sunset door have their own hardware.
-    // Keep the carved wood dark enough to read against the glazing.
-    if (part.pos[2]<-.7 && part.pos[1]>.48) {
-      if (part.color==='#311512') part.color=part.shape==='cylinder'?'#e8ad56':'#793f29';
-      if (part.color==='#365c39') part.color='#418861';
-      if (part.color==='#b55014' && part.shape==='box') part.color='#804029';
-    }
     // Sills are aligned with the local back (+Z) or side (-X). A
     // stone return follows the actual window depth, including its bay.
     if (part.shape!=='box' || part.size[1]<.13 || part.size[2]<.19
@@ -288,26 +281,24 @@ export function pavilion(parts: ModelPart[]): void {
     if (p.shape==='cylinder' && p.seg===8 && p.pos[1]<.4) {
       const [x,,z] = p.pos;
       if (p.color==='#b0a9a5') {
-        Object.assign(p,band([x,z],8,[.232,.1417],[.224,.204],'#79665b'));
-        parts.push(band([x,z],8,[.224,.204],[.177,.3417],'#c3a98e'));
+        Object.assign(p,band([x,z],8,[.232,.1417],[.224,.204],p.color));
+        parts.push(band([x,z],8,[.224,.204],[.177,.3417],p.color));
       } else if (p.color==='#dbb58e') {
-        Object.assign(p,band([x,z],8,[.177,.3417],[.166,.396],'#df9b4b'));
+        Object.assign(p,band([x,z],8,[.177,.3417],[.166,.396],p.color));
       }
     }
-    if (p.color==='#484b53') { p.color='#576477'; slateCourses(p,parts); }
-    if (p.color==='#4b4d55') p.color='#394353';
+    if (p.color==='#484b53') slateCourses(p,parts);
     if (p.color==='#dbb58e') {
       if (p.shape==='cylinder' && p.seg===5) finial(p);
       else ridgeVase(p,parts);
-      p.color='#edba69';
     }
     if (p.color!=='#934c46') continue;
     const [x,,z] = p.pos;
     // The old shaft extended inside both collars. Spend its end caps
     // on the slight swell below mid-height, meeting the brass exactly.
     const lintel = p.pos[1]+p.size[1];
-    Object.assign(p,band([x,z],8,[.146,.513],[.156,1.061],'#be5542'));
-    parts.push(band([x,z],8,[.156,1.061],[.138,1.851],'#be5542'),
+    Object.assign(p,band([x,z],8,[.146,.513],[.156,1.061],p.color));
+    parts.push(band([x,z],8,[.156,1.061],[.138,1.851],p.color),
       band([x,z],8,[.166,.396],[.182,.459],'#6f392e'),
       band([x,z],8,[.182,.459],[.146,.513],'#ebb761'),
       band([x,z],8,[.138,1.851],[.191,1.916],'#e4a450'),

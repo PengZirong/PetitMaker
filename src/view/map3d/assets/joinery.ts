@@ -71,7 +71,6 @@ function porchCourse(slab: ModelPart): ModelPart[] {
   const [w,,d] = slab.size;
   const [x,y,z] = slab.pos;
   const row = Math.round((-z - 1.185) / .495);
-  const colors = ['#cbb096','#bda084','#c3a389','#d0b19a','#bfa38f'];
   const parts: ModelPart[] = [];
   if (row === 1) {
     const width = w-.036, depth = 3*d+.02-.024;
@@ -86,14 +85,13 @@ function porchCourse(slab: ModelPart): ModelPart[] {
     const profile = row === 2 && i === 0 ? 'left' : row === 2 && i === 5 ? 'right'
       : row === 1 && i > 0 && i < 6 ? 'inner' : 'outer';
     parts.push({shape:'mesh', pos:[x+(left+right-w)*.5,y,z], size:[width,PORCH_HEIGHT,d],
-      color:colors[(i*3+row*2+Math.floor(i/4))%colors.length]!,
+      color:slab.color,
       mesh:pavingMesh(width,d,profile)});
   }
   return parts;
 }
 
 export function cottageRoof(parts: ModelPart[]): ModelPart[] {
-  const palette = ['#498e7e', '#67ac94', '#5b9f8c', '#53977c', '#6cb09a'];
   const courses = [true,false].map(upper => {
     const joint = upper ? -.044 : .044;
     return {
@@ -101,7 +99,7 @@ export function cottageRoof(parts: ModelPart[]): ModelPart[] {
       broad: [tile(-.385,joint-.009,upper),tile(joint+.009,.385,upper)],
     };
   });
-  return parts.flatMap((p,i): ModelPart[] => {
+  return parts.flatMap((p): ModelPart[] => {
     if (p.shape === 'box' && p.size[0] === 4.42 && p.size[1] === .07 && p.size[2] === .485) return porchCourse(p);
     if (p.shape === 'box' && p.pos[2] === -1.16 && p.size[0] === 1.46 && p.size[1] === .14) {
       return [{...p, size:[p.size[0],DOOR_STEP_HEIGHT,p.size[2]]}];
@@ -128,8 +126,8 @@ export function cottageRoof(parts: ModelPart[]): ModelPart[] {
     const pitch = Math.atan2(.4403,.4645);
     const pos: Point = main ? [p.pos[0] + Math.sign(p.pos[0])*.062*Math.cos(pitch),
       p.pos[1] + .062*Math.sin(pitch), p.pos[2]] : p.pos;
-    return courses.flatMap(({narrow,broad},row) => (p.size[0] < .6 ? narrow : broad).map((mesh,j) => ({
-      ...p, pos, rotX: main ? -pitch*180/Math.PI : p.rotX, shape: 'mesh' as const, mesh, color: palette[(i*3+j+2*row+Math.floor(i/4))%palette.length]!,
+    return courses.flatMap(({narrow,broad}) => (p.size[0] < .6 ? narrow : broad).map(mesh => ({
+      ...p, pos, rotX: main ? -pitch*180/Math.PI : p.rotX, shape: 'mesh' as const, mesh,
     })));
   });
 }
@@ -245,7 +243,6 @@ export function cottageTrim(parts: ModelPart[]): void {
 }
 
 export function benchSlats(parts: ModelPart[]): void {
-  const palette = ['#b7713e', '#c9854c', '#bc7947', '#ca8650', '#b06b39'];
   // Only the domed heads are visible above the five slats. A shared
   // six-sided fan replaces ten closed cylinders with buried undersides.
   const stud: NonNullable<ModelPart['mesh']> = { vertices: [[0,1,0]], triangles: [] };
@@ -254,15 +251,11 @@ export function benchSlats(parts: ModelPart[]): void {
     stud.vertices.push([.5*Math.cos(a),0,.5*Math.sin(a)]);
     stud.triangles.push([0, (i+1)%6+1, i+1]);
   }
-  let slat = 0;
   for (const p of [...parts]) {
     if (p.color === '#b87c49') {
-      p.color = palette[slat++ % palette.length]!;
       for (const x of [-.55,.55]) parts.push({ shape: 'mesh', mesh: stud, pos: [x, .6, p.pos[2]],
         size: [.038, .007, .038], color: '#644128' });
     }
-    if (p.color === '#71716e') p.color = '#3f3936';
-    if (p.color === '#626261' || p.color === '#8a8a8a') p.color = '#302f30';
   }
 }
 
@@ -275,9 +268,11 @@ export function bridgeSurface(key: string): 'logs' | 'span' | undefined {
  * logs. Split the deck into 16 pitches and reserve the last 5% on each bank for
  * the stakes. Their low lashings connect to the two longitudinal support cords. */
 export function plankBridge(parts: ModelPart[]): void {
-  const timber = ['#e0ae56', '#dba34f', '#e6b65d', '#e2af56', '#dfaa52'];
   const count = 16, pitch = .9 / count;
   // Only replace the catalog's crosswise cylinders. Keep the authored under-deck cords.
+  const deckColors = parts.filter(p => p.shape === 'cylinder' && p.rotX === 90 && p.size[1] > .7)
+    .sort((a,b) => a.pos[0]-b.pos[0]).map(p => p.color);
+  if (!deckColors.length) return;
   const supports = parts.filter(p => p.shape !== 'cylinder' || p.rotX !== 90);
   const deck: ModelPart[] = [];
   for (let i = 0; i < count; i++) {
@@ -285,7 +280,7 @@ export function plankBridge(parts: ModelPart[]): void {
     const step = Math.min(i, count - i - 1);
     // Bring the landings above the turf, then ease the run down over the water.
     const y = -.061 + ([.121, .084, .044, .014][step] ?? 0);
-    const color = timber[(i * 3 + Math.floor(i / 5)) % timber.length]!;
+    const color = deckColors[Math.floor(i*deckColors.length/count)]!;
     const log = (start: number, length: number, width: number, height: number, tint: string): ModelPart =>
       ({ shape: 'cylinder', pos: [x, y, start], size: [width, length, height], color: tint, rotX: 90, seg: 12 });
     deck.push(log(-.445, .89, pitch * .978, .174, color));
@@ -310,7 +305,6 @@ export function plankBridge(parts: ModelPart[]): void {
     const edge = Math.sign(z) * .342;
     p.pos = [x, collar ? .059 : y, edge];
     p.size = collar ? [.046, .036, .218] : [.04, p.size[1] - .006, .191];
-    p.color = collar ? '#83501f' : '#dfa74b';
     if (!collar) {
       // Let the rope rise to the top of the first log rather than disappearing
       // underneath it. Both ends enter an existing band and stay inside the span.

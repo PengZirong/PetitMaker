@@ -12,7 +12,7 @@ export function slateCourses(panel: ModelPart, parts: ModelPart[]): void {
   // The six slopes have separate stacks of slates. Stagger replacement
   // tiles across the adjoining hips rather than repeating the same stripe.
   const wing = Math.floor(Math.atan2(panel.pos[2],panel.pos[0])*3/Math.PI)+3;
-  const colors = ['#50637a','#64788c','#536780','#647287','#38435c','#91a3ad'];
+  const colors = [panel.color,panel.color,panel.color,panel.color,'#38435c','#91a3ad'];
   const meshes: Mesh[] = colors.map(()=>({vertices:[],triangles:[]}));
   function sample(row: number, u: number, rise: number): Point {
     const left = Math.min(3,Math.floor(u));
@@ -277,16 +277,7 @@ export function leafShingles(parts: ModelPart[], height: number): (geo: BufferGe
     // the arch. Keep their roots fixed while the tips overlap it.
     const overhang = setback>.95 && !eave && p.pos[1]>3.15 && p.size[1]<.8 ? .164 : 0;
     const length = 1.013+overhang-clearance*(p.pos[2]<0 ? .151 : .08);
-    const tint = new Color(p.color).multiplyScalar(.99+.146*turn);
-    if (pine) {
-      // Keep the original sunlit crown and cool the shaded lower courses.
-      tint.r *= .71;
-      tint.b *= 1.48;
-      tint.lerp(new Color('#277758'),Math.max(.05,(2.94-p.pos[1])*.26));
-    }
-    if (split) tint.lerp(new Color('#ea934e'),.29+.12*turn);
-    const color = '#'+tint.getHexString();
-    leaves.push({...p,color,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
+    leaves.push({...p,shape:'mesh',mesh,size:[p.size[0]*1.053,p.size[1]*(length+.048*turn),p.size[2]*1.17]});
     parts.splice(i,1);
   }
   parts.push(...tiles,...leaves);

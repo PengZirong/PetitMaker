@@ -36,13 +36,13 @@ it('rests the vase on the display and joins the awning to the front seam', async
   await loadModels(ids);
   const [food,cloth] = ids.map((id,i)=>{
     const parts = getSpec(id)!.parts.map(p=>({...p}));
-    stall(parts,i===1);
+    stall(parts,i===1,true);
     return parts;
   });
   const vase = food!.find(p=>p.color==='#41a9af')!;
   expect(vase.pos[1]).toBeCloseTo(.8333);
   expect(vase.mesh!.triangles.length).toBe(120);
-  const stripe = cloth!.filter(p=>p.color==='#9ce2c5' || p.color==='#449ea2');
+  const stripe = cloth!.filter(p=>p.color==='#87b497' && p.mesh);
   expect(stripe).toHaveLength(8);
   for (const panel of stripe) {
     const [,,z] = panel.mesh!.vertices[0]!;
@@ -54,7 +54,7 @@ it('rests the vase on the display and joins the awning to the front seam', async
 it('rounds fruit and pottery normals while leaving an open handle and a sharp lip', async () => {
   const id = 'furniture-food-stall';
   await loadModels([id]);
-  const geo = detailedModel('m:'+id)!;
+  const geo = detailedModel('m:'+id,false,true)!;
   const mat = new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
   const mesh = new THREE.Mesh(geo,mat);
   const ray = (x: number)=>new THREE.Raycaster(
@@ -63,7 +63,7 @@ it('rounds fruit and pottery normals while leaving an open handle and a sharp li
   expect(ray(.75).length).toBeGreaterThan(0);
   const positions = geo.getAttribute('position'), normals = geo.getAttribute('normal');
   const parts = getSpec(id)!.parts.map(p=>({...p}));
-  stall(parts,false);
+  stall(parts,false,true);
   let end = positions.count;
   for (const part of parts.slice(-8).reverse()) {
     const start = end-3*part.mesh!.triangles.length;
@@ -111,7 +111,7 @@ it('uses separate shoulders for the lime, apple and pomegranate within the old d
   const id = 'furniture-food-stall';
   await loadModels([id]);
   const parts = getSpec(id)!.parts.map(p=>({...p}));
-  stall(parts,false);
+  stall(parts,false,true);
   const front = parts.slice(-8,-2).filter(p=>p.pos[2]<0);
   expect(front).toHaveLength(3);
   expect(front.map(p=>p.mesh!.triangles.length)).toEqual([81,81,81]);
@@ -129,7 +129,7 @@ it('fits three distinct rear fruit above the tray without increasing the display
   const id = 'furniture-food-stall';
   await loadModels([id]);
   const parts = getSpec(id)!.parts.map(p=>({...p}));
-  stall(parts,false);
+  stall(parts,false,true);
   const rear = parts.slice(-8,-2).filter(p=>p.pos[2]>0);
   const front = parts.slice(-8,-2).filter(p=>p.pos[2]<0);
   const mouth = parts.at(-9)!.mesh!;

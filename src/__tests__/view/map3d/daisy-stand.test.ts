@@ -13,7 +13,7 @@ it('keeps the four clumps on the shelf and uses the catalogue raycast and contac
   const source = getSpec(DAISY_STAND)!.parts;
   const snapshot = JSON.stringify(source);
   const parts = daisyStand(source);
-  expect(parts.filter(p=>p.color==='#dd8619')).toHaveLength(4);
+  expect(parts.filter(p=>p.color==='#ffd65d')).toHaveLength(4);
   expect(parts.filter(p=>p.color==='#613a24')).toHaveLength(4);
   const geo = groupModelGeometry(key,'full')!;
   const mat = new THREE.MeshLambertMaterial();
@@ -44,7 +44,8 @@ it('extends the three low stems without changing their lateral reach or the poll
   const source = getSpec(DAISIES)!.parts;
   const parts = source.map(p=>({...p}));
   daisyBox(parts);
-  const raised = parts.filter(p=>p.color==='#de9235');
+  expect(parts.slice(0,source.length).map(p=>p.color)).toEqual(source.map(p=>p.color));
+  const raised = parts.filter((p,i)=>p.color==='#b98a52' && p.pos[1]>source[i]!.pos[1]);
   expect(raised).toHaveLength(3);
   for (let i=0;i<source.length;i++) {
     const stem = source[i]!;

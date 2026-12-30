@@ -63,5 +63,5 @@ it('binds both valances, reshapes only the upper fly and exposes every cut log',
   for (let i=0;i<original.vertices.length;i++) {
     if (i%38===0 || i%38>=18) expect(fly.vertices[i]).toEqual(original.vertices[i]);
   }
-  expect(fire!.filter(p=>p.color==='#9f5f35')).toHaveLength(12);
+  expect(fire!.filter(p=>p.color==='#957245')).toHaveLength(12);
 });

@@ -17,7 +17,7 @@ const flicker = /* glsl */ `
   vCamp = position;
   vFace = abs(normal);
   vSeed = fract(dot(instanceMatrix[3].xz,vec2(.228,.541)));
-  if (uHearth && color.r > .99 && uAssetWind.y > .5) {
+  if (uHearth && color.r > .8 && position.y > .2 && uAssetWind.y > .5) {
     float t = uAssetWind.x + vSeed*8.;
     float q = color.g*13. + position.y*3.;
     float tip = smoothstep(.16,1.34,position.y);
@@ -102,7 +102,7 @@ const hearth = /* glsl */ `
   bool crossbar = c.r > .3 ? vFace.x > .98 : p.y > .301 && p.y < .554;
   vec2 wood = crossbar ? p.xz : p.zx;
   float grain = texture2D(uAtlas,vec2(.66*wood.x+vSeed,p.y+wood.y*.86)).r-.5;
-  if (c.r > .99) {
+  if (c.r > .8 && p.y > .2) {
     float heat = 1.-smoothstep(.29,1.33,p.y+.19*sin(t*6.+p.y*7.+c.g*13.));
     float core = clamp(heat+.45*c.g-radius*1.05+.13*vFace.y,.0,1.);
     outgoingLight = mix(vec3(1.36,.096,.008),vec3(1.9,.99,.16),core)*pulse;
@@ -171,7 +171,7 @@ export function hearthDepth() {
   depth.vertexColors = true;
   depth.onBeforeCompile = shader=>{
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nif (color.r > .99) transformed=vec3(0.);');
+      '#include <begin_vertex>\nif (color.r > .55) transformed=vec3(0.);');
   };
   return depth;
 }

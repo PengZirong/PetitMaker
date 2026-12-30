@@ -20,7 +20,8 @@ export function gardenFlower(key: string): boolean {
 // Local +Y points away from the receptacle, local -Z faces the blossom.
 function blade(leaf: boolean, curl: number, fold = false): Mesh & { petal: boolean } {
   const vertices: Mesh['vertices'] = [[0,0,0]], triangles: Mesh['triangles'] = [];
-  const bands: [number,number][] = leaf ? [[.34,.49],[.72,.37]] : [[.29,.349],[.66,.515],[.91,.372]];
+  const bands: [number,number][] = leaf ? [[.34,.49],[.72,.37]]
+    : fold ? [[.29,.349],[.66,.515],[.91,.372]] : [[.34,.41],[.745,.515]];
   for (const [y,w] of bands) {
     const z = leaf ? -Math.sin(y*Math.PI)*.91 : -curl*y*y;
     const edge = leaf ? .61 : -.61;
@@ -60,24 +61,8 @@ function basalLeaves(stem: ModelPart, shoot: number, seed: number): ModelPart[] 
   });
 }
 
-function closedBud(stem: ModelPart, color: string, blades: ModelPart[]): ModelPart {
-  const yaw = THREE.MathUtils.degToRad(stem.rotY ?? 0);
-  const pitch = THREE.MathUtils.degToRad(stem.rotX ?? 0);
-  const r = stem.size[1] * Math.sin(pitch);
-  const pos: ModelPart['pos'] = [stem.pos[0] + Math.sin(yaw) * r,
-    stem.pos[1] + stem.size[1] * Math.cos(pitch) - .018, stem.pos[2] + Math.cos(yaw) * r];
-  const proximityGroup = stem.proximityGroup;
-  for (let k = 0; k < 5; k++) {
-    const sepal = k % 2 === 1;
-    blades.push({ shape: 'mesh', mesh: blade(sepal, .91), pos, proximityGroup,
-      color: sepal ? '#729e3a' : color, rotX: sepal ? 46 : 32, rotY: k * 144,
-      size: sepal ? [.083, .096, .019] : [.127, .147, .039] });
-  }
-  return { shape: 'sphere', size: [.124, .153, .124], pos, color, detail: 0, proximityGroup };
-}
-
-/** Preserve the catalog stalks and two open flowers. The shortest stalk
- * carries a bud in the same variety's pigment. */
+/** Preserve every authored shoot and open flower. Budget the rose's
+ * denser whorls by using two folds per petal, leaving all three heads. */
 export function flowerGeometry(key: string, compact = false): THREE.BufferGeometry | null {
   if (!gardenFlower(key)) return null;
   const id = key.slice(2), spec = getSpec(id);
@@ -86,32 +71,24 @@ export function flowerGeometry(key: string, compact = false): THREE.BufferGeomet
   const rose = id.startsWith('flower-rose');
   const seed = rose ? 1 : id.startsWith('flower-violet') ? 2 : 3;
   let shoot = 0;
-  let youngest: ModelPart | undefined;
   for (const [i, part] of spec.parts.entries()) {
     if (part.shape === 'cylinder') shoot++;
     const p = { ...part, proximityGroup: String(shoot) };
     if (p.shape === 'cylinder') {
       base.push({ ...p, size: [.026, p.size[1], .026] });
       blades.push(...basalLeaves(p, shoot, seed));
-      if (shoot === 3) youngest = p;
       continue;
     }
     const leaf = p.shape === 'leaf' || p.color === '#55913b' || p.color === '#72a84b';
-    if (shoot === 3 && (!leaf || p.shape === 'sphere')) {
-      if (youngest && p.shape === 'petal') {
-        base.push(closedBud(youngest, p.color, blades));
-        youngest = undefined;
-      }
-      continue;
-    }
     if (p.shape !== 'petal' && p.shape !== 'leaf') {
-      if (p.color === '#baca60') base.push({ ...p,color: '#ecac37' });
-      else base.push(p);
+      // A tiny pollen core needs only the base icosahedron. Keep the
+      // entire flower, including the authored centre, on all three stalks.
+      base.push(p.shape === 'sphere' ? { ...p, detail: 0 } : p);
       continue;
     }
     const noise = hashInts01(i,71);
     const [w,h,d] = p.size;
-    blades.push({ ...p,shape: 'mesh', mesh: blade(leaf,(rose ? .94 : .36)+noise*.43,!leaf),
+    blades.push({ ...p,shape: 'mesh', mesh: blade(leaf,(rose ? .94 : .36)+noise*.43,!leaf && !rose),
       rotY: (p.rotY ?? 0) + (leaf ? shoot * 52 : 0),
       rotX: (p.rotX ?? 0) + (leaf ? -17 + (noise-.5)*25 : (noise-.5)*9),
       size: leaf ? [w*1.08,h*1.12,d*1.16] : [w*1.02,h*(.958+.074*noise),d] });
@@ -164,7 +141,7 @@ export function flowerGeometry(key: string, compact = false): THREE.BufferGeomet
       veins[j*2] = Math.round(240*x);
       veins[j*2+1] = Math.round(127*y);
       tissue[j] = pigment * Math.round(127 * Math.min(1, .89*y + .55*Math.abs(x)));
-      colors.setXYZ(j, colors.getX(j)*light*(1 + .21*tint), colors.getY(j)*light, colors.getZ(j)*light*(1 - .25*tint));
+      colors.setXYZ(j, colors.getX(j)*light, colors.getY(j)*light, colors.getZ(j)*light);
       j++;
     }
   }
@@ -237,7 +214,6 @@ export function flowerMaterial(fade: ProximityFade | undefined, breeze = { value
         #include <beginnormal_vertex>
         objectNormal.y = (objectNormal.y-dot(objectNormal.xz,lean))/growth;
         objectNormal.xz = turn*objectNormal.xz;
-        vColor.rgb *= vec3(.86+.28*maturity,.94+.12*plot,1.12-.24*maturity);
         vTissue = aTissue;
         vVein = aVein;
         vec2 sway = vec2(0.);

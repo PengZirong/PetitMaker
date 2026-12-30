@@ -17,7 +17,7 @@ it('requires an explicit opt-in for alternative meshes even when loading an olde
 
 it('preserves the catalog triangles, palette and instance pose across zoom and model switches', async () => {
   const ids = ['tree-fir','tree-ginkgo','tree-mango','tree-flame','tree-apple','tree-plum','tree-peach',
-    'tree-avocado','tree-baobab','tree-dragonblood','tree-welcoming-pine','tree-bamboo'];
+    'tree-avocado','tree-baobab','tree-dragonblood','tree-welcoming-pine','tree-bamboo','tree-cactus'];
   await loadModels(ids);
   const layer = new VegetationLayer(new THREE.Scene(), createProximityFade(), { value: 0 });
   const state = makeState();

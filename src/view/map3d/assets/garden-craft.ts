@@ -54,13 +54,6 @@ function reduceRings(p: ModelPart): void {
   p.mesh = {vertices,triangles};
 }
 
-const enamel: Record<string,string> = {
-  '#beb6a9':'#c68d56', '#b8ac96':'#72452c', '#c3bcaf':'#bc834f',
-  '#adae73':'#698236', '#70afb7':'#3c8899', '#b98a52':'#aa5b1f',
-  '#c7d25a':'#cc7426', '#e2e690':'#e7b752', '#7c75d6':'#8956c3',
-  '#9790e0':'#9969ba', '#bdb8f0':'#cd9fe1', '#a6a0ea':'#b790dc', '#67bace':'#4bb8d6', '#a0d7df':'#92d3de',
-};
-
 /** Roll the upper binding of the flower box over its five authored
  * simplified rings. Keep the outer wall and soil line in place. The
  * narrow bevel picks up the light above a darker inner return. */
@@ -121,7 +114,7 @@ export function daisyBox(parts: ModelPart[]): void {
     if (p.color==='#beb6a9') staves(p,trim);
     if (p.color==='#426b29' && p.shape==='cylinder') lift = raiseStem(p);
     if (p.color==='#c3bcaf') boxBinding(p,trim);
-    if (p.shape==='petal' && enamel[p.color]) {
+    if (p.shape==='petal' && p.color!=='#55913b' && p.color!=='#72a84b') {
       p.shape = 'mesh';
       p.mesh = floret;
       p.pos = [p.pos[0],p.pos[1]+lift,p.pos[2]];
@@ -135,10 +128,8 @@ export function daisyBox(parts: ModelPart[]): void {
       p.detail=0;
       p.pos = [p.pos[0],p.pos[1]+lift,p.pos[2]];
       p.size=[p.size[0]*.64,p.size[1]*1.04,p.size[2]*.64];
-      if (lift) p.color='#de9235';
       lift=0;
     }
-    p.color = enamel[p.color] ?? p.color;
   }
   parts.push(...trim);
   // Emerging leaves cover the gap between the raised rim and the
@@ -160,7 +151,7 @@ export function basketFlowers(parts: ModelPart[]): (geo: BufferGeometry)=>void {
   let stem = 0;
   for (const part of parts) {
     if (part.color==='#426b29') stem++;
-    const pollen = part.color==='#aa5b1f' || part.color==='#de9235';
+    const pollen = part.color==='#b98a52';
     const leaf = part.color==='#55913b' || part.color==='#72a84b'
       || part.color==='#588f36' || part.color==='#94c03d';
     if (part.mesh===floret || part.color==='#426b29' || pollen || leaf) {
@@ -226,11 +217,7 @@ export function gardenTable(parts: ModelPart[]): void {
       // binding. Leave the feet, joints and painted flower in place.
       p.shape='mesh';
       p.mesh=button;
-      p.color='#b47a39';
     }
-    if (p.color==='#d9cbb6') p.color='#bd8a49';
-    if (p.color==='#b4d2cc') p.color='#66a7a0';
-    if (p.color==='#b3ccc5') p.color='#4c8e87';
   }
   parts.push({shape:'mesh',mesh:rim(32,.46,.495,0),size:[1,.03,1],pos:[0,.869,0],color:'#d9a456'},
     {shape:'mesh',mesh:rim(32,.436,.461,1),size:[1,.01,1],pos:[0,.888,0],color:'#50928a'});
@@ -247,7 +234,6 @@ export function stakeCaps(parts: ModelPart[]): void {
   }
   for (const p of parts.slice()) {
     if (p.shape!=='cylinder') continue;
-    if (p.color==='#4f3e36') p.color=p.rotX ? '#805236' : '#71452b';
     if (p.color!=='#956d50') continue;
     p.shape='mesh';
     p.mesh=cut;

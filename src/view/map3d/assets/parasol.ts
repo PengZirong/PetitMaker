@@ -3,6 +3,7 @@ import type { ModelPart } from '../../../config/catalog/model-spec';
 /** Eight sewn gores over radial spars. Keep the catalog's scalloped valance, finial,
  * support pole and ballast. Only the opaque discs and rigid cone are replaced. */
 export function patioUmbrella(parts: ModelPart[]): void {
+  const fabric = parts.filter(p => p.shape === 'cylinder' && p.size[0] >= 2);
   const base = parts.filter(p => p.shape !== 'cylinder' || p.size[0] < 2);
   const count = 8;
   const step = 360 / count;
@@ -27,7 +28,7 @@ export function patioUmbrella(parts: ModelPart[]): void {
   }
   for (let i = 0; i < count; i++) {
     const rotY = i * step;
-    const color = i % 2 ? '#679951' : '#86ae5e';
+    const color = fabric[1 + (i % 2)]?.color ?? fabric[0]!.color;
     base.push({ shape: 'mesh', mesh, pos: [0, 2.109, 0], size: [2.5, .745, 2.5], color, rotY },
       // The rib slopes from the mast to the rim. A shorter arm braces its midpoint.
       { shape: 'cylinder', pos: [0, 2.868, 0], size: [.033, 1.454, .033], seg: 6, rotX: 121.4, rotY, color: '#aac170' },
@@ -39,7 +40,6 @@ export function patioUmbrella(parts: ModelPart[]): void {
     { shape: 'cylinder', pos: [0, .423, 0], size: [.205, .038, .205], seg: 12, color: '#a87237' });
   base.push({ shape: 'cylinder', pos: [0, 2.82, 0], size: [.208, .064, .208], taper: .62, seg: 12, color: '#e8d499' });
   for (const p of base) {
-    if (p.shape === 'mesh' && p.mesh !== mesh) p.color = p.color === '#557a4f' ? '#507e42' : '#679149';
     if (p.shape === 'cylinder' && p.size[1] > 2) p.size = [.096, p.size[1], .096];
   }
   parts.splice(0, parts.length, ...base);
@@ -48,11 +48,6 @@ export function patioUmbrella(parts: ModelPart[]): void {
 /** Contrast piping follows the two hinged sections of the sunflower cushion.
  * The six feet retain their original bearing plane and gain a small sand shoe. */
 export function lounger(parts: ModelPart[]): void {
-  for (const p of parts) {
-    if (p.color === '#eab587') p.color = '#f6d499';
-    if (p.color === '#845549') p.color = '#975637';
-    if (p.color === '#f59c4d') p.color = '#ffc42c';
-  }
   for (const side of [-1, 1]) {
     const x = side * .271;
     parts.push({ shape: 'cylinder', pos: [x, .336, -.529], size: [.018, .582, .018], seg: 6, rotX: 90, color: '#fff3d6' },

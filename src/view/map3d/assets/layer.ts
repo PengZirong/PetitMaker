@@ -7,11 +7,11 @@ import { ensureFadeRadius, type ProximityFade } from '../draw/proximity-fade';
 import { groupModelGeometry } from '../models/build-model';
 import { flowerGeometry, flowerMaterial, FlowerShadows, gardenFlower } from './flowers';
 import { campMaterial, hearthDepth } from './camp-material';
-import { blossomKey, bonfireKey, campCraft, outingCraft } from './outings';
+import { blossomKey, bonfireKey, campCraft, marketStall, outingCraft } from './outings';
 import { basketMaterial, poseBasket } from './basket';
 import { DAISIES, gardenCraft } from './garden-craft';
 import { districtLandmark } from './district';
-import { detailedModel, structuralGroup } from './craft';
+import { detailedModel, remodelOnly, structuralGroup } from './craft';
 import { finishAtlas, finishMaterial, surfaceOf, type Surface } from './finish';
 import type { createLoader, Replacement } from './gltf';
 
@@ -31,8 +31,6 @@ export class AssetLayer {
   private flowerShadows = new FlowerShadows();
   private basketShadows = new FlowerShadows(poseBasket);
   private baskets?: THREE.Material;
-  private rockDepth?: THREE.MeshDepthMaterial;
-  private rockCasters = new Map<THREE.InstancedMesh, THREE.Material | undefined>();
   private solidPetals?: THREE.Material;
   private petals?: THREE.Material;
   private breeze = { value: new THREE.Vector2() };
@@ -95,9 +93,9 @@ export class AssetLayer {
   }
 
   private replacement(key: string, geo: THREE.BufferGeometry): Replacement | null {
+    if (!/^m:[a-z0-9-]+$/.test(key)) return null;
     if (this.replacements.has(key)) return this.replacements.get(key) ?? null;
     this.replacements.set(key, null);
-    if (!key.startsWith('m:') || key.includes('|')) return null;
     const file = './library/' + key.split(':')[1];
     const resolve = library[file + '.glb'] ?? library[file + '.gltf'];
     if (!resolve) return null;
@@ -108,40 +106,6 @@ export class AssetLayer {
       this.loader ??= mod.createLoader(this.renderer);
       const asset = await this.loader.read(url, bounds, this.fade);
       if (this.disposed) { asset.dispose(); return; }
-      if (key === 'm:decoration-stone-garden-mossy-rock') {
-        // Half turns preserve the rectangular footprint. Use the actual
-        // instance translation for stable variation instead of slot order.
-        const mat = asset.material, base = mat.onBeforeCompile;
-        const cache = mat.customProgramCacheKey();
-        mat.customProgramCacheKey = () => cache + '|moss-turn';
-        const pose = `
-          float patchSeed = fract(dot(instanceMatrix[3].xz,vec2(.357,.753)));
-          float facing = patchSeed < .5 ? -1. : 1.;
-        `;
-        const offset = `
-          transformed.xz *= facing*(.855+.107*patchSeed);
-          transformed.y = transformed.y * (.876+.102*fract(7.*patchSeed)) - .028;
-        `;
-        mat.onBeforeCompile = (shader,renderer) => {
-          base.call(mat,shader,renderer);
-          shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `
-            #include <beginnormal_vertex>
-            ${pose}
-            objectNormal.xz *= facing;
-          `).replace('#include <begin_vertex>', `
-            #include <begin_vertex>
-            ${offset}
-            #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
-              vColor.rgb *= mix(vec3(.82,.89,.90),vec3(1.12,1.06,.85),patchSeed);
-            #endif
-          `);
-        };
-        this.rockDepth = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking});
-        this.rockDepth.onBeforeCompile = shader => {
-          shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\n' + pose + offset);
-        };
-      }
       this.replacements.set(key, asset);
       this.invalidate();
     }).catch((error: unknown) => {
@@ -153,7 +117,7 @@ export class AssetLayer {
 
   /** A single material and mesh serve each group. Its nearest visible-scale instance sets
    * the LOD so a close shot need not rebuild every building across the island. */
-  update(groups: ReadonlyMap<string, InstanceGroup>, distance: number, eye?: THREE.Vector3, fov = 55): void {
+  update(groups: ReadonlyMap<string, InstanceGroup>, distance: number, eye?: THREE.Vector3, fov = 55, remodel = false): void {
     // Compare projected sizes, bounded to avoid promoting the entire map for
     // very long lenses. Lite never supplies an eye inside this range.
     const lensScale = THREE.MathUtils.clamp(Math.tan(fov * Math.PI / 360) / Math.tan(55 * Math.PI / 360), .69, 1.18);
@@ -161,6 +125,25 @@ export class AssetLayer {
     let fireMesh: THREE.Mesh | undefined;
     this.animated = false;
     for (const [key, group] of groups) {
+      // Preserve the stock material, shadows and picker. Restore these
+      // even while a temporarily culled group has no visible slots.
+      if (!remodel && remodelOnly(key)) {
+        const original = this.originals.get(group);
+        if (original) {
+          const { mesh } = group;
+          recast ||= mesh.castShadow;
+          mesh.geometry = group.geo;
+          mesh.material = original;
+          group.boundsStale = true;
+          this.originals.delete(group);
+          const pick = this.pickers.get(mesh);
+          if (pick) {
+            mesh.raycast = pick;
+            this.pickers.delete(mesh);
+          }
+        }
+        continue;
+      }
       const flower = gardenFlower(key);
       if (!group.mesh.count || (!flower && !structuralGroup(key))) continue;
       let range = distance;
@@ -172,21 +155,18 @@ export class AssetLayer {
         }
         if (Number.isFinite(squared)) range = Math.sqrt(squared) * lensScale;
       }
-      const replacement = !flower && range < 40 ? this.replacement(key, group.geo) : null;
+      const replacement = remodel && !flower && range < 40 ? this.replacement(key, group.geo) : null;
       let geometry = group.geo;
-      if (replacement && this.rockDepth && key === 'm:decoration-stone-garden-mossy-rock') {
-        if (!this.rockCasters.has(group.mesh)) this.rockCasters.set(group.mesh, group.mesh.customDepthMaterial);
-        group.mesh.customDepthMaterial = this.rockDepth;
-      }
       if (replacement) geometry = replacement.geometry;
       // Keep the three- to four-cell village facades and the 20-cell
       // pier readable after single-cell furniture drops its fine trim.
       else if (range < (key === 'm:facility-station' ? 86 : districtLandmark(key) ? 49 : 27)) {
         const boundary = flower ? 11.5 : coastDetailRange(key);
         const compact = boundary !== undefined && range > boundary;
-        const cacheKey = compact ? key + '|middle' : key;
+        // Empty counters and optional displays must not share cached geometry.
+        const cacheKey = key + (compact ? '|middle' : '') + (remodel && marketStall(key) ? '|display' : '');
         if (!this.detailed.has(cacheKey)) {
-          const model = flower ? flowerGeometry(key, compact) : detailedModel(key, compact);
+          const model = flower ? flowerGeometry(key, compact) : detailedModel(key, compact, remodel);
           if (model && (key.startsWith('m:building-') || key==='m:'+DAISIES
             || key==='m:decoration-moonlit-crane-plum-pavilion' || (compact && !flower))) indexCorners(model);
           this.detailed.set(cacheKey, model);
@@ -230,11 +210,6 @@ export class AssetLayer {
         fireMesh.customDepthMaterial = this.fireDepth ??= hearthDepth();
       }
     }
-    for (const [mesh, previous] of this.rockCasters) {
-      if (groups.get(mesh.name)?.mesh === mesh && mesh.geometry === this.replacements.get(mesh.name)?.geometry) continue;
-      mesh.customDepthMaterial = previous;
-      this.rockCasters.delete(mesh);
-    }
     if (recast) this.invalidate();
     for (const [mesh, pick] of this.pickers) {
       if (groups.get(mesh.name)?.mesh === mesh) continue;
@@ -261,9 +236,6 @@ export class AssetLayer {
     this.lantern?.dispose();
     this.blossom?.dispose();
     this.disposed = true;
-    for (const [mesh, previous] of this.rockCasters) mesh.customDepthMaterial = previous;
-    this.rockCasters.clear();
-    this.rockDepth?.dispose();
     for (const [mesh, pick] of this.pickers) mesh.raycast = pick;
     this.pickers.clear();
     for (const [group, mat] of this.originals) {
