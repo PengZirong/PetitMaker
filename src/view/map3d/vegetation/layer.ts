@@ -520,6 +520,9 @@ export class VegetationLayer {
           // ObjectLayer can grow the buffer by replacing the mesh in place.
           previous?.restorePasses();
           const mesh = group.mesh;
+          // aLeafPaint.z also drives motion on solid surfaces. Only the
+          // reviewed adult crowns can reuse it as a shadow-gap mask.
+          // Keep saplings, green culms and fleshy stems on stock depth.
           const depth = !this.remodel && /^m:tree-(fir|ginkgo|mango|apple|plum|peach|flame|avocado)$/.test(key)
             ? this.canopyDepth : undefined;
           this.originals.set(group, { mesh, material: mesh.material, restorePasses: installTreePasses(mesh,depth) });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { makeState } from '../../_support/map-state';
 import { defaultProfile, readProfile } from '../../../state/display/render-profile';
-import { loadModels } from '../../../view/map3d/models/registry';
+import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 import { modelGeometry } from '../../../view/map3d/models/build-model';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
 import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
@@ -128,6 +128,54 @@ it.each(['tree-peach', 'tree-mango', 'tree-flame', 'tree-avocado'])(
     tree.dispose();
   },
 );
+
+it.each(['full','lite'] as const)('applies the %s shadow mask only where the actual stems stay opaque', async quality => {
+  const filtered = ['fir','ginkgo','mango','apple','plum','peach','flame','avocado'];
+  const species = [...filtered,'welcoming-pine','bamboo','cactus','baobab','dragonblood'];
+  const ids = species.flatMap(name => ['tree-'+name,'tree-'+name+'-sapling']);
+  await loadModels(ids);
+  const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const stock = new THREE.MeshLambertMaterial();
+  const state = makeState();
+  const groups = new Map(ids.map(id => {
+    const geo = modelGeometry(id,quality)!;
+    const mesh = new THREE.InstancedMesh(geo,stock,1);
+    mesh.setMatrixAt(0,new THREE.Matrix4());
+    mesh.name = 'm:'+id;
+    const group = { geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false };
+    return [mesh.name,group] as const;
+  }));
+  const update = (trees: boolean) => layer.update(state,groups,new THREE.Vector3(),12,
+    { trees,wind:true,grass:false });
+  update(true);
+  const swatch = new THREE.Color();
+  for (const {mesh,geo} of groups.values()) {
+    const id = mesh.name.slice(2);
+    const enabled = filtered.includes(id.slice('tree-'.length));
+    expect(mesh.customDepthMaterial !== undefined,id).toBe(enabled);
+    if (!enabled) continue;
+    const stems = new Set(getSpec(id)!.parts.filter(p=>p.shape === 'cylinder').map(p=>new THREE.Color(p.color).getHex()));
+    const color = geo.getAttribute('color');
+    const paint = mesh.geometry.getAttribute('aLeafPaint'), light = mesh.geometry.getAttribute('aTreeLight');
+    let holes = 0, openings = 0;
+    for (let i=0; i<color.count; i++) {
+      if (paint.getZ(i)*(1-light.getZ(i)) <= .75) continue;
+      const rgb = swatch.setRGB(color.getX(i),color.getY(i),color.getZ(i)).getHex();
+      if (stems.has(rgb)) holes++;
+      else openings++;
+    }
+    expect(holes,id).toBe(0);
+    expect(openings,id).toBeGreaterThan(0);
+  }
+  update(false);
+  for (const {mesh,geo} of groups.values()) {
+    expect(mesh.customDepthMaterial).toBeUndefined();
+    expect(mesh.geometry).toBe(geo);
+    mesh.dispose();
+  }
+  layer.dispose();
+  stock.dispose();
+});
 
 it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
   await loadModels(['tree-fir']);
