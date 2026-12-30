@@ -29,12 +29,15 @@ interface FoliageInputs {
   meadowFocus: THREE.IUniform<THREE.Vector3>;
 }
 
+// At a partly covered MSAA pixel the centre can lie outside a thin
+// facet. Centroid interpolation keeps relief weights and exposure
+// inside the covered triangle instead of extrapolating negative values.
 // Three local projections avoid smearing the same vertical stripe over
 // the entire side of a rounded bough. Normal weights stay in rest space.
 const crownInputs = /* glsl */ `
-  varying vec3 vBranch;
-  varying vec3 vPlanes;
-  varying vec3 vTreeLight;
+  centroid varying vec3 vBranch;
+  centroid varying vec3 vPlanes;
+  centroid varying vec3 vTreeLight;
 `;
 const relief = /* glsl */ `
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
@@ -55,7 +58,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v15-' + Number(!!fade) + '-' + Number(catalog);
+  mat.customProgramCacheKey = () => 'vegetation-v16-' + Number(!!fade) + '-' + Number(catalog);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -69,11 +72,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       ${catalog ? 'attribute vec3 aTreeLight;\n' + crownInputs : ''}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
-      varying vec3 vLeafPaint;
+      centroid varying vec3 vLeafPaint;
       uniform float uPlantTime;
       uniform float uWind;
       uniform vec3 uMeadowFocus;
-      varying float vFoliage;
+      centroid varying float vFoliage;
     `).replace('#include <beginnormal_vertex>', /* glsl */ `
       #include <beginnormal_vertex>
       vec2 plant = instanceMatrix[3].xz;
@@ -151,10 +154,10 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      varying float vFoliage;
+      centroid varying float vFoliage;
       ${catalog ? crownInputs : ''}
       uniform float uSnowDust;
-      varying vec3 vLeafPaint;
+      centroid varying vec3 vLeafPaint;
       uniform sampler2D uLeafPaint;
     `).replace('#include <color_fragment>', /* glsl */ `
       #include <color_fragment>
