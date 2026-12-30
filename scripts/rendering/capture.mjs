@@ -346,7 +346,16 @@ for(const map of maps){
        return [key,{paints,colors:tint?Array.from(tint.array.subarray(0,mesh.count*tint.itemSize)):null}]
      }))
    })
-   if(request==='bindings')request=await exchange({bindings:await bindings()})
+   if(request==='bindings'){
+     const meadow=await page.evaluate(()=>{
+       const s=liveScene()
+       if(!s.vegetation)throw Error('No vegetation layer in full profile')
+       // Keep all allocated positions separate from the visible prefix.
+       return Object.fromEntries([...(s.vegetation.meadow?.batches??[])].map(([kind,b])=>
+         [kind,{placed:b.count,visible:b.mesh.count}]))
+     })
+     request=await exchange({bindings:await bindings(),meadow})
+   }
    if(request?.classic){
      // Reuse the first editor after the interleaved HQ draws. Switching,
      // the first Classic draw and PNG encoding are outside the samples.

@@ -11,6 +11,7 @@ const root=process.env.ARTIFACTS||'artifacts'
 const visual=join(root,'visual-regression')
 const read=path=>JSON.parse(readFileSync(path+'.json'))
 const reviews=Array.from({length:end-51},(_,i)=>read(join(root,'PetitMaker-R'+(52+i)+'-review')))
+const banks=new Map(reviews.flatMap(x=>x.banks??[]).map(b=>[b.round,b]))
 const scenes=[]
 async function thumb(file,ref=false) {
   const bytes=await sharp(file+'.png').resize(800,450,{fit:ref?'contain':'fill',background:'#102521'})
@@ -52,7 +53,7 @@ for(const key of 'ABCDEFGHIJKL'){
     assert([score,a,b,delta,wins,classic.median].every(Number.isFinite))
     const material=audit.materials
     const dry=terrain?.find(x=>x.round===i+52)?.hq
-    const check=material&&dry?{groups:material.groups,changed:material.changes.length,dry}:undefined
+    const check=material&&dry?{groups:material.groups,changed:material.changes.length,dry,banks:banks.get(i+52)}:undefined
     return {n:52+i,score,scores,a,b,delta,wins,samples:perf.times.length,classic:classic.median,observations,reverse:perf.reverse,check}
   })
   scenes.push({key,name,shots,rows})
@@ -114,6 +115,10 @@ function show(){
  const test=review.reverse;
  const check=review.check;
  el('proof').textContent=check?'原资产复核　中景 '+check.groups+' 组物件，材质绑定差异 '+check.changed+' 组。另在十级地形、沙地和边界色上读取照明前底色，'+check.dry.pixels+' 个点中 '+check.dry.changed+' 个偏离色表。这个测试不覆盖岸边混合与断面。':'';
+ if(check?.banks){
+   const {land,distinct}=check.banks;
+   el('proof').textContent+='　追加检查中，断面与湿地有 '+land.changed+' / '+land.pixels+' 点偏色。切换边界和沙滩专色后有 '+distinct.changed+' / '+distinct.pixels+' 点可分辨。';
+ }
  el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+test.rounds[0]+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
  el('reasons').replaceChildren();
  review.observations.forEach((o,i)=>{

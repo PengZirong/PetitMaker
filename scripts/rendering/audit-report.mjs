@@ -32,6 +32,28 @@ function dryLand(round){
   }
   return {round,classic:summarize(false),hq:summarize(true),seam}
 }
+function bankStats(round){
+  const rows=read(join(stage,'catalog-audit','banks-R'+round))
+  assert.equal(rows.length,81)
+  assert.equal(new Set(rows.map(x=>[x.kind,x.width,x.paint].join('/'))).size,81)
+  const summary=group=>{
+    const rowsInGroup=rows.filter(group)
+    assert(rowsInGroup.length)
+    return {pixels:rowsInGroup.reduce((s,r)=>s+r.pixels,0),changed:rowsInGroup.reduce((s,r)=>s+r.changed,0),
+      maxError:Math.max(...rowsInGroup.map(r=>r.maxError))}
+  }
+  return {round,land:summary(x=>!x.kind.includes('-rim-')),
+    blended:summary(x=>x.kind==='same-rim-coverage'),distinct:summary(x=>x.kind==='distinct-rim-pigment')}
+}
+const banks=n>=61?[bankStats(n-1),bankStats(n)]:[]
+const optics=n>=61?read(join(stage,'catalog-audit','water-R'+n)):null
+const bankNote=!optics?'':'<h2>断面、潮湿地表与水色</h2>'+
+  banks.map(({round,land,blended,distinct})=>'<p>R'+round+'　九级阶地、池壁、河岸及潮湿的沙滩和边界地面共 '+land.pixels+
+    ' 个照明前采样点。偏离原色 '+land.changed+' 点，最大通道误差 '+land.maxError+'。在边界带相同覆盖率下，两侧有 '+blended.changed+
+    ' / '+blended.pixels+' 点不一致。只切换边界和沙滩的原色时，有 '+distinct.changed+' / '+distinct.pixels+' 点能分出两种颜色。</p>').join('')+
+  '<p>固定噪声、岸距与光照，只提高输入色的绿色通道。'+optics.source.map(x=>({pool:'池水',sea:'海水',fall:'瀑布'})[x.kind]+
+    '输出 '+x.green.join(' → ')+'，输入透明度为零时输出透明度为 '+x.alpha[2]).join('。')+'。测的是着色主体，另以原尺寸画面检查整条渲染路径。'+
+    '焦散与九点穷举对照 '+optics.samples+' 次，各项差异数 '+optics.errors.join('、')+'，平均访问 '+optics.meanSites.toFixed(2)+' 个候选点。不能据此直接推算整帧加速。</p>'
 const terrain=n>=58?[dryLand(n-1),dryLand(n)]:[]
 const terrainNote=!terrain.length?'':'<h2>干燥平面的底色复核</h2><p>十级地形、沙地和边界色，在三个尺度读回照明前的 RGB。未包括海浪、土层断面、岸边混合或道路。最终画面的明暗和饱和度仍需看图评估。</p>'+
   terrain.map(({round,classic,hq,seam})=>'<p>R'+round+'　每档 '+hq.pixels+' 个采样点。偏离原版色表的点数，Classic 为 '+classic.changed+'，高清为 '+hq.changed+'。高清最大通道误差 '+hq.maxError+'。'+
@@ -156,8 +178,20 @@ for(const key of selection){
       const material=raw.materials.find(x=>x.round===n)
       assert(material)
       audit.materials=material
+      if(material.meadow){
+        audit.meadow=raw.materials.slice(i-1,i+1).map(({round,meadow})=>({round,meadow}))
+      }
       paintNote='<p>中景另查 '+material.groups+' 组材质，比较基础色、贴图引用、顶点色开关、实例染色、透明度及材质类型。与 Classic 有差异的组数为 '+material.changes.length+
         (material.changes.length?'（'+material.changes.map(x=>esc(x.id)).join('、')+'）':'')+'。此项不检查光照着色器的最终输出。</p>'
+    }
+    if(audit.meadow){
+      paintNote+='<p>草地程序生成的额外装饰（中景，已分配 / 视锥筛选后）。与存档花卉、风动细草分开计数。</p>'
+      for(const {round,meadow} of audit.meadow){
+        paintNote+='<p>R'+round+'　'+Object.entries({flowers:'花丛',shrub:'灌木',litter:'散落物'}).map(([kind,name])=>{
+          const row=meadow[kind]
+          return name+' '+(row?.placed??0)+' / '+(row?.visible??0)
+        }).join(' · ')+'</p>'
+      }
     }
     perf={a,b,classic:raw.classic,resources:raw.resources,versions:raw.rounds,medians:raw.medians,previousTimes:raw.series[i-1],delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
   }
@@ -224,8 +258,8 @@ const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="
 <p>已复评 ${list.length} 景，${list.filter(d=>d.score>=95).length} 景达到 95 分。九项独立目测评分按项目权重汇总，缺测项不计入分母。评分反映本轮内部判断。玩家图来自其他存档，仅供构图、光影和细节参考。后三列来自相同地图、相机矩阵、投影、时钟与分辨率。</p>
 <p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回'+list[0].perf.times.length+'次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
 <div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+(n-1)+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-${terrainNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
+${terrainNote}${bankNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
 const target=join(stage,'PetitMaker-R'+n+(process.env.PRELIMINARY?'-progress':'-review'))
-writeFileSync(target+'.json',JSON.stringify({weights,dims,terrain,list},null,2))
+writeFileSync(target+'.json',JSON.stringify({weights,dims,terrain,banks,optics,list},null,2))
 writeFileSync(target+'.html',html)
 console.table(list.map(({key,name,score,classicChanged,perf})=>({key,name,score,classicChanged,ms:perf?.b})))

@@ -89,12 +89,15 @@ try{
     let materials
     if(inspect){
       assert(stockPaint&&Object.keys(stockPaint).length)
-      materials=hq.map(({bindings},i)=>{
+      materials=hq.map(({bindings,meadow},i)=>{
         const keys=new Set([...Object.keys(bindings),...Object.keys(stockPaint)])
         const mismatches=[...keys].filter(id=>!isDeepStrictEqual(bindings[id],stockPaint[id])||
           bindings[id].paints.some(p=>!p.sourceMap))
         const changes=mismatches.map(id=>({id,classic:stockPaint[id],actual:bindings[id]}))
-        return {round:rounds[i],groups:keys.size,changes}
+        for(const {placed,visible} of Object.values(meadow)){
+          assert(Number.isInteger(visible)&&Number.isInteger(placed)&&visible>=0&&visible<=placed)
+        }
+        return {round:rounds[i],groups:keys.size,changes,meadow}
       })
       writeFileSync(join(root,key+'-bindings.json'),JSON.stringify({stockPaint,hq,materials},null,2))
       console.log('BINDINGS',key,materials.map(m=>[m.round,m.groups,m.changes.length]))
