@@ -192,6 +192,8 @@ describe('terrain preview', () => {
     const coverage = fragmentShader.indexOf('grassShare = mix(grassShare,1.-sand,overlap)');
     const absorption = fragmentShader.indexOf('float canopy = grassShare *');
     expect(coverage).toBeGreaterThan(groundEnabled);
+    expect(fragmentShader).toContain('bladeShade = seamShade;');
+    expect(fragmentShader).toContain('bladeShade = mix(bladeShade,seamShade,overlap);');
     expect(absorption).toBeGreaterThan(coverage);
     expect(fragmentShader).not.toContain('vColor.g > max(vColor.r,vColor.b)');
     const roll = fragmentShader.indexOf('mat3(viewMatrix)*vRoll');
