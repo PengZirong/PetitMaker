@@ -174,3 +174,19 @@ R54 以 `c1898bd2` 重新拍摄，R55 以 `bd41d96b` 重新拍摄。R55 计时�
 ### 离线回看
 
 在工作区保留六份逐轮报告及原始画面时，可执行 `node scripts/rendering/audit-index.mjs 57`。程序复核从 R51 到 R57 的机位、投影、时刻、存档、提交与参考图编号，再生成 `artifacts/PetitMaker-R51-R57.html`。默认打开 J 花市广场近景。该网页内嵌预览图与逐轮评分理由，选择任意场景与机位后可点击轮次切换。Chromium 经本地 HTTP 逐项检查 192 种组合、四幅图、九项评分与高亮的性能行，另检验了 390 像素窗口的页面宽度。每轮的 `artifacts/PetitMaker-R{52..57}-review.html` 提供该轮转镜，JSON 提供原始指标。本轮生产包是 `artifacts/PetitMaker-R57-web.zip`。
+
+### R57 反转顺序的独立批次
+
+在原批次之外，对 I、E、J 各加测 12 对热帧和 12 次 Classic，共 108 次。R56 使用 `9d3bb493`，R57 使用 `4d68c70b`，后者与 `6aeb0128` 的 src 完全相同。原批次先启动 R56，此次先启动 R57，首对的绘制顺序也反转。从当前工作树执行下列命令，第二个路径指向运行上版 Vite 的工作树。
+
+```sh
+PREVIOUS_URL=http://127.0.0.1:5196 EDITOR_URL=http://127.0.0.1:5173 SCENES=$PWD/artifacts/twelve REVERSE_CLIENTS=1 PAIRS=12 node scripts/rendering/audit-pairs.mjs 57 /workspace/scratch/control56 IEJ
+```
+
+| 场景 | Classic 毫秒 | R56 毫秒 | R57 毫秒 | 变化 | R57 更快 |
+|---|---:|---:|---:|---:|---:|
+| I 林间营地 | 1332.3 | 2553.9 | 2627.3 | +2.9% | 6/12 |
+| E 阶地住宅 | 1182.9 | 2771.3 | 2667.8 | −3.7% | 4/12 |
+| J 花市广场 | 1383.3 | 2612.8 | 2597.3 | −0.6% | 4/12 |
+
+林间营地两批中位数均偏高。阶地住宅两批中位数均降低，第二批的逐对结果却只有四次胜出。花市广场第一批中位数增加 5.6%，第二批降低 0.6%。中位数之差与逐对胜次反映不同信息，不足以证明有稳定收益。三批长样本记录存放在 `artifacts/visual-regression/audit-pairs57-reverse`，汇总页和逐轮报告将其分开列示。

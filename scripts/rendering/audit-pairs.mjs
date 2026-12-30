@@ -11,7 +11,10 @@ const n=Number(round)
 assert(Number.isInteger(n)&&n>=52&&other&&/^[A-L]+$/.test(selection))
 const count=Number(process.env.PAIRS||6)
 assert(Number.isInteger(count)&&count>=4&&count%2===0)
-const root=resolve(process.env.REVIEW_ROOT||'artifacts/visual-regression','audit-pairs'+n)
+// Keep follow-up samples separate. Reverse the process launch order and
+// offset the first measured pair, without changing the version columns.
+const reverse=process.env.REVERSE_CLIENTS==='1'
+const root=resolve(process.env.REVIEW_ROOT||'artifacts/visual-regression','audit-pairs'+n+(reverse?'-reverse':''))
 mkdirSync(root,{recursive:true})
 const stage=process.env.CANDIDATE_DIR
 const rounds=stage?[n-1,n,n+1]:[n-1,n], clients=[]
@@ -26,13 +29,15 @@ function exchange(c,command){
   return Promise.race([reply,c.done.then(()=>{throw Error('Early exit '+c.folder)})])
 }
 try{
-  for(const [i,cwd] of worktrees.entries()){
+  const launch=[...worktrees.entries()]
+  if(reverse)launch.reverse()
+  for(const [i,cwd] of launch){
     execFileSync('git',['diff','--quiet','HEAD','--','src'],{cwd})
     const folder=join(root,'R'+rounds[i])
     const env={...process.env,EDITOR_URL:urls[i],SCENES:resolve(process.env.SCENES||'artifacts/twelve'),
       WIDTH:'1280',HEIGHT:'720',WARM_SMALL:'1',MODES:'hq',QUALITY:'full',SAMPLES:'1',INTERLEAVE:'1',START_POSED:'1'}
     const child=fork(new URL('./capture.mjs',import.meta.url),[folder,selection,'medium'],{cwd,env})
-    clients.push({folder,child,done:once(child,'exit')})
+    clients[i]={folder,child,done:once(child,'exit')}
   }
   for(const [j,key] of [...selection].entries()){
     const status=await Promise.all(clients.map(c=>exchange(c,j?'next':null)))
@@ -56,7 +61,7 @@ try{
     const orders=stage?[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]]:[[0,1],[1,0]]
     assert.equal(count%orders.length,0)
     const series=rounds.map(()=>[]),order=[]
-    for(let i=0;i<count;i++)for(const slot of orders[(i+j)%orders.length]){
+    for(let i=0;i<count;i++)for(const slot of orders[(i+j+Number(reverse))%orders.length]){
       const {ms}=await exchange(clients[slot],'draw')
       assert(Number.isFinite(ms)&&ms>0)
       order.push(rounds[slot])
@@ -75,7 +80,7 @@ try{
     assert.equal(stock.times.length,count)
     assert(stock.times.every(t=>Number.isFinite(t)&&t>0))
     const classic={...stock,median:median(stock.times),sha:frames[0].sha}
-    const record={key,rounds,order,series,medians,comparisons,classic,
+    const record={key,rounds,launch:launch.map(([i])=>rounds[i]),order,series,medians,comparisons,classic,
       resources:frames.map(({memory,loadMs,switchMs})=>({memory,loadMs,switchMs})),
       sha:frames.map(f=>f.sha),calls:frames.map(f=>f.calls),triangles:frames.map(f=>f.triangles)}
     writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))
@@ -84,5 +89,5 @@ try{
   for(const {child} of clients)child.send('next')
   for(const c of clients)assert.equal((await c.done)[0],0)
 }finally{
-  for(const {child} of clients)if(child.exitCode===null)child.kill()
+  for(const {child} of clients.filter(Boolean))if(child.exitCode===null)child.kill()
 }

@@ -50,7 +50,7 @@ for(const key of 'ABCDEFGHIJKL'){
     const {score,scores,perf,observations}=list.find(x=>x.key===key)
     const {a,b,delta,wins,classic}=perf
     assert([score,a,b,delta,wins,classic.median].every(Number.isFinite))
-    return {n:52+i,score,scores,a,b,delta,wins,classic:classic.median,observations}
+    return {n:52+i,score,scores,a,b,delta,wins,classic:classic.median,observations,reverse:perf.reverse}
   })
   scenes.push({key,name,shots,rows})
 }
@@ -77,7 +77,7 @@ section{overflow:auto}summary{cursor:pointer;padding:4px 0}#reasons{margin:12px 
 <h2 id="heading"></h2>
 <section><table><thead><tr><th>轮次</th><th>独立评分</th><th>Classic</th><th>上轮高清</th><th>本轮高清</th><th>中位耗时变化</th><th>本轮更快</th></tr></thead><tbody id="timing"></tbody></table></section>
 <p>1280 × 720 完整档中景，Chromium SwiftShader 软件渲染。每列为 6 个热帧的中位毫秒数，负值代表耗时下降。只在同一行比较，不代表硬件 GPU 帧率。评分结合该景全部机位和转镜，缺测项不参与加权。目标为每景 95 分。</p>
-<div id="reasons"></div>
+<p id="repeat"></p><div id="reasons"></div>
 <small>R52–53 仍有本地重建部件。R54 起严格校验默认物件原网格与树木位置、色值。光照、风动和后处理会影响最终画面。此页使用预览图，逐轮报告另附转镜与每帧耗时。</small>
 <script>
 const scenes=${JSON.stringify(scenes).replaceAll('<','\\u003c')};
@@ -107,6 +107,8 @@ function show(){
   const row=el('timing').insertRow();if(r.n===round)row.className='on';
   for(const value of ['R'+r.n,r.score.toFixed(2),r.classic.toFixed(1),r.a.toFixed(1),r.b.toFixed(1),(r.delta>0?'+':'')+r.delta.toFixed(1)+'%',r.wins+'/6'])row.insertCell().textContent=value;
  }
+ const test=review.reverse;
+ el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+test.rounds[0]+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
  el('reasons').replaceChildren();
  review.observations.forEach((o,i)=>{
   const d=document.createElement('details'),summary=document.createElement('summary'),p=document.createElement('p');

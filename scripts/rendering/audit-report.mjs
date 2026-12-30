@@ -109,6 +109,22 @@ for(const key of selection){
     const a=raw.medians[i-1],b=raw.medians[i]
     perf={a,b,classic:raw.classic,resources:raw.resources,versions:raw.rounds,medians:raw.medians,previousTimes:raw.series[i-1],delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
   }
+  let repeat=''
+  const supplement=join(root,'audit-pairs'+n+'-reverse',key)
+  if(perf&&existsSync(supplement+'.json')){
+    const extra=read(supplement)
+    assert.deepEqual(extra.rounds,[n-1,n])
+    assert.deepEqual(extra.launch,[n,n-1])
+    assert.equal(extra.key,key)
+    assert.deepEqual(extra.calls,evidence[0].calls)
+    assert.deepEqual(extra.triangles,evidence[0].triangles)
+    assert.equal(extra.series[0].length,extra.series[1].length)
+    const [a,b]=extra.medians
+    const change=100*(b/a-1)
+    perf.reverse=extra
+    repeat='<p>另批复测 · 反转进程启动及首对顺序<br>R'+(n-1)+' 中位 '+a.toFixed(1)+' 毫秒　R'+n+' 中位 '+b.toFixed(1)+
+      ' 毫秒<br>变化 '+(change>0?'+':'')+change.toFixed(1)+'%　'+extra.comparisons[0].wins+'/'+extra.series[0].length+' 次更快。两批分别统计。</p>'
+  }
   const data=[]
   for(const frame of evidence){
     const {view}=frame
@@ -134,7 +150,7 @@ for(const key of selection){
     (perf?'<p>完整档同步读回（毫秒）<br>Classic　'+perf.classic.times.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+(n-1)+'　'+perf.previousTimes.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+n+'　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
-    '<h3>优先调整</h3><ul>'+review.priorities.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div><ul>'+review.observations.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div></section>'
+    repeat+'<h3>优先调整</h3><ul>'+review.priorities.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div><ul>'+review.observations.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul></div></section>'
 }
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · R${n} 原资产复核</title><style>

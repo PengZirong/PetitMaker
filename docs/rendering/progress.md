@@ -4,7 +4,7 @@
 
 分支 feat/high-quality-preview，当前渲染提交 6aeb0128。默认原资产核查与三种模式生产包回归通过。植被和住宅开发已完成本轮改动。独立评审完成 32 个机位和 96 帧转镜，平均 79.78，最高 81.91，0/12 达到 95。原有 R50 的成绩不可用于新验收。
 
-[逐轮实测与复现方法](review-52.md)对应工作区的 artifacts/PetitMaker-R51-R57.html、PetitMaker-R57-review.html 和 PetitMaker-R57-web.zip。下一步对营地与花市做长样本交替计时并反转进程顺序，区分运行波动与实际退步。画面优先评估林下透光、门窗反射和植被运动。保留原始资产与独立评分标准。
+[逐轮实测与复现方法](review-52.md)对应工作区的 artifacts/PetitMaker-R51-R57.html、PetitMaker-R57-review.html 和 PetitMaker-R57-web.zip。已反转进程启动顺序补测营地、花市和阶地住宅。下一步优先排查营地的逐帧成本，花市的回退幅度在两批间不稳定。画面优先评估林下透光、门窗反射和植被运动。保留原始资产与独立评分标准。
 
 ## R56 十二景复核
 
