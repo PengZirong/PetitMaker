@@ -98,7 +98,9 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   #if NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0
     // Only split the direct term when it belongs to that one sun.
     // Reuse its shadowed irradiance, including cloud cover and weather.
-    float scatter = tissue * (.46 + .14*vLeafPaint.z);
+    // Retain 44% of the facet response on fruit and at least 32%
+    // on leaves. The rest sees the bough's interpolated sky opening.
+    float scatter = tissue * (.56 + .12*vLeafPaint.z);
     vec3 scattered = diffuseColor.rgb * directLight.color * (RECIPROCAL_PI * (.16 + .88*skyFraction));
     outgoingLight += scatter * (scattered - reflectedLight.directDiffuse);
   #endif
@@ -155,7 +157,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v24-' + Number(!!fade) + '-' + kind;
+  mat.customProgramCacheKey = () => 'vegetation-v25-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -186,7 +188,8 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vec2 opening = fract(plant*vec2(.371,.243)+variant*vec2(.73,1.29))-.5;
       // Opposite faces of adjacent boughs see different fractions
       // of this opening, even where their edges touch in rest space.
-      float flank = dot(position.xz,opening) + .58*dot(aCrownAxis.xz,opening) + 3.5*aFlex - .145;
+      float shoulder = dot(aCrownAxis.xz,opening);
+      float flank = dot(position.xz,opening) + .58*shoulder + 3.5*aFlex - .145;
       float gapLight = smoothstep(-.37,.37,flank)-.5;
       vLeafPaint.x = .45*(variant-.5) + .64*gapLight;
       ` : ''}
@@ -250,6 +253,17 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       // Projected area of the sky hemisphere at this bough. Interpolate
       // one scalar with the existing rest-space relief coordinates.
       vBranch.w = .5+.5*aCrownAxis.y;
+      if (aLeafPaint.y < -.5) {
+        // On orchard lobes and ginkgo fans the opening favours one
+        // shoulder. Keep the projected sky fraction bounded on fruit
+        // as well, without changing the surface or the relief axes.
+        vBranch.w = clamp(vBranch.w + .29*shoulder,0.,1.);
+        // One tier gets more skylight through the gap, the opposite
+        // tier less. aFlex is .092 * relative height squared even
+        // when wind is off. Pivot near 73% of the full tree height.
+        // Only leaves use this gain, not fruit skins or bark.
+        vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z;
+      }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
       vCrown = vec4(vLeafPaint.xz,vTreeLight.xz);

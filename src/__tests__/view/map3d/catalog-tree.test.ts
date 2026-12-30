@@ -214,6 +214,29 @@ it.each(['tree-mango','tree-apple','tree-plum','tree-avocado'])(
   },
 );
 
+it.each(['tree-ginkgo','tree-apple','tree-mango','tree-plum'])(
+  'splits the light across %s tiers while retaining positive gain at full flutter', async id => {
+    await loadModels([id]);
+    const tree = catalogTree(modelGeometry(id)!,id);
+    const paint = tree.getAttribute('aLeafPaint'), flex = tree.getAttribute('aFlex');
+    const color = tree.getAttribute('color');
+    let lo = 0, hi = 0;
+    for (let i = 0; i < paint.count; i++) {
+      if (paint.getY(i) >= -.5 || paint.getZ(i) <= 0) continue;
+      if (paint.getY(i) < -1.5 && color.getY(i) < color.getX(i)) continue;
+      // opening.y in [-.5,.5] swaps the sunlit and sheltered tiers.
+      const gain = (11*flex.getX(i)-.54)*.5*paint.getZ(i);
+      lo = Math.min(lo,gain);
+      hi = Math.max(hi,gain);
+    }
+    expect(lo).toBeLessThan(0);
+    expect(hi).toBeGreaterThan(0);
+    // Include the simultaneous worst-case variant, gap and leaf motion.
+    expect(1-.45*.5-.64*.5-.104-Math.max(-lo,hi)).toBeGreaterThan(.08);
+    tree.dispose();
+  },
+);
+
 it('shades the lower ginkgo fans without changing the crown top, wood, motion or indexing', async () => {
   await loadModels(['tree-ginkgo']);
   const source = modelGeometry('tree-ginkgo')!;
@@ -401,6 +424,11 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   // Soft return operates after normal Lambert shading, only on
   // non-wood tissue. It cannot brighten a completely occluded sun.
   expect(lit.vertexShader).toContain('vBranch.w = .5+.5*aCrownAxis.y');
+  const tier = lit.vertexShader.slice(lit.vertexShader.indexOf('vBranch.w = .5+.5*aCrownAxis.y'));
+  expect(tier).toContain('if (aLeafPaint.y < -.5)');
+  expect(tier).toContain('clamp(vBranch.w + .29*shoulder,0.,1.)');
+  expect(tier).toContain('vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z');
+  expect(tier.indexOf('vLeafPaint.x +=')).toBeGreaterThan(tier.indexOf('if (aLeafPaint.y < -.5)'));
   const light = lit.fragmentShader.split('#include <lights_fragment_end>')[1]!;
   const scatter = light.slice(light.indexOf('float tissue'),light.indexOf('float grainLight'));
   expect(scatter).toContain('vFoliage * (1.-vTreeLight.z)');
