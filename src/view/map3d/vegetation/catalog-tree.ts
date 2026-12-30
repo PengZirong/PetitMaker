@@ -8,7 +8,7 @@ const barkR = Math.fround(bark.r), barkG = Math.fround(bark.g), barkB = Math.fro
 
 /**
  * Build a lighting and motion stream on the actual authored triangles. Keep the
- * source colours, position, depth ranks, pick order and fade anchors intact.
+ * source colours, position, normals, depth ranks, pick order and fade anchors intact.
  * Facets on either side of a thin petal must never cancel one another.
  */
 export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.BufferGeometry {
@@ -99,23 +99,26 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
       point.islands.push(first);
     }
   }
-  // Normalise each smoothing island once. Matching corners can then
-  // share vertex work even when their original facet normals differed.
+  // Blend only the orientation of the lighting projections. Depth rank,
+  // shadow bias and picking all need the original normal on each facet.
+  // Signed bytes suffice for axis weights, without a new varying.
+  const axis = new THREE.BufferAttribute(new Int8Array(p.count*3),3,true);
   for (const { islands } of points.values()) for (const sum of islands) sum.normalize();
   for (let i = 0; i < p.count; i++) {
     face.copy(joined[i]!);
-    n.setXYZ(i, face.x, face.y, face.z);
+    axis.setXYZ(i, face.x, face.y, face.z);
     if (id === 'tree-ginkgo' && light.getZ(i) > 0) {
       // The lower fans extend just beyond the dome above them. Vertical
-      // sky taps miss its obstruction of the upper hemisphere. Use the
-      // joined normal here so the shading still shares indexed corners.
+      // sky taps miss its obstruction of the upper hemisphere. The
+      // projection axis keeps this extra shading continuous.
       const x = p.getX(i), z = p.getZ(i), t = (p.getY(i)-min.y)/height;
       const lip = THREE.MathUtils.smoothstep((x*x+z*z)/(radius*radius),.28,.79);
       const cover = 1-THREE.MathUtils.smoothstep(t,.59,.76);
-      const shade = .68*lip*cover*THREE.MathUtils.smoothstep(face.y,.08,.71);
+      const shade = .68*lip*cover*THREE.MathUtils.smoothstep(axis.getY(i),.08,.71);
       lightField.setX(i,lightField.getX(i)*(1-shade));
     }
   }
+  g.setAttribute('aCrownAxis',axis);
   g.setAttribute('aFlex', new THREE.BufferAttribute(bend, 1));
   g.setAttribute('aLeafPaint', light);
   g.setAttribute('aTreeLight',lightField);

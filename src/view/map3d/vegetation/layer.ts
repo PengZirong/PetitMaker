@@ -107,11 +107,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   const catalog = kind === 'catalog';
   // A catalogue tree can surround a lens or a pick ray. PCF also
   // derives the caster side from this material, even with custom depth.
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: catalog });
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v21-' + Number(!!fade) + '-' + kind;
+  mat.customProgramCacheKey = () => 'vegetation-v22-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -122,7 +122,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     shader.uniforms.uSnowDust = snow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      ${catalog ? 'attribute vec3 aTreeLight;\n' + crownInputs : ''}
+      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\n' + crownInputs : ''}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
       centroid varying vec3 vLeafPaint;
@@ -142,7 +142,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vec2 opening = fract(plant*vec2(.371,.243)+variant*vec2(.73,1.29))-.5;
       // Opposite faces of adjacent boughs see different fractions
       // of this opening, even where their edges touch in rest space.
-      float flank = dot(position.xz,opening) + .58*dot(normal.xz,opening) + 3.5*aFlex - .145;
+      float flank = dot(position.xz,opening) + .58*dot(aCrownAxis.xz,opening) + 3.5*aFlex - .145;
       float gapLight = smoothstep(-.37,.37,flank)-.5;
       vLeafPaint.x = .45*(variant-.5) + .64*gapLight;
       ` : ''}
@@ -155,18 +155,20 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0
           ${catalog ? '+ variant * 6.28' : ''});
         drift = vec2(.80,.31) * aFlex * uWind * gust;
-        // Roll the normal with the same crosswind that lifts the tip.
-        // The edge catches light while the branch is changing direction.
+        // On the catalogue pass Three derives the actual face normal
+        // from the wind-displaced triangle. Keep its rank normal intact.
         if (aLeafPaint.z > 0.0) {
           float flutter = sin(phase * ${catalog ? '(2.12 + .36*variant)' : '2.3'} + variant * 6.28 + position.z * 5.0) * aLeafPaint.z;
           ${catalog ? 'vLeafPaint.x += .104*flutter;' : ''}
           drift += vec2(-.065,.166) * aFlex * flutter;
+          ${catalog ? '' : /* glsl */ `
           vec2 slope = windToLocal * vec2(-.058,.16) * flutter;
           objectNormal += vec3(slope.x*objectNormal.y,-dot(slope,objectNormal.xz),slope.y*objectNormal.y);
+          `}
         }
         drift = windToLocal * drift;
         // Roll the low flower heads with the same wave as the tall grass.
-        if (aLeafPaint.z < -2.5) objectNormal.xz += drift * objectNormal.y;
+        ${catalog ? '' : 'if (aLeafPaint.z < -2.5) objectNormal.xz += drift * objectNormal.y;'}
       }
     `).replace('#include <begin_vertex>', /* glsl */ `
       #include <begin_vertex>
@@ -178,7 +180,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       // Only the conifer family reads the alpha relief. All projection
       // changes are in rest space, separate from placement and wind.
       vLeafPaint.y = max(0.,aLeafPaint.y);
-      vPlanes = normal*normal;
+      vPlanes = aCrownAxis*aCrownAxis;
       vec3 site = position * vec3(.46,.37,.46);
       if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.) {
         // A ginkgo fan is wider than it is tall. The three orchard
@@ -187,7 +189,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         if (aLeafPaint.y > -1.5) {
           site = position * vec3(.393,.68,.393);
           // A ginkgo fan sees less of the low sun beneath its lip.
-          vTreeLight.x *= .79+.21*smoothstep(-.18,.52,normal.y);
+          vTreeLight.x *= .79+.21*smoothstep(-.18,.52,aCrownAxis.y);
         } else if (color.g >= color.r) {
           site = position * vec3(.556,.637,.556);
           site.xz += position.y * vec2(.09,-.058) * (2.*variant-1.);
@@ -474,6 +476,17 @@ class TreeFadeRange {
   }
 }
 
+// The shared catalogue shader is specialised for the renderer's opaque
+// vertex-coloured Lambert. Leave custom finishes and face modes alone.
+function stockTreeSurface(m: THREE.Material | THREE.Material[]): boolean {
+  return m instanceof THREE.MeshLambertMaterial && m.flatShading && m.side === THREE.DoubleSide &&
+    m.shadowSide === null && m.vertexColors && m.opacity === 1 && !m.transparent && !m.alphaTest &&
+    m.color.r === 1 && m.color.g === 1 && m.color.b === 1 &&
+    !m.map && !m.alphaMap && !m.normalMap && !m.bumpMap && !m.displacementMap &&
+    !m.emissiveMap && !m.lightMap && !m.aoMap && !m.envMap &&
+    !m.emissive.r && !m.emissive.g && !m.emissive.b;
+}
+
 /** Reuse the live instance slots (transforms, hidden layers, previews and picking). Never
  * overwrite the shared model cache or group.geo, which remain the editor's sizing reference. */
 export class VegetationLayer {
@@ -550,7 +563,13 @@ export class VegetationLayer {
             this.versions.set(group.mesh, group.mesh.instanceMatrix.version);
           }
         } else {
-          if (!group.geo.hasAttribute('color')) continue;
+          const previous = this.originals.get(group);
+          const bound = previous?.mesh === group.mesh && this.ownsCatalogMaterial(group.mesh) ? previous : undefined;
+          if (previous && !bound) this.releaseCatalogTree(group);
+          if (!group.geo.hasAttribute('color') || !stockTreeSurface(bound?.material ?? group.mesh.material)) {
+            if (bound) this.releaseCatalogTree(group);
+            continue;
+          }
           const cached = this.catalog.get(group.geo);
           geometry = cached ?? catalogTree(group.geo, key.slice(2));
           if (!cached) this.catalog.set(group.geo, geometry);
@@ -594,10 +613,30 @@ export class VegetationLayer {
     this.animated = !!this.wind.value && (!!this.meadow || this.originals.size > 0);
   }
 
+  private ownsCatalogMaterial(mesh: THREE.InstancedMesh): boolean {
+    return mesh.material === this.catalogMat || mesh.material === this.catalogSolid;
+  }
+
+  private releaseCatalogTree(group: InstanceGroup): void {
+    const { mesh, material, restorePasses } = this.originals.get(group)!;
+    restorePasses();
+    // A new mesh or a live material override belongs to the editor.
+    if (this.ownsCatalogMaterial(mesh)) mesh.material = material;
+    if (mesh.geometry === this.catalog.get(group.geo)) {
+      mesh.geometry = group.geo;
+      group.boundsStale = true;
+    }
+    this.originals.delete(group);
+  }
+
   private restoreTrees(): void {
     for (const [group, { material, restorePasses }] of this.originals) {
+      if (!this.remodel) {
+        this.releaseCatalogTree(group);
+        continue;
+      }
       restorePasses();
-      if (this.remodel) varyTrees(group, true);
+      varyTrees(group, true);
       this.versions.delete(group.mesh);
       group.mesh.material = material;
       group.mesh.geometry = group.geo;
