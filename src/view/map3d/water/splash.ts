@@ -8,7 +8,7 @@ import type { FallSheet } from '../geometry/terrain/terrain-water';
 export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeometry {
   const positions: number[] = [], properties: number[] = [], normals: number[] = [], index: number[] = [];
   const pulses: number[] = [];
-  for (const { a, b, out, landing, top, foot, rims } of sheets) {
+  for (const { a, b, out, landing, top, source, foot, rims } of sheets) {
     const span = Math.hypot(a[0] - b[0], a[1] - b[1]);
     const count = Math.ceil(span * 10);
     // A plunge into the basal pool can carry aerated water farther than
@@ -21,7 +21,7 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
     // phase slot. A band measured only from the lip can hide behind the sheet.
     const lip = a[0]*out[0]+a[1]*out[1];
     const pulseAt = (u: number) => fallPulse((a[0]+(b[0]-a[0])*u)*out[1] -
-      (a[1]+(b[1]-a[1])*u)*out[0],lip,top);
+      (a[1]+(b[1]-a[1])*u)*out[0],source ?? lip,top);
     const quad = (kind: number, phase: number, left: number, right: number, bank?: 0 | 1) => {
       const start = positions.length / 3;
       for (let j = 0; j < 4; j++) {
@@ -49,7 +49,10 @@ export function splashGeometry(sheets: readonly FallSheet[]): THREE.BufferGeomet
         positions.push(sx + out[0]*forward, landing+.017, sz + out[1]*forward);
         properties.push(bank === undefined ? x : x === bank ? -1 : 0,y,kind ? phase : strike / reach,kind);
         pulses.push(pulse);
-        normals.push(out[0],out[1]);
+        // Carry the strip length in its cardinal direction. Particles
+        // only use the direction and keep the unit vector.
+        const length = kind ? 1 : reach;
+        normals.push(out[0]*length,out[1]*length);
       }
       index.push(start,start+1,start+2,start,start+2,start+3);
     };
@@ -114,9 +117,17 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
         bool mist = aDrop.w > 1.5;
         float phase = fract(aDrop.z + t * (mist ? .64 : 1.36 + .66 * fract(aDrop.z * 3.)));
         vec3 p = position;
-        vCross = dot(p.xz,vec2(aDirection.y,-aDirection.x));
-        vLanding = aDirection * dot(position.xz,aDirection);
-        vDrop = vec4(aDrop.xy,aDrop.w > .5 ? phase : aDrop.z,aDrop.w);
+        vec2 flow = sign(aDirection);
+        vCross = dot(p.xz,vec2(flow.y,-flow.x));
+        vLanding = flow * dot(position.xz,flow);
+        vDrop = vec4(aDrop.xy,phase,aDrop.w);
+        if (aDrop.w < .5) {
+          // Interpolate signed distance and runout in world units.
+          // Interpolating their ratio bends the crest at every triangle
+          // diagonal whenever two neighbouring jets have unequal throw.
+          float extent = dot(flow,aDirection);
+          vDrop.yz = (vec2(1.,aDrop.y) - aDrop.z) * extent;
+        }
         if (lobe) {
           p.y += (.052 + .036*roll)*aPulse;
           p.xz += aDirection*(.023 + .043*roll);
@@ -158,7 +169,7 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           float sprite = vDrop.w > 1.5 ? .38*(1.-smoothstep(.0,.5,radius)) : 1.-smoothstep(.16,.5,radius);
           opacity = sprite * sin(vDrop.z*3.14159)*(.08+.92*vPulse);
         } else {
-          float u = vDrop.y;
+          float u = vDrop.z;
           float impact = dot(vLanding,vec2(.51,.79));
           float along = vCross + impact;
           // Form pockets under the strongest jets. Both waves use world
@@ -166,9 +177,11 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           float power = smoothstep(.14,.88,vPulse+.076*sin(3.6*vCross + 2.9*impact + sin(vCross*1.8+t)));
           // Measure from the jet foot. Distort both the rolling front
           // and the trailing rings, leaving quiet gaps between plumes.
-          float travel = (u-vDrop.z)/(1.-vDrop.z);
+          float travel = u/vDrop.y;
           float fold = sin(along*6.2+t*1.8) + .63*cos(along*14.-t*3.1);
-          float crest = .227+.137*power+.052*fold;
+          // Short recirculating pockets below a shallow chute and
+          // broader wakes where the strongest jets reach a deep pool.
+          float crest = .148+.214*power+.046*fold+.078*(vDrop.y-.67);
           float ring = travel-crest;
           float curl = sin(ring*25.-t*4.7+1.8*fold);
           float churn = .5+.5*sin(u*21.+along*4.+sin(vCross*12.)-t*5.);
@@ -177,8 +190,8 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           // Anchor the core at the physical impact, not at the leading
           // wave. Keep it joined under weaker jets even when that wave
           // rolls back. The outer lace can still split into free eddies.
-          float contact = 1.-smoothstep(.0,.16+.055*churn,travel);
-          float foam = (1.-smoothstep(-.085,.053,ring))*(.79+.19*churn);
+          float contact = 1.-smoothstep(.0,.107+.085*power+.05*churn,travel);
+          float foam = (1.-smoothstep(-.086,.079,ring))*(.72+.26*churn);
           float lace = smoothstep(.53,.98,curl)*smoothstep(-.06,.08,ring)
             * (1.-smoothstep(.09,.47,ring))*(.18+.78*churn);
           float core = max(contact*(.84+.12*churn),foam*(.82+.18*power));
@@ -188,7 +201,7 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           // round off the free end faster than the impact itself.
           if (vDrop.x < 0.) {
             float side = -vDrop.x*(1.+.82*max(0.,travel)+.058*fold);
-            opacity *= 1.-smoothstep(.24,.90,side);
+            opacity *= 1.-smoothstep(.42,.99,side);
           }
           whitewater *= mix(vec3(1.),vec3(.53,.84,.79),smoothstep(-.06,.24,ring));
           whitewater *= mix(vec3(1.07,1.02,1.),vec3(.77,.932,1.),contact);

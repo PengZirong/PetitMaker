@@ -56,20 +56,21 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
 
 // Replace the flat lighting break where the fan at the lip meets its
 // first descending quad. Turn the lighting normal from skyward to the
-// flow direction over a longer distance for a faster stream. Preserve
-// the face normal on side caps, back views and below the bend.
+// flow direction over a longer distance for a faster stream. Downstream
+// keep the broad folds but soften the quarter-column flat normals.
 const rollNormal = /* glsl */ `
-if (uWaterFlags.z > .5 && (vWaterField.y < .38 || vPulse.z > .5)) {
+if (uWaterFlags.z > .5) {
   float advance = vPulse.y+.87*vWaterField.y;
   float bend = smoothstep(.054,.184+.198*vPulse.x,advance);
   vec3 face = vec3(vWaterField.z,0.,vWaterField.w);
   vec3 roll = normalize(mat3(viewMatrix)*mix(vec3(0.,1.,0.),face,bend));
-  float aligned = smoothstep(.14,.81,dot(normal,roll));
-  float influence = 1.-smoothstep(.067,.38,vWaterField.y);
+  float aligned = smoothstep(.02,.64,dot(normal,roll));
+  float influence = .86-.49*smoothstep(.067,.38,vWaterField.y);
   // A connecting ribbon shares the two jets' falling direction.
-  // Its geometric normal points along the lip, producing a dark slit.
+  // Ease each adjacent front into that same normal before reaching
+  // the join. Keep the real face on the backside and outer caps.
   if (vPulse.z > .5) normal = roll;
-  else normal = normalize(mix(normal,roll,.86*aligned*influence));
+  else normal = normalize(mix(normal,roll,aligned*max(influence,vPulse.w)));
 }
 `;
 
@@ -217,7 +218,9 @@ if (uWaterFlags.x > .5) {
     // A varying world-space scale stretches cells at river mouths.
     // Fade the caustics at the crossing and take only one sample.
     float lensWeight = resolve*smoothstep(.0,.36,abs(sea-.5));
-    vec2 lensUV = p*mix(1.24,1.72,step(.5,sea)) + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
+    // More closely spaced inland lenses give finer filaments without
+    // adding a second cell search or disturbing the marine foam net.
+    vec2 lensUV = p*mix(1.67,1.72,step(.5,sea)) + warp + .14*vec2(sin(3.7*p.y+t),cos(4.*p.x-t*.83));
     vec4 lens = riverCells(lensUV,t*1.08);
     float junction = (1.-sea) * (1.-smoothstep(.013,.119,lens.w));
     float lensBlur = clamp(footprint * 2.,.0,.2);
@@ -240,6 +243,10 @@ if (uWaterFlags.x > .5) {
   }
   pool *= 1.+.274*rippleSlope;
   pool += (swell-.5)*vec3(.02,.077,.045);
+  // Carry only broad transmitted light beyond the gravel cutoff.
+  // Reuse the filtered swell so foreshortened upper pools keep some
+  // bed relief without a second sample or distant caustic shimmer.
+  pool += vec3(.035,.116,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
   float recess = 0.;
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
   // No bank or spill contribution on open sea. Preserve the full
@@ -459,18 +466,23 @@ if (uWaterFlags.z > .5) {
   // Use the lip height and downstream position to de-correlate successive drops.
   // Neighbouring sheets at the same drop still meet without a phase seam.
   float past = vPulse.y;
-  float lip = dot(vGridW.xz,vWaterField.zw) - past;
-  float offset = (vGridW.y+h)*1.71 + lip*.61;
+  // Advect across a stepped lip in world space. The lip coordinate
+  // jumps at a recessed edge, whereas neighbouring points on the
+  // curtain share both the same headwater height and flow direction.
+  float summit = vGridW.y+h;
+  float downstream = dot(vGridW.xz,vWaterField.zw);
+  float offset = summit*1.71 + downstream*.146;
+  float spacing = fract(summit*.381966+.321);
   // Each streamline carries a distinct discharge. Fix its phase to
   // the lip so the forward arc cannot stretch a streak across a seam.
   float surge = smoothstep(.14,.88,vPulse.x);
-  float stream = sqrt(max(0.,h)+.041) * 4.8 + past*.81 - t*3.9 + offset;
+  float stream = sqrt(max(0.,h)+.041) * (4.14+1.17*spacing) + past*.63 - t*3.9 + offset;
   float ribbon = meadowNoise(vec2(along*1.28 + offset*2.54, offset*1.4));
   float shear = .14*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
   // Blend two advection speeds, avoiding a transverse phase gradient
   // that grows unbounded with time. Thin highlights elongate as they fall.
-  float strand = (along+.36*shear)*15. + .69*curtain + offset*4.;
+  float strand = (along+.36*shear)*(10.+7.3*spacing) + .69*curtain + offset*4.;
   float thread = meadowNoise(vec2(strand,(stream+.82*t)*.86));
   float rapid = meadowNoise(vec2(strand*1.53+.43*thread,(stream-.92*t)*1.13));
   thread = mix(thread,rapid,surge*.68);
@@ -485,15 +497,17 @@ if (uWaterFlags.z > .5) {
   // Thicken the rolling return on both sides of a step. At the
   // connector itself keep the jet boundaries as bright as its centre.
   float rim = smoothstep(.0,.95,vPulse.w);
-  float rise = .083+.102*surge+.061*scallop*fine+.039*thread
-    +.091*foldMix+rim*(.071+.062*pocket);
-  float foot = 1.-smoothstep(.0,rise+.082,vWaterField.x);
-  float air = 1.-smoothstep(.018,rise+.172*surge,vWaterField.x);
+  float sheetSeed = .5+.5*sin(summit*3.67+downstream*.27);
+  // Vary entrainment with the local discharge. A short pale return
+  // still covers the physical impact on either side of a step.
+  float rise = .046+(.128+.081*sheetSeed)*surge+.064*scallop*fine+.028*thread
+    +.092*foldMix+rim*(.085+.067*pocket);
+  float foot = 1.-smoothstep(.0,rise+.047+.049*pocket,vWaterField.x);
+  float air = 1.-smoothstep(.018,rise+.178*surge,vWaterField.x);
   // Follow the rolling shoulder, not a line at constant drop. Strong
   // jets carry the sky glint farther out before it turns down the sheet.
   float ridge = h+.29*past-(.036+.08*surge+.041*ribbon+.021*(thread-.5));
   float crest = 1.-smoothstep(.009,.045,abs(ridge));
-  float sheetSeed = .5+.5*sin((vGridW.y+h)*3.67+dot(vGridW.xz,vWaterField.zw)*.27);
   float jet = smoothstep(.39,.78,ribbon*.31+curtain*.25+.44*surge+.15*(sheetSeed-.5));
   float veins = smoothstep(.53,.87,thread+.19*curtain) * fine;
   float white = veins * (.044+.117*jet) * smoothstep(.0,.37,h);

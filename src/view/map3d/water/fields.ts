@@ -122,7 +122,7 @@ export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallS
       const rim = Math.max(0,
         sheet.rims?.[0] ? 1-3.5*Math.abs(across-edgeL) : 0,
         sheet.rims?.[1] ? 1-3.5*Math.abs(across-edgeR) : 0);
-      pulse.setXYZW(i,fallPulse(across,lip,sheet.top),past,cross,rim);
+      pulse.setXYZW(i,fallPulse(across,sheet.source ?? lip,sheet.top),past,cross,rim);
       field.setXYZW(i, y - landing, sheet.top - y, sheet.out[0], sheet.out[1]);
     }
   }
