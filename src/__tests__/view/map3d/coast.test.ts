@@ -193,3 +193,68 @@ it('only bypasses the shelf past its last possible contribution including river 
   expect(source.match(/foamRaft\(p,t,footprint\)/g)).toHaveLength(1);
   layer.dispose();
 });
+
+it('keeps the moving swash continuous on sand and sea, including at the shorter fork cutoff', () => {
+  const state = makeState(8,8);
+  const layer = new TerrainLayer3D({
+    scene: new THREE.Scene(), meshState: () => state, hiddenLayers: () => new Set(),
+    numbersShown: () => false, gridUniforms: createGridUniforms(),
+  });
+  layer.drape();
+  layer.buildAll(state);
+  const clock = { value: 2.5 };
+  layer.setPreview(true,clock);
+  const compile = (mat: THREE.Material) => {
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<typeof mat.onBeforeCompile>[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    return shader;
+  };
+  const sand = compile(layer.opaqueMat), water = compile(layer.wetMat);
+  for (const dynamic of [true, false, true]) {
+    layer.setWaterOptions({ dynamic });
+    expect(sand.uniforms.uStreamTime).toBe(clock);
+    expect(water.uniforms.uStreamTime).toBe(clock);
+    expect(sand.uniforms.uTideFlags!.value.y).toBe(Number(dynamic));
+    expect(water.uniforms.uWaterFlags!.value.y).toBe(Number(dynamic));
+  }
+  const helpers = (s: string) => s.slice(s.indexOf('float swashLine('),s.indexOf('uniform vec2 uCoastSize'));
+  const source = water.fragmentShader, shared = helpers(source);
+  expect(shared).toBe(helpers(sand.fragmentShader));
+  expect(sand.fragmentShader).toContain('swashLine(s,washTime)');
+  expect(source).toContain('swashLine(p,t)');
+
+  // Read the amplitudes in the actual shader. The inner arc and both
+  // sines range over [-1,1], independently of frequency or clock phase.
+  const line = /return ([.\d]+)\+([.\d]+)\*sin\([^)]+\)\+([.\d]+)\*arc\+([.\d]+)\*sin/.exec(shared)!;
+  const mean = Number(line[1]), swing = Number(line[2])+Number(line[3])+Number(line[4]);
+  const limit = Number(/if \(nearBeach < ([.\d]+)\) \{\s+float lapping/.exec(source)![1]);
+  expect(limit).toBe(1.48);
+  const gx = .5+.057+.115, gy = .5+.162+.081, aa = .21;
+  expect(.39+.28*gx+.12*gy+.25+aa).toBeLessThan(limit);
+  expect(mean+swing+.18+aa).toBeLessThan(limit);
+  expect(shared).toContain('(.26+.09*sin(4.*a-t))');
+  expect(mean+swing+.09+.26+.09+.082*gy+.107+aa).toBeLessThan(limit);
+  // On the dry side the footprint appears on both sides and cancels.
+  const flow = -1.54-(mean-swing)+(.173+.088)*.5;
+  expect(flow).toBeLessThan(-.27);
+  expect(flow).toBeLessThan(-(.273+.068+.089+.069));
+
+  // The return and the long crest move in opposite directions. Retain
+  // the six existing scalar waves and avoid further shoreline lookups.
+  const waves = source.slice(source.indexOf('float crossSea ='),source.indexOf('seaSpray = sea*coastDetail'));
+  expect(waves).toContain('sin(.81*crossSea-.84*t)');
+  expect(waves).toContain('sin(direction*.71+.67*t)');
+  expect(waves).toMatch(/float shoreLip = [^;]*ebb/);
+  expect(waves).toContain('waveTip*crestLight');
+  expect(waves.match(/\b(?:cos|sin)\(/g)).toHaveLength(6);
+  expect(waves+shared).not.toMatch(/\b(?:texture\w*|meadowNoise|coastDistance)\s*\(/);
+
+  // The Frobenius norm bounds the displacement Jacobian everywhere.
+  // A norm below unity prevents the distorted bubble sheet folding.
+  const froth = shared.slice(shared.indexOf('float coastFroth('));
+  const warp = /vec2 eddy = sin\(mat2\(([^)]+)\)\*shape/.exec(froth)![1]!.split(',').map(Number);
+  const gain = Number(/shape \+= ([.\d]+)\*eddy/.exec(froth)![1]);
+  expect(gain*Math.hypot(...warp)).toBeLessThan(1);
+  expect(froth.match(/\b(?:cos|sin)\(/g)).toHaveLength(3);
+  layer.dispose();
+});

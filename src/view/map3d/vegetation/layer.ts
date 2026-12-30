@@ -68,7 +68,7 @@ const relief = /* glsl */ `
   outgoingLight *= mix(.78,1.23,shelter) * mix(1.,grainLight,vTreeLight.z);
   // Diffuse return through gaps underneath the crown. Use the bark
   // channel already sampled in rest space, even in dense groves.
-  float bounce = .32+.91*smoothstep(.83,1.34,grainLight);
+  float bounce = .38+1.26*smoothstep(.83,1.34,grainLight);
   outgoingLight += reflectedLight.indirectDiffuse * (bounce*vTreeLight.z-.23*(1.-shelter));
   outgoingLight = max(vec3(0.),outgoingLight);
   // Keep the down-facing edges of a tier from emitting an unbroken
@@ -109,7 +109,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v20-' + Number(!!fade) + '-' + kind;
+  mat.customProgramCacheKey = () => 'vegetation-v21-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -138,20 +138,25 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       // gradient to the tree in its rest pose, independent of view,
       // instance order and wind. The small flutter rides on top.
       vec2 opening = fract(plant*vec2(.371,.243)+variant*vec2(.73,1.29))-.5;
-      float flank = dot(position.xz,opening) + 2.8*aFlex - .116;
+      // Opposite faces of adjacent boughs see different fractions
+      // of this opening, even where their edges touch in rest space.
+      float flank = dot(position.xz,opening) + .58*dot(normal.xz,opening) + 3.5*aFlex - .145;
       float gapLight = smoothstep(-.37,.37,flank)-.5;
-      vLeafPaint.x = .38*(variant-.5) + .39*gapLight;
+      vLeafPaint.x = .45*(variant-.5) + .64*gapLight;
       ` : ''}
       vec2 drift = vec2(0.);
       if (uWind > 0.0 && aFlex > 0.) {
         ${windBasis}
         float phase = dot(plant, vec2(.48,.32)) + uPlantTime * 1.72;
-        float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0);
+        // Keep the travelling front and treeBounds amplitudes shared.
+        // Only the secondary sway and leaf response vary by planting.
+        float gust = sin(phase) + .33 * sin(phase * 1.92 + position.y * 4.0 + position.x * 3.0
+          ${catalog ? '+ variant * 6.28' : ''});
         drift = vec2(.80,.31) * aFlex * uWind * gust;
         // Roll the normal with the same crosswind that lifts the tip.
         // The edge catches light while the branch is changing direction.
         if (aLeafPaint.z > 0.0) {
-          float flutter = sin(phase * 2.3 + variant * 6.28 + position.z * 5.0) * aLeafPaint.z;
+          float flutter = sin(phase * ${catalog ? '(2.12 + .36*variant)' : '2.3'} + variant * 6.28 + position.z * 5.0) * aLeafPaint.z;
           ${catalog ? 'vLeafPaint.x += .104*flutter;' : ''}
           drift += vec2(-.065,.166) * aFlex * flutter;
           vec2 slope = windToLocal * vec2(-.058,.16) * flutter;
@@ -184,6 +189,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         } else if (color.g >= color.r) {
           site = position * vec3(.556,.637,.556);
           site.xz += position.y * vec2(.09,-.058) * (2.*variant-1.);
+        } else {
+          // Yellow mangoes pass the warm-leaf test. They sway with
+          // the branch but their skin does not transmit leaf light.
+          // Keep aLeafPaint.z intact for wind bounds and the sun pass.
+          vLeafPaint.z = 0.;
         }
       }
       vPlanes *= vPlanes;

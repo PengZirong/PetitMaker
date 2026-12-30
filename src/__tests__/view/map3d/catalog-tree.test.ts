@@ -81,6 +81,40 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   material.dispose();
 });
 
+it.each(['tree-mango','tree-apple','tree-plum','tree-avocado'])(
+  'separates overlapping %s boughs without shading fruit, stems or the exposed cap', async id => {
+    await loadModels([id]);
+    const source = modelGeometry(id)!;
+    const tree = catalogTree(source,id);
+    // Compare against the same geometry with the local sky test alone.
+    // Use the same warm-bark classification for the two #886039 trunks.
+    const baseline = catalogTree(source,id === 'tree-mango' || id === 'tree-avocado' ? 'tree-peach' : 'generic');
+    const light = tree.getAttribute('aTreeLight'), local = baseline.getAttribute('aTreeLight');
+    const motion = tree.getAttribute('aLeafPaint'), prior = baseline.getAttribute('aLeafPaint');
+    const p = tree.getAttribute('position'), color = tree.getAttribute('color');
+    const { min, max } = tree.boundingBox!;
+    let covered = 0, exposed = 0, changedMasks = 0, changedOutsideLeaves = 0;
+    for (let i = 0; i < p.count; i++) {
+      // Motion and the shadow pass use the same leaf and wood masks.
+      if (motion.getZ(i) !== prior.getZ(i) || light.getZ(i) !== local.getZ(i)) changedMasks++;
+      const green = color.getY(i) >= color.getX(i);
+      const cap = p.getY(i) >= max.y - .1 * (max.y - min.y);
+      if (!green || cap) {
+        if (light.getX(i) !== local.getX(i)) changedOutsideLeaves++;
+        if (green && cap) exposed++;
+      } else if (light.getX(i) < .8 * local.getX(i)) covered++;
+    }
+    expect(covered).toBeGreaterThan(0);
+    expect(exposed).toBeGreaterThan(0);
+    expect(changedOutsideLeaves).toBe(0);
+    expect(changedMasks).toBe(0);
+    expect(tree.getAttribute('aFlex').array).toEqual(baseline.getAttribute('aFlex').array);
+    expect(tree.index?.array).toEqual(baseline.index?.array);
+    tree.dispose();
+    baseline.dispose();
+  },
+);
+
 it('shades the lower ginkgo fans without changing the crown top, wood, motion or indexing', async () => {
   await loadModels(['tree-ginkgo']);
   const source = modelGeometry('tree-ginkgo')!;
@@ -195,6 +229,11 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   mesh.material.onBeforeCompile(lit,{} as THREE.WebGLRenderer);
   expect(lit.vertexShader).toContain('vec2 plant = instanceMatrix[3].xz');
   expect(lit.vertexShader).toContain('dot(position.xz,opening)');
+  expect(lit.vertexShader).toContain('dot(normal.xz,opening)');
+  expect(lit.vertexShader).toMatch(/float flutter = sin\(phase \* \([^)]*variant/);
+  // The warm-fruit correction is downstream of wind, never an edit
+  // to the authored colour or to the depth shader's motion mask.
+  expect(lit.vertexShader.indexOf('vLeafPaint.z = 0.;')).toBeGreaterThan(lit.vertexShader.indexOf('transformed.xz += drift'));
   expect(lit.vertexShader).not.toContain('vColor.rgb *=');
   expect(lit.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
   const snow = lit.fragmentShader.match(/if \(uSnowDust > 0\.\) \{([^}]*)\}/);

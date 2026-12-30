@@ -37,11 +37,14 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
   const family = id === 'tree-fir' || id === 'tree-welcoming-pine' ? 1
     : id === 'tree-ginkgo' ? -1
     : id === 'tree-mango' || id === 'tree-apple' || id === 'tree-plum' ? -2 : 0;
+  const orchard = family === -2 || id === 'tree-avocado';
   const hasWarmBark = id === 'tree-mango' || id === 'tree-peach' || id === 'tree-flame' || id === 'tree-avocado';
   const lightField = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   const bend = new Float32Array(p.count);
   const light = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
-  const normals = new Map<string, THREE.Vector3[]>();
+  // Multiple triangles and smoothing islands use the same sky at a
+  // point. Evaluate the 5x5 neighbourhood once per unique position.
+  const points = new Map<string, { islands: THREE.Vector3[]; sky: number; cover: number }>();
   const joined: THREE.Vector3[] = [];
   const face = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -59,14 +62,25 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     const wood = !leaf && !blossom && (t < .39 || (r < .47 && r > green && green > b));
     const strength = leaf || blossom ? THREE.MathUtils.smoothstep(t, .13, .39) : 0;
     light.setXYZ(i,frequency,family,strength);
-    const col = Math.round((x-min.x)/cell), row = Math.round((z-min.z)/cell);
-    let shadow = 0;
-    for (let k = Math.max(0,row-2); k<=Math.min(width-1,row+2); k++) {
-      for (let j = Math.max(0,col-2); j<=Math.min(width-1,col+2); j++) {
-        shadow += THREE.MathUtils.smoothstep(canopy[k*width+j]!-y,.02,.39);
+    let point = points.get(key);
+    if (!point) {
+      const col = Math.round((x-min.x)/cell), row = Math.round((z-min.z)/cell);
+      let shadow = 0, overhead = 0;
+      for (let k = Math.max(0,row-2); k<=Math.min(width-1,row+2); k++) {
+        for (let j = Math.max(0,col-2); j<=Math.min(width-1,col+2); j++) {
+          const dy = canopy[k*width+j]!-y;
+          shadow += THREE.MathUtils.smoothstep(dy,.02,.39);
+          // On overlapping orchard lobes the local test saturates at
+          // the same brightness as a single shaded shell. Count the
+          // taller boughs separately, using the very same height taps.
+          if (orchard) overhead += THREE.MathUtils.smoothstep(dy,.11*height,.28*height);
+        }
       }
+      point = { islands: [], sky: 1-.54*Math.min(1,shadow/12), cover: Math.min(1,overhead/9) };
+      points.set(key, point);
     }
-    let exposure = 1-.54*Math.min(1,shadow/12);
+    let exposure = point.sky;
+    if (orchard && green >= r && leaf) exposure *= 1-.48*point.cover;
     if (id === 'tree-fir' && leaf) {
       // The top cone (#689449) runs through nine exposed sprays
       // (#568548). Its long faces have no samples at that crossing,
@@ -77,19 +91,17 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     }
     lightField.setXYZ(i,exposure,Number(blossom),Number(wood));
     face.fromBufferAttribute(n, i);
-    const cluster = normals.get(key);
-    const match = cluster?.find(v => v.dot(face) > .55 * v.length());
+    const match = point.islands.find(v => v.dot(face) > .55 * v.length());
     if (match) joined.push(match.add(face));
     else {
       const first = face.clone();
       joined.push(first);
-      if (cluster) cluster.push(first);
-      else normals.set(key, [first]);
+      point.islands.push(first);
     }
   }
   // Normalise each smoothing island once. Matching corners can then
   // share vertex work even when their original facet normals differed.
-  for (const cluster of normals.values()) for (const sum of cluster) sum.normalize();
+  for (const { islands } of points.values()) for (const sum of islands) sum.normalize();
   for (let i = 0; i < p.count; i++) {
     face.copy(joined[i]!);
     n.setXYZ(i, face.x, face.y, face.z);
