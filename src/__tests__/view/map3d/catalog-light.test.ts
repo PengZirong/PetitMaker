@@ -8,7 +8,8 @@ import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { loadModels } from '../../../view/map3d/models/registry';
 
 const ids = ['facility-station','decoration-sprouting-star-large-planter',
-  'decoration-stone-garden-mossy-rock','decoration-moonlit-crane-plum-pavilion'];
+  'decoration-stone-garden-mossy-rock','decoration-moonlit-crane-plum-pavilion',
+  'furniture-park-bench','greenery-colorful-daisy-box','furniture-daisy-flower-stand'];
 
 function compile(mat: THREE.Material) {
   const shader = { ...THREE.ShaderLib.lambert,uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];

@@ -122,22 +122,51 @@ const floral = /* glsl */ `
   outgoingLight += vec3(.26,.144,.038)*glow*glow;
 `;
 
-// Fourteen pale slats carry fibres across the stream. The slim
-// uprights reflect light along the vertical axis instead.
+// All 14 planks terminate at z = ±.44, including the five darker ones.
+// Both rows of uprights straddle ±.43 and are either .064 or .043 deep.
+// The tag is constant on each triangle. It never depends on the albedo,
+// viewing angle, world rotation or calibration of the span.
+const gardenTag = /* glsl */ `
+  float depthZ = abs(position.z);
+  float halfDepth = abs(depthZ-.43);
+  bool slat = abs(depthZ-.44)<.0003;
+  bool post = min(abs(halfDepth-.032),abs(halfDepth-.0215))<.0003;
+  vTimber = vec3(slat ? 1. : post ? 2. : 0.,length(instanceMatrix[0].xyz),length(instanceMatrix[2].xyz));
+`;
+
 const garden = /* glsl */ `
+  // Map the grain across each timber in cell units. Deck boards run
+  // along local Z, posts along Y, rails and lower braces along X.
   float across = p.x*14.+7.;
   float board = floor(across);
-  float edge = abs(fract(across)-.5);
-  float near = 1.-smoothstep(.07,.34,fwidth(across));
-  bool deck = abs(p.z)<.441 && c.r>.5 && abs(dot(normal,viewMatrix[1].xyz))>.48;
-  float coord = deck ? across*3.+.09*sin(p.z*11.+board) : 60.*(p.x+p.z)+.19*sin(p.y*12.);
-  float grain = sin(6.283*coord)*(.55+.45*cos(8.1*coord));
-  outgoingLight *= 1.+near*.127*grain;
+  float offset = fract(across)-.5;
+  float along, width, seed;
+  bool deck = vTimber.x>.5 && vTimber.x<1.5;
+  bool upright = vTimber.x>1.5;
   if (deck) {
-    outgoingLight *= 1.+.18*near*smoothstep(.37,.485,edge);
-  } else if (c.r>.5) {
+    along = p.z*vTimber.z;
+    width = offset*vTimber.y/14.;
+    seed = fract(board*.618+.27);
+  } else if (upright) {
+    along = p.y;
+    width = dot(p.xz,vTimber.yz);
+    seed = .36;
+  } else {
+    // Follow the actual rise of the two outer slopes on the handrail.
+    float drop = max(0.,abs(p.x)-.28)*(1.544/.7975);
+    along = p.x*vTimber.y;
+    width = p.y+drop+p.z*vTimber.z;
+    seed = .68;
+  }
+  float fibre = width*48.+seed*9.+.72*sin(along*4.+width*13.+seed*11.);
+  float resolve = 1.-smoothstep(.015,.059,length(fwidth(p*vec3(vTimber.y,1.,vTimber.z))));
+  outgoingLight *= 1.+resolve*(.114*sin(fibre)+.049*sin(fibre*1.62+seed));
+  if (deck) {
+    float lip = smoothstep(.392,.474,abs(offset));
+    outgoingLight *= 1.+.22*resolve*lip;
+  } else if (upright) {
     float foot = abs(across-7.)>6. ? 0. : .427;
-    outgoingLight *= .71+.33*smoothstep(foot,foot+.15,p.y);
+    outgoingLight *= .61+.42*smoothstep(foot,foot+.15,p.y);
   }
 `;
 
@@ -165,6 +194,12 @@ export function stockLight(
     const varying = 'varying vec3 vStockLocal;\n';
     shader.vertexShader = varying+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nvStockLocal = position;');
+    if (response===garden) {
+      const timber = 'varying vec3 vTimber;\n';
+      shader.vertexShader = timber+shader.vertexShader.replace('vStockLocal = position;',
+        'vStockLocal = position;\n{'+gardenTag+'}');
+      shader.fragmentShader = timber+shader.fragmentShader;
+    }
     if (response===bonfire) {
       shader.uniforms.uStockBreeze = breeze;
       shader.fragmentShader = 'uniform vec2 uStockBreeze;\n'+shader.fragmentShader;

@@ -20,6 +20,20 @@ it('matches the actual thirteen cross-logs, six frame logs and five pieces of ki
   expect(logs).toHaveLength(13);
   for (const [i,p] of logs.entries()) expect(p.pos[0]).toBeCloseTo((i-6)/13,3);
   expect(bridge.filter(p=>p.color==='#c5a36c')).toHaveLength(26);
+  const garden = getSpec('bridge-light-wood')!.parts;
+  const materials = new Set<string>();
+  const groups = [0,0,0];
+  for (const part of garden) {
+    const ends = [-1,1].map(sign=>Math.abs(part.pos[2]+sign*part.size[2]/2));
+    const tags = ends.map(z=>Math.abs(z-.44)<.0003 ? 1 :
+      Math.min(Math.abs(Math.abs(z-.43)-.032),Math.abs(Math.abs(z-.43)-.0215))<.0003 ? 2 : 0);
+    expect(tags[0]).toBe(tags[1]);
+    const tag = tags[0]!;
+    groups[tag] = groups[tag]! + 1;
+    if (tag===1) materials.add(part.color);
+  }
+  expect(groups).toEqual([10,14,14]);
+  expect(materials.size).toBeGreaterThan(1);
   const frame = getSpec('decoration-wildwood-bonfire')!.parts;
   expect(frame.filter(p=>p.size[1]===1.84)).toHaveLength(6);
   expect(frame.filter(p=>p.seg===5)).toHaveLength(5);
@@ -43,6 +57,11 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     expect(variant.flatShading).toBe(source.flatShading);
     const shader = compile(variant);
     programs.add(variant.customProgramCacheKey());
+    if (id==='bridge-light-wood') {
+      expect(shader.vertexShader).toContain('vTimber = vec3(slat');
+      expect(shader.fragmentShader).toContain('bool deck = vTimber.x');
+      expect(shader.fragmentShader).not.toContain('&& c.r>.5 &&');
+    }
     if (bridge) {
       expect(shader.vertexShader).toContain('abs(cameraPosition-middle)-extent');
       expect(shader.vertexShader).not.toContain('aObjFade.w * fadeScale');

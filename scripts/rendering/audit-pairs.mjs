@@ -31,7 +31,7 @@ try{
     const folder=join(root,'R'+rounds[i])
     const env={...process.env,EDITOR_URL:urls[i],SCENES:resolve(process.env.SCENES||'artifacts/twelve'),
       WIDTH:'1280',HEIGHT:'720',WARM_SMALL:'1',MODES:'hq',QUALITY:'full',SAMPLES:'1',INTERLEAVE:'1',START_POSED:'1'}
-    const child=fork(resolve('scripts/rendering/capture.mjs'),[folder,selection,'medium'],{cwd,env})
+    const child=fork(new URL('./capture.mjs',import.meta.url),[folder,selection,'medium'],{cwd,env})
     clients.push({folder,child,done:once(child,'exit')})
   }
   for(const [j,key] of [...selection].entries()){
