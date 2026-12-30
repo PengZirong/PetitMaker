@@ -41,9 +41,17 @@ const crownInputs = /* glsl */ `
 `;
 const relief = /* glsl */ `
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
-  vec4 shade = texture2D(uLeafPaint,vBranch.zy) * weights.x
-    + texture2D(uLeafPaint,vBranch.xz) * weights.y
-    + texture2D(uLeafPaint,vBranch.xy) * weights.z;
+  vec3 branch = vBranch;
+  if (vTreeLight.z > .5) {
+    // Follow the grain up the trunk. The long seven-sided cylinders
+    // have no intermediate rings to bend the relief at vertex density.
+    vec2 grain = fract(branch.yy*vec2(1.42,2.03)+branch.xz*vec2(.58,-.47));
+    grain *= 1.-grain;
+    branch.xz += grain*grain*vec2(.54,-.69);
+  }
+  vec4 shade = texture2D(uLeafPaint,branch.zy) * weights.x
+    + texture2D(uLeafPaint,branch.xz) * weights.y
+    + texture2D(uLeafPaint,branch.xy) * weights.z;
   float paintLight = mix(mix(shade.r,shade.a,vLeafPaint.y),shade.g,vTreeLight.y) * 1.91;
   float shelter = vTreeLight.x;
   // The lower conifer tiers face away from the sky. Lift exposed
@@ -56,10 +64,11 @@ const relief = /* glsl */ `
 
   // Retain reflected sky underneath the canopy and bounce from the
   // ground on sheltered wood. Leaf occlusion must not blacken the bark.
-  outgoingLight *= mix(.78,1.23,shelter) * mix(1.,shade.b*1.97,vTreeLight.z);
+  float grainLight = shade.b*1.97 + .44*(shade.r-.52);
+  outgoingLight *= mix(.78,1.23,shelter) * mix(1.,grainLight,vTreeLight.z);
   // Diffuse return through gaps underneath the crown. Use the bark
   // channel already sampled in rest space, even in dense groves.
-  float bounce = .29+.66*smoothstep(.42,.69,shade.b);
+  float bounce = .32+.91*smoothstep(.83,1.34,grainLight);
   outgoingLight += reflectedLight.indirectDiffuse * (bounce*vTreeLight.z-.23*(1.-shelter));
   outgoingLight = max(vec3(0.),outgoingLight);
   // Keep the down-facing edges of a tier from emitting an unbroken
@@ -74,7 +83,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v18-' + Number(!!fade) + '-' + Number(catalog);
+  mat.customProgramCacheKey = () => 'vegetation-v19-' + Number(!!fade) + '-' + Number(catalog);
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -98,7 +107,15 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       vec2 plant = instanceMatrix[3].xz;
       float variant = fract(sin(dot(plant, vec2(78.233, 12.9898))) * 4375.545);
       vLeafPaint = aLeafPaint + vec3(variant, .57 * variant, 0.0);
-      ${catalog ? 'vLeafPaint.x = .16*(variant-.5);' : ''}
+      ${catalog ? /* glsl */ `
+      // Vary the open side of each crown. Anchor the broad lighting
+      // gradient to the tree in its rest pose, independent of view,
+      // instance order and wind. The small flutter rides on top.
+      vec2 opening = fract(plant*vec2(.371,.243)+variant*vec2(.73,1.29))-.5;
+      float flank = dot(position.xz,opening) + 2.8*aFlex - .116;
+      float gapLight = smoothstep(-.37,.37,flank)-.5;
+      vLeafPaint.x = .38*(variant-.5) + .39*gapLight;
+      ` : ''}
       vec2 drift = vec2(0.);
       if (uWind > 0.0 && aFlex > 0.) {
         ${windBasis}
@@ -207,11 +224,17 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       }
       `}
       float bloom = ${catalog ? 'vTreeLight.y' : 'step(.5, -vLeafPaint.z)'};
-      float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
-      float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
-      outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
-        vFoliage * uSnowDust * powdered);
-      outgoingLight *= mix(1.0, paintLight, max(0.0, vLeafPaint.z) * (1.0 - .68 * uSnowDust * powdered));
+      float leaf = max(0.0,vLeafPaint.z);
+      float reliefWeight = leaf;
+      if (uSnowDust > 0.) {
+        float deposit = dot(normal,viewMatrix[1].xyz) + .27 * (paintLight - 1.0);
+        float powdered = (1.0 - bloom) * smoothstep(.54,.82,deposit);
+        outgoingLight = mix(outgoingLight,vec3(.69,.80,.91) * (.69+.28*powdered),
+          vFoliage * uSnowDust * powdered);
+        reliefWeight *= 1.0 - .68 * uSnowDust * powdered;
+        leaf *= 1.0 - uSnowDust * powdered;
+      }
+      outgoingLight *= mix(1.0, paintLight, reliefWeight);
       outgoingLight += .084 * bloom * diffuseColor.rgb * transmission;
       vec3 eyeDir = normalize(vViewPosition);
       float rim = 1.0 - abs(dot(normal, eyeDir));
@@ -223,7 +246,6 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         vec3 transmitted = diffuseColor.rgb * directLight.color * transmission;
         outgoingLight += bloom * transmitted * (.023 + .114 * through) * vec3(1.,.752,.58);
         float forward = smoothstep(-.55,.8,-dot(eyeDir,sunDir));
-        float leaf = max(0.0,vLeafPaint.z) * (1.0-uSnowDust*powdered);
         // The stock blossom surface carries the leaf motion mask too.
         // Do not add a second full warm lobe below a pink flower.
         ${catalog ? 'transmitted *= 1.-.74*bloom;' : ''}

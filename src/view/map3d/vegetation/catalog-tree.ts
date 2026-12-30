@@ -21,6 +21,7 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
   // branch distinguish a sheltered joint from an exposed leaf tip.
   const width = 32;
   const cell = Math.max(max.x-min.x, max.z-min.z, .01) / (width-1);
+  const radius = .5 * (width-1) * cell;
   const canopy = new Float32Array(width*width).fill(min.y);
   for (let i = 0; i < p.count; i++) {
     const col = Math.round((p.getX(i)-min.x)/cell), row = Math.round((p.getZ(i)-min.z)/cell);
@@ -92,6 +93,16 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
   for (let i = 0; i < p.count; i++) {
     face.copy(joined[i]!);
     n.setXYZ(i, face.x, face.y, face.z);
+    if (id === 'tree-ginkgo' && light.getZ(i) > 0) {
+      // The lower fans extend just beyond the dome above them. Vertical
+      // sky taps miss its obstruction of the upper hemisphere. Use the
+      // joined normal here so the shading still shares indexed corners.
+      const x = p.getX(i), z = p.getZ(i), t = (p.getY(i)-min.y)/height;
+      const lip = THREE.MathUtils.smoothstep((x*x+z*z)/(radius*radius),.28,.79);
+      const cover = 1-THREE.MathUtils.smoothstep(t,.59,.76);
+      const shade = .68*lip*cover*THREE.MathUtils.smoothstep(face.y,.08,.71);
+      lightField.setX(i,lightField.getX(i)*(1-shade));
+    }
   }
   g.setAttribute('aFlex', new THREE.BufferAttribute(bend, 1));
   g.setAttribute('aLeafPaint', light);

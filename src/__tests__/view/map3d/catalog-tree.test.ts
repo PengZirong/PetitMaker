@@ -81,6 +81,31 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   material.dispose();
 });
 
+it('shades the lower ginkgo fans without changing the crown top, wood, motion or indexing', async () => {
+  await loadModels(['tree-ginkgo']);
+  const source = modelGeometry('tree-ginkgo')!;
+  const tree = catalogTree(source,'tree-ginkgo');
+  const generic = catalogTree(source,'generic');
+  const sky = tree.getAttribute('aTreeLight'), before = generic.getAttribute('aTreeLight');
+  const p = source.getAttribute('position'), n = tree.getAttribute('normal');
+  const {min,max} = tree.boundingBox!;
+  let shaded = 0, clear = 0;
+  for (let i = 0; i < sky.count; i++) {
+    const t = (p.getY(i)-min.y)/(max.y-min.y);
+    if (t >= .76 || sky.getZ(i) === 1 || n.getY(i) <= .08) {
+      if (sky.getX(i) === before.getX(i)) clear++;
+      else throw new Error('exposure changed outside the ginkgo shelves');
+    }
+    if (sky.getX(i) < .6*before.getX(i)) shaded++;
+  }
+  expect(shaded).toBeGreaterThan(0);
+  expect(clear).toBeGreaterThan(0);
+  expect(tree.getAttribute('aFlex').array).toEqual(generic.getAttribute('aFlex').array);
+  expect(tree.index?.array).toEqual(generic.index?.array);
+  tree.dispose();
+  generic.dispose();
+});
+
 it.each(['tree-peach', 'tree-mango', 'tree-flame', 'tree-avocado'])(
   'keeps the actual %s trunk and upper branches opaque while the crown filters light', async id => {
     await loadModels([id]);
@@ -115,9 +140,28 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   const groups = new Map([[mesh.name,group]]);
   const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
   const state = makeState();
-  const update = (trees: boolean, remodel = false) => layer.update(state,groups,new THREE.Vector3(),12,
-    { trees, remodel, wind:true, grass:false });
+  const update = (trees: boolean, remodel = false, snow = false) => layer.update(state,groups,new THREE.Vector3(),12,
+    { trees, remodel, snow, wind:true, grass:false });
   update(true);
+  const lit = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+  mesh.material.onBeforeCompile(lit,{} as THREE.WebGLRenderer);
+  expect(lit.vertexShader).toContain('vec2 plant = instanceMatrix[3].xz');
+  expect(lit.vertexShader).toContain('dot(position.xz,opening)');
+  expect(lit.vertexShader).not.toContain('vColor.rgb *=');
+  expect(lit.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
+  const snow = lit.fragmentShader.match(/if \(uSnowDust > 0\.\) \{([^}]*)\}/);
+  expect(snow?.[1]).toContain('float deposit');
+  expect(snow?.[1]).toContain('float powdered');
+  expect(snow?.[1]).toContain('leaf *=');
+  const shared = lit.fragmentShader.slice((snow?.index ?? 0) + (snow?.[0].length ?? 0));
+  expect(shared).toContain('mix(1.0, paintLight, reliefWeight)');
+  expect(shared).toContain('vec3 transmitted');
+  expect(shared).toContain('rim * rim * transmission');
+  expect(lit.uniforms.uSnowDust!.value).toBe(0);
+  update(true,false,true);
+  expect(lit.uniforms.uSnowDust!.value).toBe(1);
+  update(true);
+  expect(lit.uniforms.uSnowDust!.value).toBe(0);
   const depth = mesh.customDepthMaterial!;
   expect(depth).toBeInstanceOf(THREE.MeshDepthMaterial);
   const shader = { ...THREE.ShaderLib.depth, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
