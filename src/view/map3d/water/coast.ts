@@ -253,10 +253,24 @@ if (vGridW.y < .09 && uLand.y > 0.) {
     // Geometry coverage determines the mix. Grain modulates light alone.
     float sand = smoothstep(-.078 - coastPixel, .235 + coastPixel, limit);
     vec3 mixed = mix(vec3(${grassTint.join(',')}),vec3(${sandTint.join(',')}),sand);
-    diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
+    // Across the centre both source triangles must receive identical
+    // light. Share the blade field too, and assign the fully covered
+    // result directly to avoid rounding a blend with zero weight.
     float seamLight = mix(.56,.94,sand) * (1.+fineScale*(.11*(grainTone-.5)+.18*(tips-.5)));
-    landGain = mix(landGain,seamLight,overlap);
-    sandShare = mix(sandShare,sand,overlap);
+    float seamShade = (1.-sand) * fineScale * (.64*(grainTone-.5)+.44*(tips-.5));
+    if (overlap == 1.) {
+      diffuseColor.rgb = mixed;
+      landGain = seamLight;
+      bladeShade = seamShade;
+      grassShare = 1.-sand;
+      sandShare = sand;
+    } else {
+      diffuseColor.rgb = mix(diffuseColor.rgb,mixed,overlap);
+      landGain = mix(landGain,seamLight,overlap);
+      bladeShade = mix(bladeShade,seamShade,overlap);
+      grassShare = mix(grassShare,1.-sand,overlap);
+      sandShare = mix(sandShare,sand,overlap);
+    }
   }
   // Foamy collars climb the wet flank but leave the dry rock caps visible.
   if (beach > -.1 && beach < 1.18 && sandShare == 0. && diffuseColor.b > diffuseColor.r &&

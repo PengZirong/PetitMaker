@@ -63,8 +63,8 @@ const sideReturn = /* glsl */ `
   // blend so the filter goes to zero over exposed sand, rock and clay.
   vec3 paint = diffuseColor.rgb;
   float green = paint.g - max(paint.r,paint.b);
-  if (green > 0. && uLand.y > 0. && vColor.g > max(vColor.r,vColor.b)) {
-    float canopy = smoothstep(.0,.18,green) * smoothstep(.18,.76,paint.g);
+  if (green > 0. && uLand.y > 0. && grassShare > 0.) {
+    float canopy = grassShare * smoothstep(.0,.18,green) * smoothstep(.18,.76,paint.g);
     vec3 through = paint / max(.02,paint.g);
     vec3 absorbed = (1. - through) * canopy;
     reflectedLight.directDiffuse *= 1. - absorbed * (.78 - .32 * bladeShade);
@@ -125,6 +125,7 @@ if (grass || diffuseColor.r > diffuseColor.b) {
   }
 }
 if (grass) {
+  grassShare = 1.;
   // The combined perturbation cannot exceed .17. Dry lawns and the
   // negative landing heights on a cliff never reach the .42 threshold.
   float damp = 0.;
