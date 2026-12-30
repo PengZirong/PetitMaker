@@ -147,7 +147,10 @@ export function detailedModel(key: string, compact = false, remodel = false): TH
   basket?.(geo);
   glass?.(geo);
   shingles?.(geo);
-  if (isCabin) cabinShade(geo);
+  if (isCabin) {
+    geo.userData.cabinLanding = true;
+    cabinShade(geo);
+  }
   if (id==='furniture-park-bench') benchEdges(geo);
   if (id === PLANTER) glazePlanter(geo);
   if (remodel && id === 'furniture-food-stall') smoothProduce(geo,parts);

@@ -523,11 +523,12 @@ export class MapRenderer3D implements ViewSettingsTarget {
     // decision so the first still and subsequent motion use the same lens.
     this.cam.fitNear(this.ceiling());
     this.floating?.update(this.instances.groups, this.profile.wind && this.profile.trees && !isMotionReduced());
+    // Select the active mesh before projecting variant-specific contacts.
+    this.assets?.setBreeze(this.streamTime.value, this.profile.wind && !this.lite && !isMotionReduced());
+    this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position, this.camera.fov, this.profile.remodel);
     this.contacts?.setBreeze(this.streamTime.value, !this.lite && this.profile.wind && this.profile.trees && !isMotionReduced());
     this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
       this.profile.environment === 'night');
-    this.assets?.setBreeze(this.streamTime.value, this.profile.wind && !this.lite && !isMotionReduced());
-    this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position, this.camera.fov, this.profile.remodel);
     if (this.vegetation) {
       const options = this.vegetationOptions;
       const distance = this.controls.getDistance();

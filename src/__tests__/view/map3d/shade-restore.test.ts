@@ -181,8 +181,14 @@ it('follows the cabin door under rotation and separates the ground plinth from t
   const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 1);
   mesh.setMatrixAt(0,new THREE.Matrix4().makeRotationY(Math.PI/2).setPosition(5,1,3));
   const group = {mesh, geo, capacity:1, isModel:true, instances:[], boundsStale:false};
-  contacts.update(new Map([['m:building-pine-cabin',group]]),new THREE.Vector3(),true);
+  const groups = new Map([['m:building-pine-cabin',group]]);
+  contacts.update(groups,new THREE.Vector3(),true);
   const batch = scene.children[0] as THREE.InstancedMesh;
+  expect(batch.count).toBe(1);
+  const alternate = geo.clone();
+  alternate.userData.cabinLanding = true;
+  mesh.geometry = alternate;
+  contacts.update(groups,new THREE.Vector3(),true);
   expect(batch.count).toBe(2);
   const landing = new THREE.Matrix4(), base = new THREE.Matrix4();
   batch.getMatrixAt(0,landing);
@@ -191,6 +197,10 @@ it('follows the cabin door under rotation and separates the ground plinth from t
   expect(base.elements[12]).toBeCloseTo(5+.5);
   expect(base.elements[13]).toBeGreaterThan(1.02);
   expect(Math.abs(base.elements[2])).toBeCloseTo(3+1.06);
+  mesh.geometry = geo;
+  contacts.update(groups,new THREE.Vector3(),true);
+  expect(batch.count).toBe(1);
+  alternate.dispose();
   contacts.dispose();
   mesh.dispose();
   mesh.material.dispose();

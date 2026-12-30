@@ -354,7 +354,7 @@ export class ContactLayer {
           mesh.setMatrixAt(mesh.count++,this.world);
           group.mesh.getMatrixAt(i, this.world);
         }
-        if (cabin && mesh.count + 1 < mesh.instanceMatrix.count) {
+        if (cabin && group.mesh.geometry.userData.cabinLanding && mesh.count + 1 < mesh.instanceMatrix.count) {
           // Project in the entrance's local frame, including after rotation.
           this.kind.setX(mesh.count,14);
           this.world.multiply(this.landing);
