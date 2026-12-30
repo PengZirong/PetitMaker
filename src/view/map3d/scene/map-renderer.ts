@@ -835,6 +835,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Remesh every chunk an edit dirtied — called once per rendered frame, so a
    *  multi-command stroke coalesces. Refreshes the frozen shadow map once. */
   private flushTerrainDirty(): void {
+    this.terrain.prepareSteps(this.instances.parkSteps, this.instances.stepRevision);
     const remeshed = [...this.terrain.dirty];
     if (!this.terrain.flush()) return;
     this.arrows.flush(this.meshState(), this.hiddenLayers);

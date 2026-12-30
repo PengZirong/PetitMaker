@@ -4,7 +4,7 @@
  * three's per-mesh frustum culling applies chunk-wise.
  */
 import * as THREE from 'three';
-import type { GridState, MapTemplate } from '../../../core/model/types';
+import type { GridState, MapTemplate, PlacedObject } from '../../../core/model/types';
 import { BUCKET_SIZE, bucketCounts } from '../../../core/grid/buckets';
 import { chunkKey } from '../../../core/grid/rect';
 import { chunkNumberCells, setNumberLabelStyle, drawNumberLabel, NUMERAL_LOOK } from '../../shared/terrain/number-cells';
@@ -13,6 +13,7 @@ import { buildSeaFrame } from '../geometry/terrain/terrain-ground';
 import { chunkNumberQuads } from '../geometry/terrain/passive-geometry';
 import type { MeshData } from '../geometry/types';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
+import { StairSeats } from '../geometry/terrain/stair-seats';
 import { CoastField } from '../water/coast';
 import { fallField, waterField } from '../water/fields';
 import { waterControls, type WaterOptions } from '../water/material';
@@ -140,6 +141,17 @@ export class TerrainLayer3D {
     waterControls(this.wetMat).value.copy(this.waterFlags);
     if (this.fallMat) waterControls(this.fallMat).value.copy(this.waterFlags);
     if (this.outerWater) waterControls(this.outerWater.material).value.copy(this.waterFlags);
+  }
+
+  private readonly seats = new StairSeats();
+  private stepRevision = -1;
+
+  /** Called before snapshotting the dirty set. Never scan the map, including
+   * during camera moves, and recheck support only on edits or profile changes. */
+  prepareSteps(stairs: ReadonlyMap<string,PlacedObject>, revision: number): void {
+    if (this.stepRevision === revision && !this.dirty.size) return;
+    this.stepRevision = revision;
+    this.seats.update(this.host.meshState(), this.fallMat ? stairs.values() : [], this.host.hiddenLayers(), this.dirty);
   }
 
   private bevel = true;
@@ -281,6 +293,7 @@ export class TerrainLayer3D {
     const sheets: FallSheet[] = [];
     const onFall = this.fallMat && this.waterFlags.z ? (sheet: FallSheet) => sheets.push(sheet) : undefined;
     const { solid, ground, water, fall, under } = buildChunkTerrain(state, cx, cy, !!this.fallMat && this.bevel, !!this.fallMat, onFall);
+    if (this.fallMat) this.seats.apply(solid,key);
     const wet = water.positions.length + fall.positions.length > 0;
     if (wet) this.wetChunks++;
     const entry: TerrainChunk = { wet, meshes: [], geometries: [], numbers: null };
