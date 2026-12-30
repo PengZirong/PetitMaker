@@ -114,7 +114,7 @@ for(const map of maps){
  })
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
- const sequence=views==='waterline'?[{K:'side',L:'medium',D:'pier'}[map]]:views==='study' ? ({B:['player','entry','approach'],D:['inlet','ramp']}[map]) : views.split(',')
+ const sequence=views==='audit' ? ['medium',...('ABCD'.includes(map)?['player']:['focus','side'])] : views==='waterline'?[{K:'side',L:'medium',D:'pier'}[map]]:views==='study' ? ({B:['player','entry','approach'],D:['inlet','ramp']}[map]) : views.split(',')
  if(process.env.COAST_DETAILS && map==='D')sequence.push('pier','surf')
  if(process.env.DETAILS && map==='B')sequence.push('house')
  if(process.env.DETAILS && map==='D')sequence.push('shore')
@@ -163,7 +163,7 @@ for(const map of maps){
  if(mode!=='classic')await page.evaluate(async()=>{
    const s=liveScene()
    if (!s.assets?.settle) return
-   s.assets.update(s.instances.groups,s.lite?100:s.controls.getDistance(),s.camera.position,s.camera.fov)
+   s.assets.update(s.instances.groups,s.lite?100:s.controls.getDistance(),s.camera.position,s.camera.fov,s.profile.remodel)
    await s.assets.settle()
  })
  // Archive warmup can use a smaller window. Resize the renderer and its
@@ -190,7 +190,28 @@ for(const map of maps){
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
  },count)
- const data=await snapshot(Number(process.env.SAMPLES||3))
+ const data=await snapshot(views==='audit' && (view!=='medium'||mode!=='hq') ? 1 : Number(process.env.SAMPLES||3))
+ if(views==='audit')data.inventory=await page.evaluate(async()=>{
+   const s=liveScene()
+   const counts={}
+   for(const o of store.getState().gridState.objects.values())counts[o.catalogId]=(counts[o.catalogId]??0)+1
+   const meshes=Object.fromEntries([...s.instances.groups].map(([k,{mesh,geo}])=>{
+     const g=mesh.geometry
+     const exact=name=>{
+       const a=geo.getAttribute(name)?.array,b=g.getAttribute(name)?.array
+       return a===b || !!(a && b && a.length===b.length && a.every((v,i)=>v===b[i]))
+     }
+     const sameSource=g===geo
+     if(s.profile.remodel===false){
+       if(k.startsWith('m:tree-') && !(exact('position') && exact('color')))throw Error('Tree source changed: '+k)
+       if(['m:decoration-stone-garden-mossy-rock','m:decoration-sprouting-star-large-planter','m:facility-station','m:decoration-moonlit-crane-plum-pavilion'].includes(k.split(/[|:]/).slice(0,2).join(':'))
+         && !sameSource)throw Error('Unexpected replacement: '+k)
+     }
+     return [k,{name:mesh.name,count:mesh.count,vertices:g.attributes.position.count,material:mesh.material.type,
+       sameSource,positions:exact('position'),colors:exact('color')}]
+   }))
+   return {counts,meshes}
+ })
  const {png,...metrics}=data
  const base=out+'/'+map+'-'+view+'-'+mode
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
@@ -205,6 +226,13 @@ for(const map of maps){
    if(!layer || !s.profile.trees)return
    const {treeDetail}=await import('/src/view/map3d/vegetation/trees.ts')
    const d=s.controls.getDistance()
+   if(s.profile.remodel===false){
+     for(const [key,group] of s.instances.groups){
+       if(!key.startsWith('m:tree-')||!group.mesh.count)continue
+       if(layer.catalog.get(group.geo)!==group.mesh.geometry)throw Error('Catalog tree missing: '+key)
+     }
+     return
+   }
    const detail=treeDetail(s.lite?Math.max(35,d):d*(s.profile.ultra ? .62 : 1))
    layer.range.reset()
    for(const [key,group] of s.instances.groups){
