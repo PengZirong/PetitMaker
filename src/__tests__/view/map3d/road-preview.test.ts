@@ -72,8 +72,8 @@ it.each([
   expect(returned.fragmentShader).not.toContain('uRoadTime');
   expect(returned.uniforms.uRoadTime).toBe(clock);
   clock.value = 2;
-  expect(hq.uniforms.uRoadTime.value).toBe(2);
-  expect(returned.uniforms.uRoadTime.value).toBe(2);
+  expect(hq.uniforms.uRoadTime?.value).toBe(2);
+  expect(returned.uniforms.uRoadTime?.value).toBe(2);
   mat.dispose();
   texture.dispose();
 });
