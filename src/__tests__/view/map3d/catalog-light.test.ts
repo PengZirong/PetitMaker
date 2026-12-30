@@ -146,6 +146,22 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect((u.uHomePanes!.value as THREE.Color[])[0]).toEqual(new THREE.Color(model.parts[paneIndex]!.color));
     expect((u.uHomeLamp!.value as THREE.Vector3).y).toBe(lamp===undefined ? 0
       : model.parts[lamp]!.pos[1]+model.parts[lamp]!.size[1]/2);
+    const door = u.uDoorFaces!.value as THREE.Vector2;
+    expect(door.x).toBeGreaterThanOrEqual(0);
+    expect(door.y).toBeGreaterThan(door.x);
+    expect(door.y).toBeLessThanOrEqual(position.count);
+    const caps = u.uCapFaces!.value as THREE.Vector4;
+    const porch = u.uLampFaces!.value as THREE.Vector4;
+    expect(porch.w>0,id).toBe(lamp!==undefined);
+    expect(caps.w>0,id).toBe(leaves===23);
+    for (const part of [caps,porch]) {
+      const limits = part.toArray();
+      expect(limits).toEqual([...limits].sort((a,b)=>a-b));
+      for (const limit of limits) {
+        expect(limit%3).toBe(0);
+        expect(limit).toBeLessThanOrEqual(position.count);
+      }
+    }
     const bands = (u.uHomeBands!.value as THREE.Vector3[]).filter(b=>b.y>b.x);
     expect(bands.length).toBeGreaterThan(0);
     expect(bands.reduce((sum,b)=>sum+b.z*(b.y-b.x)/48,0)).toBe(leaves);
