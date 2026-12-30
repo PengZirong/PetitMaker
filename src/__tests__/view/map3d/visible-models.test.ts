@@ -162,6 +162,9 @@ it('reuses a stationary selection until a lens, world transform, slot or bound c
   const { camera, group, mesh, draw } = fixture();
   writeMatrix(group, 2, moved(-2));
   writeMatrix(group, 14, moved(2));
+  // Measure selection independently of Three's one-time sort sphere pass,
+  // which now runs before packing. Cold bounds are tested above.
+  mesh.computeBoundingSphere();
   const reads = vi.spyOn(mesh, 'getMatrixAt');
   expect(draw()).toHaveLength(4);
   expect(reads).toHaveBeenCalledTimes(16);
