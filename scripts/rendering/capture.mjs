@@ -246,6 +246,23 @@ for(const map of maps){
    }))
    return {counts,meshes,strict}
  },!!process.env.STRICT_CATALOG)
+ const compareControl=async(kind,reference)=>{
+   for(const k of ['calls','triangles','matrix','projection']){
+     if(JSON.stringify(reference[k])!==JSON.stringify(data[k]))throw Error(kind+' control changed '+k)
+   }
+   const {default:sharp}=await import('sharp')
+   const [a,b]=await Promise.all([reference.png,data.png].map(p=>sharp(Buffer.from(p.split(',')[1],'base64')).removeAlpha().raw().toBuffer()))
+   if(a.length!==data.width*data.height*3||a.length!==b.length)throw Error('Invalid '+kind+' control')
+   let changed=0,maxError=0
+   for(let i=0;i<a.length;i+=3){
+     const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))
+     changed+=Number(d!==0)
+     maxError=Math.max(maxError,d)
+   }
+   data[kind]={batches:reference.chunks,changed,maxError,pixels:a.length/3}
+   console.log(kind.toUpperCase(),map,view,data[kind])
+   if(changed)writeFileSync(out+'/'+map+'-'+view+'-'+(kind==='inland'?'coast':kind)+'-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
+ }
  // Compare a second rendering with the complete coast hook put back
  // on every inland batch. This draw is outside all benchmark intervals.
  if(process.env.CHECK_INLAND==='1'&&mode==='hq'){
@@ -266,21 +283,7 @@ for(const map of maps){
          triangles:s.presenter.frameTriangles,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements}
      }finally{for(const mesh of selected)mesh.material=layer.inland}
    })
-   for(const k of ['calls','triangles','matrix','projection']){
-     if(JSON.stringify(reference[k])!==JSON.stringify(data[k]))throw Error('Inland control changed '+k)
-   }
-   const {default:sharp}=await import('sharp')
-   const [a,b]=await Promise.all([reference.png,data.png].map(p=>sharp(Buffer.from(p.split(',')[1],'base64')).removeAlpha().raw().toBuffer()))
-   if(a.length!==data.width*data.height*3||a.length!==b.length)throw Error('Invalid terrain control')
-   let changed=0,maxError=0
-   for(let i=0;i<a.length;i+=3){
-     const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))
-     changed+=Number(d!==0)
-     maxError=Math.max(maxError,d)
-   }
-   data.inland={batches:reference.chunks,changed,maxError,pixels:a.length/3}
-   console.log('INLAND',map,view,data.inland)
-   if(changed)writeFileSync(out+'/'+map+'-'+view+'-coast-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
+   await compareControl('inland',reference)
  }
  const {png,...metrics}=data
  if(process.env.SHELF_CONTROL==='1'){
@@ -294,6 +297,30 @@ for(const map of maps){
    writeFileSync(out+'/'+map+'-'+view+'-'+name+'-roads.json',JSON.stringify({sha,map,view,mode:name,...live},null,2))
  }
  if(process.env.CHECK_ROADS==='1'&&view==='medium'&&!process.env.INTERLEAVE)await checkRoads(mode)
+ if(process.env.CHECK_FADE==='1'&&mode==='hq'){
+   if(process.env.INTERLEAVE)throw Error('Separate fade verification from timing')
+   const reference=await page.evaluate(()=>{
+     const s=liveScene(),layer=s.assets
+     if(typeof layer?.catalogOutsideFade!=='function')throw Error('Missing catalog fade selector')
+     const chosen=()=>[...s.instances.groups].filter(([,g])=>g.mesh.count&&g.mesh.visible&&
+       !Array.isArray(g.mesh.material)&&g.mesh.material.customProgramCacheKey().includes('solid-sphere-v1')).map(([k])=>k)
+     const keys=chosen()
+     if(s.renderer.getContext().isContextLost()||s.streamTime.value!==2)throw Error('Invalid fade control state')
+     const own=Object.getOwnPropertyDescriptor(layer,'catalogOutsideFade')
+     try{
+       layer.catalogOutsideFade=()=>false
+       s.renderFrame()
+       if(chosen().length)throw Error('Fade bypass still active')
+       return {chunks:keys.length,keys,png:s.renderer.domElement.toDataURL(),calls:s.presenter.frameCalls,
+         triangles:s.presenter.frameTriangles,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements}
+     }finally{
+       if(own)Object.defineProperty(layer,'catalogOutsideFade',own)
+       else delete layer.catalogOutsideFade
+     }
+   })
+   await compareControl('fade',reference)
+   metrics.fade={...data.fade,keys:reference.keys}
+ }
  writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
  writeFileSync(base+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...metrics},null,2))
  console.log(base,metrics.width,metrics.height,metrics.calls,metrics.fps)

@@ -75,6 +75,13 @@ export default async function inspect() {
     const m = mesh.material, t = m.map, g = mesh.geometry
     const {uv, position, color} = g.attributes
     const r = {triangles:g.index.count/3, program:program(m), cache:m.customProgramCacheKey()}
+    const props=s.renderer.properties.get(m)
+    const active=props?.currentProgram?.program
+    if(active && gl.getProgramParameter(active,gl.LINK_STATUS)){
+      const loc=gl.getUniformLocation(active,'uRoadTime')
+      r.clock={scene:s.streamTime.value,bound:props.uniforms?.uRoadTime===s.streamTime,
+        gpu:loc===null ? null : gl.getUniform(active,loc)}
+    }
     roads.push(r)
     if (!uv || !color || color.itemSize !== 4 || !m.transparent) {
       r.extraSolid = true

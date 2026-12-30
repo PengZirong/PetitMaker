@@ -33,6 +33,14 @@ try {
      const shot=scenes[k].shots[i]
      if(imgs.length!==4||imgs.some((img,t)=>img.src!==shot.files[[0,1,j+2,j+3][t]]||img.naturalWidth!==800))throw Error('Invalid image')
      if(document.querySelectorAll('#reasons details').length!==9||document.querySelectorAll('tr.on').length!==1||!document.querySelector('tr.on').textContent.startsWith('R'+(j+52)))throw Error('Invalid metrics')
+     if(j+52===66){
+      for(const [mode,expected] of [[1,shot.direct],[2,shot.fixed],[0,shot.files[j+3]]]){
+       buttons('modes')[mode].click()
+       const img=document.images[3]
+       await img.decode()
+       if(img.src!==expected||img.naturalWidth!==800||!document.querySelector('#change').textContent.includes('RGB'))throw Error('Invalid mode comparison')
+      }
+     }
      total++
     }
    }

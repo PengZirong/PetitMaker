@@ -13,7 +13,18 @@ assert(Number.isInteger(end)&&end>=63)
 const stem=(round,lens)=>join(root,'visual-regression','audit'+round,lens+'-hq')
 const read=file=>JSON.parse(readFileSync(file+'.json'))
 const results=[]
-for(const [lens,rect,points] of [
+const details=end>=65 ? [
+  ['E-medium',[574,240,677,299],[]],
+  ['C-player',[321,546,368,562],[]],
+  ['B-player',[457,145,481,194],[]],
+  ['G-side',[466,442,507,475],[]],
+  ['D-player',[42,391,158,518],[],'sand'],
+  ['D-player',[294,530,345,565],[],'shade'],
+  ['D-player',[899,369,979,509],[],'tree'],
+  ['I-focus',[763,337,791,391],[],'logs'],
+] : []
+for(const [lens,rect,points,region] of [
+  ...details,
   ['E-focus',[556,262,715,374],[]],
   ['K-focus',[732,126,888,347],[[829,160],[834,160],[839,160],[782,286],[783,286],[782,299],[783,299]]],
   ['K-side',[846,128,1024,472],[]],
@@ -51,12 +62,21 @@ for(const [lens,rect,points] of [
     base=data
     samples.push({n,sha:meta.sha,pixels,mean:sum/pixels,std:Math.sqrt(sum2/pixels-(sum/pixels)**2),
       probes:points.map(([x,y])=>({x,y,rgb:rgb(x,y)}))})
+    if(end>=65 && lens.startsWith('E-')){
+      const [x,first,last]=lens==='E-focus'?[600,301,322]:[610,260,269]
+      let grass=0
+      for(let y=first;y<=last;y++){
+        const [r,g]=rgb(x,y)
+        grass+=Number(g>r+15)
+      }
+      samples.at(-1).stair={x,first,last,grass}
+    }
     inputs.push({input:await img.extract({left,top,width,height}).resize(width*2,height*2,{kernel:'nearest'}).png().toBuffer(),
       left:i*(width*2+4),top:0})
   }
   await sharp({create:{width:width*4+4,height:height*2,channels:3,background:'#102723'}}).composite(inputs)
-    .png().toFile(join(out,lens+'-pair-'+end+'.png'))
-  results.push({lens,rect,samples,changed,maxError})
+    .png().toFile(join(out,lens+(region?'-'+region:'')+'-pair-'+end+'.png'))
+  results.push({lens,region,rect,samples,changed,maxError})
   console.log(lens,changed,maxError,samples.map(s=>[s.mean.toFixed(2),s.std.toFixed(2),s.probes.map(p=>p.rgb[2])]))
 }
 

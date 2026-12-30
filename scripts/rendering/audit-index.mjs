@@ -12,6 +12,7 @@ const visual=join(root,'visual-regression')
 const read=path=>JSON.parse(readFileSync(path+'.json'))
 const reviews=Array.from({length:end-51},(_,i)=>read(join(root,'PetitMaker-R'+(52+i)+'-review')))
 const banks=new Map(reviews.flatMap(x=>x.banks??[]).map(b=>[b.round,b]))
+const patched=end>=66?read(join(root,'catalog-audit','road-clock-66c')):[]
 const scenes=[]
 async function thumb(file,ref=false) {
   const bytes=await sharp(file+'.png').resize(800,450,{fit:ref?'contain':'fill',background:'#102521'})
@@ -45,7 +46,16 @@ for(const key of 'ABCDEFGHIJKL'){
       ids.push(actual.sha)
       files.push(await thumb(file))
     }
-    shots.push({view,ref,ids,files})
+    const direct=end>=66?await thumb(join(visual,'audit66-direct',key+'-'+view+'-hq')):undefined
+    const check=patched.find(x=>x.key===key&&x.view===view)
+    let fixed
+    if(end>=66){
+      const patch=join(visual,'audit66c',key+'-'+view+'-hq')
+      assert.equal(check.sha,read(patch).sha)
+      assert.equal(check.previous,ids[66-51])
+      fixed=await thumb(patch)
+    }
+    shots.push({view,ref,ids,files,direct,fixed,after:check?.after.count})
   }
   const rows=reviews.map(({list,terrain},i)=>{
     const {score,scores,perf,observations,audit,data}=list.find(x=>x.key===key)
@@ -59,7 +69,11 @@ for(const key of 'ABCDEFGHIJKL'){
       check.roads={solid,flags,batches:batches.length,errors:errors.length,changedTransforms:changedTransforms.length}
     }
     const inland=Object.fromEntries(data.filter(x=>x.inland).map(x=>[x.view,x.inland]))
-    return {n:52+i,score,scores,a,b,delta,wins,samples:perf.times.length,classic:classic.median,observations,reverse:perf.reverse,check,inland}
+    const switches=Object.fromEntries(data.filter(x=>x.direct).map(x=>[x.view,{
+      previous:x.direct.previous.changed,switched:x.direct.switched.changed,peak:x.direct.switched.maxError,
+      classic:x.classicPixels,fade:x.fade.changed,batches:x.fade.batches
+    }]))
+    return {n:52+i,switches,score,scores,a,b,delta,wins,samples:perf.times.length,classic:classic.median,observations,reverse:perf.reverse,check,inland}
   })
   scenes.push({key,name,shots,rows})
 }
@@ -76,13 +90,14 @@ button[aria-pressed=true],tr.on{background:#ffda9c;color:#13241e;border-color:tr
 table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:6px 12px;border-bottom:1px solid #36534a}th:first-child,td:first-child{text-align:left}
 section{overflow:auto}summary{cursor:pointer;padding:4px 0}#reasons{margin:12px 0}details p{margin-left:1em}#angle{margin-right:auto}
 @media(max-width:690px){#grid{grid-template-columns:1fr}body{padding-top:12px}button,select{font-size:14px;padding:6px 9px}td,th{padding:5px}}
-#versions{display:flex;gap:4px;flex-wrap:wrap}#proof{color:#d1e6d0}
+#modes,#versions{display:flex;gap:4px;flex-wrap:wrap}#proof{color:#d1e6d0}
 </style>
 <small>PETITMAKER　 /　原始资产复核　 /　12 景 · 32 机位</small>
 <h1>从 R51 到 R${end}</h1>
 <p>原版与两轮高清采用同一份存档、机位和游戏时刻。玩家画面取自其他地图，仅用于观察材质、光照与构图。点击轮次查看对应的上一版。</p>
 <nav id="tabs" aria-label="场景"></nav>
 <header><select id="angle" aria-label="机位"></select><div id="versions"></div></header>
+<div id="path" hidden><div id="modes"></div><small id="change"></small></div>
 <div id="grid"></div><small id="source"></small>
 <h2 id="heading"></h2>
 <section><table><thead><tr><th>轮次</th><th>独立评分</th><th>Classic</th><th>上轮高清</th><th>本轮高清</th><th>中位耗时变化</th><th>本轮更快</th></tr></thead><tbody id="timing"></tbody></table></section>
@@ -93,7 +108,7 @@ section{overflow:auto}summary{cursor:pointer;padding:4px 0}#reasons{margin:12px 
 const scenes=${JSON.stringify(scenes).replaceAll('<','\\u003c')};
 const el=id=>document.getElementById(id);
 const labels={focus:'近景',side:'侧视',player:'玩家构图',medium:'中景'};
-let idx=9,angle=1,round=${end};
+let mode=0,idx=9,angle=1,round=${end};
 function button(target,label,selected,fn){
  const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',selected);b.onclick=fn;target.append(b)
 }
@@ -104,11 +119,19 @@ function show(){
  scene.shots.forEach((s,i)=>el('angle').add(new Option(labels[s.view],i,false,i===angle)));
  el('angle').onchange=e=>{angle=+e.target.value;show()};
  scene.rows.forEach(r=>button(el('versions'),'R'+r.n,r.n===round,()=>{round=r.n;show()}));
+ el('path').hidden=round!==66;
+ if(round===66){
+  const proof=review.switches[shot.view];
+  el('modes').replaceChildren();
+  ['Classic 切高清','直接打开高清','修复后切高清'].forEach((name,i)=>button(el('modes'),name,i===mode,()=>{mode=i;show()}));
+  el('change').textContent='原始 RGB 差异　两种打开方式 '+proof.switched+' 像素，最大通道差 '+proof.peak+'。直开与 R65 差 '+proof.previous+' 像素。修复后与直开差 '+shot.after+' 像素。评分和耗时取自修复前。';
+ }
  el('grid').replaceChildren();
  const titles=['玩家实机 · 异图参考 '+shot.ref,'Classic · 原版','R'+(round-1)+' · 上一版','R'+round+' · 本轮'];
  [0,1,round-50,round-49].forEach((j,i)=>{
   const f=document.createElement('figure'),cap=document.createElement('figcaption'),img=new Image();
-  cap.textContent=titles[i];img.src=shot.files[j];img.alt=scene.name+' '+labels[shot.view]+' '+titles[i];f.append(cap,img);el('grid').append(f)
+  if(i===3&&round===66)titles[i]=['R66 · Classic 切高清','R66 · 直开高清','R66c · 时钟修复后切高清'][mode];
+  cap.textContent=titles[i];img.src=i===3&&round===66?[shot.files[j],shot.direct,shot.fixed][mode]:shot.files[j];img.alt=scene.name+' '+labels[shot.view]+' '+titles[i];f.append(cap,img);el('grid').append(f)
  });
  el('source').textContent='高清渲染提交　'+shot.ids[round-52].slice(0,8)+'　→　'+shot.ids[round-51].slice(0,8);
  el('heading').textContent=scene.name+' · R'+round+'　'+review.score.toFixed(2)+' / 100';
@@ -130,6 +153,10 @@ function show(){
    el('proof').textContent+='　中景道路层 '+batches+' 批，额外实体 '+solid+' 个三角形，异常 '+errors+' 项。物件实例矩阵差异 '+changedTransforms+' 组。'+(flags.length?'扩展检查差异字段 '+flags.join('、')+'。':'');
  }
  if(control)el('proof').textContent+='　'+labels[shot.view]+'将 '+control.batches+' 批内陆地块切回完整岸线着色重绘，'+control.pixels+' 个像素中有 '+control.changed+' 个不同。最大通道差为 '+control.maxError+'。';
+ if(round===66){
+  const proof=review.switches[shot.view];
+  el('proof').textContent+='　恢复 '+proof.batches+' 组目录物件的近镜淡出计算，差异 '+proof.fade+' 像素。R66 Classic 与 R51 Classic 差 '+proof.classic+' 像素。切换模式会使部分道路云影停在旧时刻，单项修复另见报告。';
+ }
  el('repeat').textContent=test?'另批复测，反转进程启动与首对顺序。R'+test.rounds[0]+' 和 R'+test.rounds[1]+' 的中位耗时分别为 '+test.medians.map(n=>n.toFixed(1)).join('、')+' 毫秒。本轮 '+test.comparisons[0].wins+'/'+test.series[0].length+' 次更快。':'';
  el('reasons').replaceChildren();
  review.observations.forEach((o,i)=>{

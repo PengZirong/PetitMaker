@@ -81,7 +81,7 @@ async function metrics(path,baseline){
   const c=baseline&&await sharp(baseline).removeAlpha().raw().toBuffer()
   if(c)assert.equal(c.length,p.length)
   const count=p.length/3,values=new Float32Array(count)
-  let sum=0,m2=0,sat=0,edge=0,shadow=0,green=0,high=0,changed=0
+  let sum=0,m2=0,sat=0,edge=0,shadow=0,green=0,high=0,changed=0,maxError=0,worst
   let black=0
   const hist=Array(16).fill(0)
   for(let i=0;i<count;i++){
@@ -101,10 +101,17 @@ async function metrics(path,baseline){
       if(dx*dx+dy*dy>24*24)edge++
       high+=Math.abs(dx+dy)
     }
-    if(c&&(r!==c[3*i]||g!==c[3*i+1]||b!==c[3*i+2]))changed++
+    if(c&&(r!==c[3*i]||g!==c[3*i+1]||b!==c[3*i+2])){
+      changed++
+      const d=Math.max(Math.abs(r-c[3*i]),Math.abs(g-c[3*i+1]),Math.abs(b-c[3*i+2]))
+      if(d>maxError){
+        maxError=d
+        worst={x:i%w,y:Math.floor(i/w),rgb:[r,g,b],baseline:[...c.subarray(3*i,3*i+3)]}
+      }
+    }
   }
   return {hist,black,luma:sum/count,contrast:Math.sqrt(m2/count-(sum/count)**2),saturation:sat/count,
-    dark:shadow/count,green:green/count,edge:edge/count,high:high/count,changed:c?changed:undefined}
+    dark:shadow/count,green:green/count,edge:edge/count,high:high/count,changed:c?changed:undefined,maxError:c?maxError:undefined,worst}
 }
 const catalog=read(join(stage,'catalog-audit/catalog'))
 const list=[]
@@ -268,7 +275,45 @@ for(const key of selection){
       classicPixels=(await metrics(stock(n)+'.png',stock(51)+'.png')).changed
     }
     const current=read(join(root,'audit'+n,key+'-'+view+'-hq'))
-    const {inland}=current
+    const comparePixels=async(a,b)=>{
+      const {changed,maxError,worst}=await metrics(a,b)
+      return {pixels:current.width*current.height,changed,maxError,worst}
+    }
+    let direct,shelf
+    if(n===66){
+      const path=join(root,'audit66-direct',key+'-'+view+'-hq')
+      const other=read(path)
+      for(const k of ['sha','map','view','mode','objects','time','renderer','width','height','matrix','projection','profile','lite','calls','triangles']){
+        assert.notEqual(current[k],undefined)
+        assert.deepEqual(other[k],current[k],key+' '+view+' direct '+k)
+      }
+      assert.deepEqual(other.fade.keys.slice().sort(),current.fade.keys.slice().sort())
+      direct={previous:await comparePixels(path+'.png',file(n-1)),switched:await comparePixels(file(n),path+'.png'),fade:other.fade}
+    }
+    if(n===65 && 'DL'.includes(key)){
+      const path=join(root,'audit65-shelf-control',key+'-'+view+'-hq')
+      const control=read(path)
+      assert.equal(control.shelfControl,true)
+      for(const k of ['sha','map','view','mode','objects','time','renderer','width','height','matrix','projection','lite','calls','triangles']){
+        assert.notEqual(current[k],undefined)
+        assert.deepEqual(control[k],current[k],key+' '+view+' shelf '+k)
+      }
+      shelf=await comparePixels(file(n),path+'.png')
+    }
+    const {inland,fade}=current
+    if(n===66||fade){
+      assert.equal(current.sha,frame.versions[1])
+      assert.equal(fade.pixels,current.width*current.height)
+      assert(Array.isArray(fade.keys)&&fade.keys.every(k=>k.startsWith('m:')&&!/^m:(bridge|ramp)-/.test(k)))
+      assert.equal(new Set(fade.keys).size,fade.batches)
+      assert(Number.isInteger(fade.changed)&&fade.changed>=0&&fade.changed<=fade.pixels)
+      assert(Number.isInteger(fade.maxError)&&fade.maxError>=0&&fade.maxError<=255)
+      assert.equal(!fade.changed,!fade.maxError)
+      if(fade.changed){
+        const control=join(root,'audit'+n,key+'-'+view+'-fade-control.png')
+        assert.equal((await metrics(file(n),control)).changed,fade.changed)
+      }
+    }
     if(inland || n===63){
       assert.equal(current.sha,frame.versions[1])
       assert.equal(inland.pixels,current.width*current.height)
@@ -281,8 +326,16 @@ for(const key of selection){
         assert.equal((await metrics(file(n),control)).changed,inland.changed)
       }
     }
-    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,inland,stats:await metrics(file(n),file(n-1))})
+    data.push({view,ref:frame.ref,calls:frame.calls,triangles:frame.triangles,classicPixels,inland,shelf,fade,direct,stats:await metrics(file(n),file(n-1))})
   }
+  if(n===66)paintNote+='<p>本轮主图先开 Classic，再切高清。另按 R65 顺序直接打开高清。各机位依次为直接打开两版的差异像素数、本版两种顺序的差异像素数和最大通道差。<br>'+
+    data.map(({view,direct:d})=>view+'　'+d.previous.changed+' / '+d.switched.changed+' / '+d.switched.maxError).join('　·　')+'。</p>'
+  const coast=data.filter(x=>x.shelf)
+  if(coast.length)paintNote+='<p>取消远海浅滩与浪沫的跳算后重绘，各机位 RGB 差异像素数　'+
+    coast.map(({view,shelf:c})=>view+' '+c.changed+' / '+c.pixels).join(' · ')+'。</p>'
+  const fades=data.filter(x=>x.fade)
+  if(fades.length)paintNote+='<p>强制全部目录物件恢复近镜淡出运算后重绘。各机位依次列出切换组数、RGB 差异像素数、最大通道差。<br>'+
+    fades.map(({view,fade:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
