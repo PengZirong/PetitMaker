@@ -36,10 +36,10 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     const rise = ledge ? 1.88 + 1.04*rand(5) : 1.31 + 1.92*rand(5);
     const phase = 6.28*rand(6);
     const facing = (across ? 1 : -1)*sign > 0;
-    const point = (u: number, v: number, y: number, tint: THREE.Color) => {
+    const point = (u: number, v: number, y: number, tint: THREE.Color, alpha = 1) => {
       const along = center+u, away = sign*(distance+v);
       pos.push(across ? along : away, y, across ? away : along);
-      colors.push(tint.r,tint.g,tint.b);
+      colors.push(tint.r,tint.g,tint.b,alpha);
     };
     // Ridge and grove both use three vertices per cross section.
     const joinSection = () => {
@@ -63,14 +63,14 @@ export function reefs(width: number, height: number, environment: RenderProfile[
         const u = length*(shift+1.61*x);
         const fog = .56+.16*rand(8)+.09*rand(220+k);
         const base = cliff.clone().lerp(mist,.84);
-        // Let the sea cover the foot of the ridge. The old flat apron
-        // overlapped the sea plane for its full rectangular width.
+        // The sea plane ends before some distant ridges. Feather to the
+        // sky along both feet and taper the tips in the same depth pass.
         const spine = 19+4*rand(240+k);
         const shelf = Math.sqrt(1-x*x);
         const inlet = .55+.36*rand(260+k);
-        point(u,spine-1-8*inlet*shelf,SEA_Y-.61-1.2*(1-shelf),base);
-        point(u,spine,SEA_Y+y,cliff.clone().lerp(mist,fog));
-        point(u,spine+1+7*shelf,SEA_Y-.83,base);
+        point(u,spine-1-8*inlet*shelf,SEA_Y-.61-1.2*(1-shelf),base,0);
+        point(u,spine,SEA_Y+y,cliff.clone().lerp(mist,fog),.9*shelf);
+        point(u,spine+1+7*shelf,SEA_Y-.83,base,0);
         if (k) joinSection();
       }
     }
@@ -151,7 +151,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,4));
   geometry.setIndex(indices);
   const material = new THREE.MeshBasicMaterial({ vertexColors:true, transparent:true, depthWrite:false, fog:false });
   const mesh = new THREE.Mesh(geometry, material);
@@ -161,7 +161,7 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   // Fog must blend only once along each ray, even where two ridges or
   // three treetops overlap. Both passes precede the transparent sea.
   // Reuse the same positions and indices, clipping outside the lens.
-  const depth = new THREE.MeshBasicMaterial({ colorWrite:false, transparent:true, fog:false });
+  const depth = new THREE.MeshBasicMaterial({ colorWrite:false, vertexColors:true, alphaTest:.003, transparent:true, fog:false });
   const surface = new THREE.Mesh(geometry,depth);
   surface.name = 'offshore-depth';
   surface.renderOrder = -3;
