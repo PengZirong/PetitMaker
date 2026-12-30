@@ -114,9 +114,20 @@ it('maps both solid and fading garden bridges by the fourteen authored slats', a
   const shape = detailedModel(key)!;
   const p = shape.getAttribute('position'), n = shape.getAttribute('normal');
   const hits = new Set<number>();
+  const c = shape.getAttribute('color');
+  const postDepths = new Set<number>();
+  let postVertices = 0;
   for (let i=0;i<p.count;i++) {
+    // Two faces per side, four sides per upright. None of the top,
+    // bottom, diagonal or horizontal pieces should take the post UVs.
+    if (c.getX(i)>.5 && Math.abs(Math.abs(p.getZ(i))-.44)>=.001 && Math.abs(n.getY(i))<.1) {
+      postDepths.add(Number(Math.abs(p.getZ(i)).toFixed(4)));
+      postVertices++;
+    }
     if (Math.abs(Math.abs(p.getZ(i))-.44)<.001 && n.getY(i)>.4) hits.add(Math.floor(p.getX(i)*14+7));
   }
+  expect(postVertices).toBe(14*4*6);
+  expect(postDepths).toEqual(new Set([.398,.4085,.4515,.462]));
   expect([...hits].sort((a,b)=>a-b)).toEqual(Array.from({length:14},(_,i)=>i));
   const texture = new THREE.Texture();
   for (const fade of [undefined,createProximityFade()]) {
@@ -127,6 +138,8 @@ it('maps both solid and fading garden bridges by the fourteen authored slats', a
     span.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     expect(shader.vertexShader).toContain('vSlat = vec2(position.x*14.');
     expect(shader.fragmentShader).toContain('float board = floor(vSlat.x);');
+    expect(shader.vertexShader).toContain('upright ? -pitch');
+    expect(shader.fragmentShader).toContain('craftUV = vec2(.51*vLocalPart.y,');
     timber.dispose();
     span.dispose();
   }

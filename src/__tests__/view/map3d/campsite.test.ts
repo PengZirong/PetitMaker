@@ -54,6 +54,13 @@ it('uses one campsite program, suspends idle motion and restores the shadow mate
     fragmentShader:THREE.ShaderLib.lambert.fragmentShader} as Parameters<typeof mesh.material.onBeforeCompile>[0];
   mesh.material.onBeforeCompile(shader,renderer);
   expect(shader.uniforms.uHearth!.value).toBe(true);
+  // The original five sticks remain rigid. Only the light moves from
+  // the centre to the inner faces of the surrounding logs.
+  expect(shader.vertexShader).not.toMatch(/transformed\.[xyz]+\s*\+=/);
+  expect(shader.fragmentShader).toContain('float plume =');
+  expect(shader.fragmentShader).toContain('pulse*firelight');
+  const lighting = shader.fragmentShader.split('if (uHearth) {')[1]!;
+  expect(lighting).not.toMatch(/outgoingLight\s*=/);
   const motion = shader.uniforms.uAssetWind!.value as THREE.Vector2;
   expect(motion.toArray()).toEqual([3,1]);
   layer.setBreeze(4,false);
