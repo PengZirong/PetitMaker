@@ -79,7 +79,7 @@ function cascade(
       return (peer.lip[0] - p[0])*out[0] + (peer.lip[1] - p[1])*out[1];
     };
     const startGap = setback(0), endGap = setback(1);
-    const column = (p: Pt, impact: number, end: number, gap = 0) => {
+    const column = (p: Pt, impact: number, end: number, gap = 0, coupled = false) => {
       const across = p[0] * out[1] - p[1] * out[0];
       const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
       const seed = top * 4.18 + lip * 1.82;
@@ -93,9 +93,14 @@ function cascade(
         // jets, easing back to the original landing height and slope.
         const descent = t*t * (1 + .87*(.5-jet)*(1-t)*(1-t));
         const y = j === steps ? impact : top - (top - impact) * descent;
-        // Accelerate toward the free jet after the bend. Approach only
-        // part of its setback, keeping the closure clear of the crest.
-        const sweep = gap * (.09 + .55*t*t);
+        // At a low bank the two jets share one splash. Let the recessed
+        // jet catch up after the crown, before the aerated part of the
+        // fall. Leave clearance for the joining panel down to the foot.
+        let sweep = gap * (.09 + .55*t*t);
+        if (coupled) {
+          const f = Math.min(1, Math.max(0, 2*t - 1/3));
+          sweep = gap * (.09 + .90*f*f*(3-2*f));
+        }
         const d = FALL_PROUD + crown + (reach - crown) * t * (1.28 - .28*t) + sweep;
         const q = at(p, d, y);
         const tuck = end * t * (.19 + .08 * Math.sin(seed));
@@ -107,8 +112,14 @@ function cascade(
     const rows = Array.from({ length: columns + 1 }, (_, i) => {
       const u = i / columns;
       const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
-      const gap = (u < .5 ? startGap : endGap) * (2*u - 1)**2;
-      return column(p,landing,drop.tuck[0]*(1-u)-drop.tuck[1]*u,gap);
+      const gap = u < .5 ? startGap : endGap;
+      const peer = joins[u < .5 ? 0 : 1];
+      // Match only short jets landing a bank depth apart. Spread the
+      // bend over both outer strips to avoid a steep last triangle.
+      const coupled = gap > 0 && top - landing <= 1 && peer !== undefined &&
+        Math.abs(landing - peer.landing - gap) < 1e-6;
+      const weight = coupled ? Math.abs(2*u - 1) : (2*u - 1)**2;
+      return column(p,landing,drop.tuck[0]*(1-u)-drop.tuck[1]*u,gap*weight,coupled);
     });
     foot = rows.map((row): Pt => [row[steps]![0], row[steps]![2]]);
     // Keep the pool edge unsplit. The pulse varies by at most .587 over

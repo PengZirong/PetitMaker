@@ -113,6 +113,12 @@ describe('adjacent waterfall profiles', () => {
           return signs.every(s=>s>=0) || signs.every(s=>s<=0);
         });
         expect(intersections).toHaveLength(1);
+        // The gap remains open at the lip but narrows once the two
+        // columns reach the dry bank, in all four flow directions.
+        const bank = panels.flat().filter(([h]) => h === GROUND_SLAB_Y).map(([,d]) => d);
+        const gap = Math.max(...bank) - Math.min(...bank);
+        expect(gap).toBeGreaterThan(0);
+        expect(gap).toBeLessThan(WATER_RECESS/5);
         expect(sideTriangles(curved.water,east)).toHaveLength(0);
       }
       expect(sample()).toEqual(before);
