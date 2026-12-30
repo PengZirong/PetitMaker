@@ -5,6 +5,7 @@ import { defaultProfile, readProfile } from '../../../state/display/render-profi
 import { loadModels } from '../../../view/map3d/models/registry';
 import { modelGeometry } from '../../../view/map3d/models/build-model';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
+import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
 import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { writeInstance } from '../../../view/map3d/layers/object-layer';
 
@@ -79,6 +80,29 @@ it('preserves the catalog triangles, palette and instance pose across zoom and m
   layer.dispose();
   material.dispose();
 });
+
+it.each(['tree-peach', 'tree-mango', 'tree-flame', 'tree-avocado'])(
+  'keeps the actual %s trunk and upper branches opaque while the crown filters light', async id => {
+    await loadModels([id]);
+    const source = modelGeometry(id)!;
+    const tree = catalogTree(source, id);
+    const paint = tree.getAttribute('aLeafPaint'), wood = tree.getAttribute('aTreeLight');
+    const colors = source.getAttribute('color'), pos = source.getAttribute('position');
+    const swatch = new THREE.Color();
+    let upperWood = 0, eligible = 0, misclassified = 0;
+    for (let i = 0; i < colors.count; i++) {
+      const rgb = swatch.setRGB(colors.getX(i), colors.getY(i), colors.getZ(i)).getHex();
+      if (rgb === 0x886039) {
+        if (pos.getY(i) > 1) upperWood++;
+        if (paint.getZ(i) !== 0 || wood.getZ(i) !== 1) misclassified++;
+      } else if (paint.getZ(i) * (1 - wood.getZ(i)) > .75) eligible++;
+    }
+    expect(upperWood).toBeGreaterThan(0);
+    expect(misclassified).toBe(0);
+    expect(eligible).toBeGreaterThan(0);
+    tree.dispose();
+  },
+);
 
 it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
   await loadModels(['tree-fir']);

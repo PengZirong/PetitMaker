@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { indexCorners } from '../assets/corner-index';
 
+// This bark passes the yellow-leaf test in linear RGB. Match the catalog's
+// float32 vertex paint exactly, including branches high inside the crown.
+const bark = new THREE.Color(0x886039);
+const barkR = Math.fround(bark.r), barkG = Math.fround(bark.g), barkB = Math.fround(bark.b);
+
 /**
  * Build a lighting and motion stream on the actual authored triangles. Keep the
  * source colours, position, depth ranks, pick order and fade anchors intact.
@@ -31,6 +36,7 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
   const family = id === 'tree-fir' || id === 'tree-welcoming-pine' ? 1
     : id === 'tree-ginkgo' ? -1
     : id === 'tree-mango' || id === 'tree-apple' || id === 'tree-plum' ? -2 : 0;
+  const hasWarmBark = id === 'tree-mango' || id === 'tree-peach' || id === 'tree-flame' || id === 'tree-avocado';
   const lightField = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   const bend = new Float32Array(p.count);
   const light = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
@@ -46,7 +52,8 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     // conservative wind envelope from this same per-point amplitude.
     bend[i] = .092 * t * t;
     const r = c.getX(i), green = c.getY(i), b = c.getZ(i);
-    const leaf = green >= r || (green > b * 2.2 && green > r * .42);
+    const branch = hasWarmBark && r === barkR && green === barkG && b === barkB;
+    const leaf = !branch && (green >= r || (green > b * 2.2 && green > r * .42));
     const blossom = r > green && b > green && r > b;
     const wood = !leaf && !blossom && (t < .39 || (r < .47 && r > green && green > b));
     const strength = leaf || blossom ? THREE.MathUtils.smoothstep(t, .13, .39) : 0;

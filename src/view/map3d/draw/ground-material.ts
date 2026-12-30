@@ -57,6 +57,20 @@ const sideReturn = /* glsl */ `
   // catalog colour space, including the distinct colour of each tier.
   reflectedLight.directDiffuse *= landGain;
   reflectedLight.indirectDiffuse *= mix(1., landGain, .72);
+  // Model a second pass through overlapping grass blades using the
+  // receiving surface itself as the filter. The understorey sees more
+  // filtered skylight than a tip in direct sun. Do this after the coast
+  // blend so the filter goes to zero over exposed sand, rock and clay.
+  vec3 paint = diffuseColor.rgb;
+  float green = paint.g - max(paint.r,paint.b);
+  if (green > 0. && uLand.y > 0. && vColor.g > max(vColor.r,vColor.b)) {
+    float canopy = smoothstep(.0,.18,green) * smoothstep(.18,.76,paint.g);
+    vec3 through = paint / max(.02,paint.g);
+    vec3 absorbed = (1. - through) * canopy;
+    reflectedLight.directDiffuse *= 1. - absorbed * (.78 - .32 * bladeShade);
+    reflectedLight.indirectDiffuse *= 1. - absorbed * (.96 - .19 * bladeShade);
+    reflectedLight.indirectDiffuse *= 1. - .16 * canopy;
+  }
   if (vBank.x >= .5 && vGridW.y < vBank.x - .04) {
     float wall = 1. - smoothstep(.04,.62,abs(dot(normal,viewMatrix[1].xyz)));
     float exposure = (reflectedLight.directDiffuse.g + reflectedLight.indirectDiffuse.g)
@@ -125,13 +139,12 @@ if (grass) {
   float shade = 1.-smoothstep(.22-crisp,.22+crisp,fleck);
   float blade = .64*(grain-.5) + .44*(tips-shade)*fine + .15*(landPatch-.5);
   bladeShade = top * (1.-damp) * detail * blade;
-  float lawnLight = .69 + .24*(landPatch-.5) + .38*bladeShade;
+  float lawnLight = .56 + .21*(landPatch-.5) + .24*bladeShade;
   // Broad areas still have a soft change of exposure beyond the last
   // blades. Keep the high-frequency noise out of the distant silhouette.
-  float hollow = meadowNoise(soil*.064+vec2(6.13,8.7));
-  float meadow = meadowNoise(soil*.117 + .17*landPatch + .54*hollow);
-  float swath = smoothstep(.35,.79,meadow+.24*(hollow-.5));
-  landGain = mix(1., (lawnLight+.14*(swath-.5))*(1.-.32*damp), uLand.y);
+  float meadow = meadowNoise(soil*.117 + .22*landPatch);
+  float swath = smoothstep(.26,.78,meadow+.21*(landPatch-.5));
+  landGain = mix(1., (lawnLight+.12*(swath-.5))*(1.-.32*damp), uLand.y);
   vec3 lawn = diffuseColor.rgb;
   float depth = max(0., vBank.x - p.y);
   vec3 earth = lawn;
