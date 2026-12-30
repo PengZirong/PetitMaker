@@ -15,6 +15,11 @@ export default async function inspect() {
       // Review leads only. Includes stock Three code and inactive #ifdefs. Light writes are separate.
       if (!vs || !fs) programs[p.id] = null
       else programs[p.id] = {
+        faceModes:[vs,fs].map(text=>({
+          flat:/^\s*#define\s+FLAT_SHADED\b/m.test(text),
+          double:/^\s*#define\s+DOUBLE_SIDED\b/m.test(text),
+          undo:/^\s*#undef\s+(?:FLAT_SHADED|DOUBLE_SIDED)\b/m.test(text),
+        })),
         color: (vs + '\n' + fs).split('\n').filter(line =>
           /\b(?:vColor|diffuseColor)(?:\.[rgba]{1,4})?\s*[-+*/]?=(?!=)/.test(line)).map(l=>l.trim()),
         lighting: fs.split('\n').filter(line => /\boutgoingLight\s*=(?!=)/.test(line)).map(l=>l.trim()),

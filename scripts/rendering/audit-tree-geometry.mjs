@@ -54,7 +54,15 @@ function audit(id,quality) {
     maxGap:0,minNormalDot:1,changedNormals:0,filtered:filtered.test('m:'+id),flexibleStemCorners:0,perforableStems:0,stemColors:{}}
   assert.equal(source.index,null)
   assert.equal(g.index?.count ?? p.count,source.attributes.position.count)
-  for (const name of ['position','color','aDepthRank','aObjFade']) {
+  const streams=['position','color','aDepthRank','aObjFade']
+  if(stockFaces){
+    streams.push('normal')
+    const axis=g.getAttribute('aCrownAxis')
+    assert(axis?.normalized&&axis.array instanceof Int8Array&&axis.count===p.count,id+' crown direction')
+    result.axisBytes=axis.array.byteLength
+    result.uniqueVertices=g.index?new Set(g.index.array).size:p.count
+  }
+  for (const name of streams) {
     const a = source.attributes[name], b = g.attributes[name]
     assert.deepEqual(b.array,a.array,id+': '+name+' stream')
     if (g.index) for (let i=0;i<p.count;i++) {
@@ -122,12 +130,16 @@ function audit(id,quality) {
   g.dispose();source.dispose()
   return result
 }
-// CPU evaluation of catalog-light.ts's two normal-only vertex hooks.
+// Earlier versions perturbed the normal. With the original surface
+// restored, the auxiliary direction only shapes the reflected light.
 // This checks the authored models, not the GPU's compiled program. Refuse
 // to certify another version of those hooks until this evaluator is updated.
 const lighting = readFileSync(resolve(root,'assets/catalog-light.ts'),'utf8')
-const normalHooks = lighting.split('const planterNormal =')[1].split('// A continuous grain')[0]
+const stockFaces = lighting.includes('const planterReturn =')
+if(stockFaces)assert.doesNotMatch(lighting,/\bobjectNormal\b|\bflatShading\s*=|\btransformedNormal\b|#undef\s+FLAT_SHADED/)
+const normalHooks = lighting.split(stockFaces?'const planterReturn =':'const planterNormal =')[1].split('// A continuous grain')[0]
 assert.equal(createHash('sha256').update(normalHooks).digest('hex'),
+  stockFaces?'180dde116a7822bc6c072ed31b45bc89b37791472aea5a2498fa89638e82fc61':
   '80ce4eff8a910d29e538ebfc9d0f0d18b446d6dbd9bb3d946de1e9d1932604f8','Review catalog-light.ts normal hooks')
 const clamp = t=>Math.max(0,Math.min(1,t))
 function smooth(lo,hi,x) {const t=clamp((x-lo)/(hi-lo)); return t*t*(3-2*t)}
@@ -148,11 +160,11 @@ function smoothNormal(name,p,n,[r,g,b]) {
   const [X,Y,Z] = p.map(a=>a*2.65065/2.613)
   const green = r<.11 && g>.39 && b<.07
   const distance = Math.hypot(X,Z)
-  if (((r>.65 && b<.18) || (green && distance>.76)) && Math.abs(n[1])<.45) {
+  if (!stockFaces && ((r>.65 && b<.18) || (green && distance>.76)) && Math.abs(n[1])<.45) {
     const f = Math.sign(X*n[0]+Z*n[2])*Math.hypot(n[0],n[2])/distance
     return [X*f,n[1],Z*f]
   }
-  if ((b>g && b>.50) || (green && Y-.04495>1.27 && distance<.76)) {
+  if ((b>g && b>.50) || (!stockFaces && green && Y-.04495>1.27 && distance<.76)) {
     return blend([.96*(X-.17),1.08*(Y-.04495-1.568),Z+.03],()=>.92,.43)
   }
   return n
@@ -162,16 +174,20 @@ function decoration([id,name],quality) {
   const {model3d} = json(path+'.model.json')
   const geometry = buildModel(model3d,json(path+'.json'),quality)
   const {position, normal, color} = geometry.attributes
-  let minNormalDot = 1, changedNormals = 0
+  let minNormalDot = 1, changedNormals = 0, auxiliaryDirections = 0
   for (let i=0; i<position.count; i++) {
     const n = read(normal,i)
     const q = smoothNormal(name,read(position,i),n,read(color,i))
     const similarity = dot(n,q)/(Math.hypot(...n)*Math.hypot(...q))
     minNormalDot = Math.min(minNormalDot,similarity)
-    if (similarity<.99999) changedNormals++
+    if (similarity<.99999) {
+      if(stockFaces)auxiliaryDirections++
+      else changedNormals++
+    }
   }
   geometry.dispose()
-  return {id,quality,vertices:position.count,minNormalDot,changedNormals}
+  return {id,quality,vertices:position.count,minNormalDot,
+    changedNormals,auxiliaryDirections}
 }
 const assets = [['decoration-stone-garden-mossy-rock','stone'],['decoration-sprouting-star-large-planter','planter']]
 const qualities = ['full','lite']
@@ -182,11 +198,13 @@ const report = {rows,decorations,problems}
 const captures = process.argv.find(arg=>arg.startsWith('--captures='))?.slice(11)
 if (captures) {
   const groups = []
+  let originalSurfaces=0
   for (const scene of 'ABCDEFGHIJKL') {
     const snapshot = json(resolve(captures,scene+'-medium-hq-roads.json'))
     assert.deepEqual(snapshot.errors,[])
     for (const [key,mats] of Object.entries(snapshot.surfaces)) for (const m of mats) {
-      if (m.flatShading && m.side===2) continue
+      if (m.flatShading && m.side===2) {originalSurfaces++;continue}
+      assert(!stockFaces,scene+' '+key+' diverged from original face mode')
       const id=key.slice(2)
       const model = [...rows,...decorations].find(r=>r.id===id && r.quality==='full')
       assert(model && m.visible && !m.transparent && m.opacity===1 && !m.alphaTest && !m.maps.length,key)
@@ -195,6 +213,7 @@ if (captures) {
     }
   }
   report.groups = groups
+  report.originalSurfaces = originalSurfaces
 }
 console.log(JSON.stringify(report,null,2))
 if (problems.length) process.exitCode=1

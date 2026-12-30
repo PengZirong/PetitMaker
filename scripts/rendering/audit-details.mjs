@@ -15,6 +15,16 @@ const stem=(round,lens)=>join(root,'visual-regression','audit'+round,lens+'-hq')
 const read=file=>JSON.parse(readFileSync(file+'.json'))
 const results=[]
 const prior=end===67?'66c':end-1
+// Keep the sample rectangles separate from the padded comparison crops.
+// The two orchard crowns share one camera, the tide crosses the left edge.
+const relief=end>=69?[
+  ['E-focus',[401,353,521,364],[],'terrace'],
+  ['G-focus',[950,154,1031,250],[],'far-crown'],
+  ['G-focus',[989,335,1111,434],[],'near-crown'],
+  ['D-medium',[150,235,312,330],[],'breaker'],
+  ['D-player',[30,62,325,238],[],'tide'],
+  ['L-medium',[26,220,297,271],[],'tide'],
+]:[]
 const jets=end>=67?[
   ['F-side',[1045,630,1165,688],[[1085,684],[1085,685],[1110,672],[1110,673],[1130,662],[1130,663],[1110,676],[1110,677]],'lip'],
   ['K-focus',[744,247,839,313],Array.from({length:10},(_,i)=>[[782,275+i],[783,275+i]]).flat(),'jets'],
@@ -35,6 +45,7 @@ const details=end>=65 ? [
   ['I-focus',[763,337,791,391],[],'logs'],
 ] : []
 for(const [lens,rect,points,region] of [
+  ...relief,
   ...jets,
   ...details,
   ['E-focus',[556,262,715,374],[]],
@@ -46,7 +57,9 @@ for(const [lens,rect,points,region] of [
 ]){
   const inputs=[],samples=[]
   const [x0,y0,x1,y1]=rect
-  const left=x0-32,top=y0-32,width=x1-x0+64,height=y1-y0+64
+  assert(x0>=0&&x1<=1280&&x0<x1&&y0>=0&&y1<=720&&y0<y1)
+  const left=Math.max(0,x0-32),top=Math.max(0,y0-32)
+  const width=Math.min(1280,x1+32)-left,height=Math.min(720,y1+32)-top
   let previous,base,changed=0,maxError=0
   for(const [i,n] of [prior,end].entries()){
     const file=stem(n,lens),meta=read(file)
@@ -61,9 +74,11 @@ for(const [lens,rect,points,region] of [
     assert.deepEqual([info.width,info.height,info.channels],[1280,720,3])
     const rgb=(x,y)=>[...data.subarray(3*(y*info.width+x),3*(y*info.width+x+1))]
     let sum=0,sum2=0,pixels=0
+    const rgbSum=[0,0,0]
     for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
       const [r,g,b]=rgb(x,y),luma=.299*r+.587*g+.114*b
       sum+=luma;sum2+=luma*luma;pixels++
+      rgbSum[0]+=r;rgbSum[1]+=g;rgbSum[2]+=b
       if(base){
         const j=3*(y*info.width+x)
         const d=Math.max(Math.abs(r-base[j]),Math.abs(g-base[j+1]),Math.abs(b-base[j+2]))
@@ -72,9 +87,9 @@ for(const [lens,rect,points,region] of [
       }
     }
     base=data
-    samples.push({n,sha:meta.sha,pixels,mean:sum/pixels,std:Math.sqrt(sum2/pixels-(sum/pixels)**2),
+    samples.push({n,sha:meta.sha,pixels,rgbMean:rgbSum.map(v=>v/pixels),mean:sum/pixels,std:Math.sqrt(sum2/pixels-(sum/pixels)**2),
       probes:points.map(([x,y])=>({x,y,rgb:rgb(x,y)}))})
-    if(end>=65 && lens.startsWith('E-')){
+    if(end>=65 && !region && lens.startsWith('E-')){
       const [x,first,last]=lens==='E-focus'?[600,301,322]:[610,260,269]
       let grass=0
       for(let y=first;y<=last;y++){

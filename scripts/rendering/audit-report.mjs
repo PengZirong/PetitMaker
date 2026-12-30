@@ -130,14 +130,16 @@ for(const key of selection){
   for(const {view} of evidence){
     const current=read(join(root,'audit'+n,key+'-'+view+'-hq'))
     assert.deepEqual(current.replacements,[])
+    if(n>=70)assert(current.inventory.strict&&current.inventory.strictNormals,key+' '+view+' missing strict stream audit')
     for(const [id,m] of Object.entries(current.inventory.meshes)){
+      if(n>=70)assert(m.normals,key+' '+view+' normal mismatch '+id)
       groups++
       if(m.sameSource){stock++;continue}
       if(n>=54){
         assert(current.inventory.strict&&id.startsWith('m:tree-')&&m.positions&&m.colors)
         checkedTrees++
       }
-      const status=m.positions&&m.colors?'原坐标与顶点色':'细化或分级网格'
+      const status=m.positions&&m.colors?(n>=70?'原坐标、法线与顶点色':'原坐标与顶点色'):'细化或分级网格'
       const row=variants.get(id)||{id,views:{}}
       row.views[view]=status
       variants.set(id,row)
@@ -150,6 +152,7 @@ for(const key of selection){
   }
   const inventory='<details><summary>核对存档与实际绘制　道路 '+roadCells+' 格 · 模型 '+modeled+' 件（树 '+trees+' 棵）</summary>'+
     (n>=54?'<p>共 '+groups+' 条跨机位物件组记录。'+stock+' 条沿用原网格引用，'+checkedTrees+' 条树木记录逐角核对通过。重复机位分别计入，记录数不同于存档件数。</p>':'')+
+    (n>=70?'<p>以上 '+groups+' 条记录均核对了原法线。非原引用的树木另按三角形顺序核对坐标、颜色、法线、深度和淡入淡出属性。风动和受光可改变最终画面。</p>':'')+
     '<p>仅列出与原网格引用不同的组，含本帧被裁剪的缓存。坐标和顶点色相同仍可能有不同的法线、着色或风动。细化或分级网格的顶点流有别于原版，需逐项核对。横线代表该机位没有记录到不同的网格。</p>'+
     '<div class="scroll"><table><thead><tr><th>物件与组 ID</th>'+evidence.map(e=>'<th>'+({medium:'中景',player:'玩家构图',focus:'近景',side:'侧视'}[e.view])+'</th>').join('')+
     '</tr></thead><tbody>'+audit.variants.map(describe).join('')+'</tbody></table></div></details>'
@@ -205,6 +208,11 @@ for(const key of selection){
     }
     if(n>=67){
       const check=auditPrograms(root,n,key)
+      if(n>=70){
+        assert.equal(check.changed+check.unobserved,0,key+' unverified colour sources')
+        assert(check.models.every(m=>m.faceModesVerified),key+' face programs')
+        paintNote+='<p>核对 '+check.models.length+' 组中景物件的双面和平面着色。两个模式的材质字段与链接着色器的顶点、片段阶段定义均通过。</p>'
+      }
       audit.programs=check
       paintNote+='<p>检查链接着色器中记录到的顶点色与漫反射颜色赋值行。'+check.equalModels+' 组物件和 '+check.equalRoads+' 批道路与 Classic 一致，差异 '+check.changed+' 项，未观测 '+check.unobserved+' 项。道路边缘覆盖率单独处理。源代码行比较不检查实际分支、受光和最终像素。</p>'
     }
@@ -221,6 +229,13 @@ for(const key of selection){
       const ids=x=>x.roads.filter(r=>r.id).map(r=>[r.id,r.sha256]).sort()
       assert.deepEqual(ids(hq),ids(classic),key+' road images')
       const solid=hq.roads.filter(r=>r.extraSolid).reduce((sum,r)=>sum+r.triangles,0)
+      if(n>=70){
+        assert.deepEqual(audit.materials.changes,[],key+' paint differences')
+        assert.deepEqual(result.errors,[],key+' texture, sampling or coverage errors')
+        assert.deepEqual(result.changedTransforms,[],key+' placement differences')
+        assert.deepEqual(result.changedSurfaces,[],key+' surface differences')
+        assert.equal(solid,0,key+' unexpected road solids')
+      }
       const alt=join(root,'audit'+n,key+'-medium-hq-roads')
       if(existsSync(alt+'.json')){
         const frame=read(alt)

@@ -41,7 +41,23 @@ export function auditPrograms(root,n,key){
   }
   const models=keys(preview).map(id=>{
     const fields=d=>d.modelPrograms[id].map(p=>lines(d,p))
-    return compare(fields(classic),fields(preview),id)
+    const row=compare(fields(classic),fields(preview),id)
+    if(Number(n)>=70){
+      // Read the actual program prefixes as well as the material flags.
+      for(const d of [classic,preview]){
+        assert.equal(d.surfaces[id].length,d.modelPrograms[id].length)
+        for(const [i,p] of d.modelPrograms[id].entries()){
+          const m=d.surfaces[id][i]
+          assert.equal(m.side,2,id)
+          assert.equal(m.flatShading,true,id)
+          const modes=d.programs[p]?.faceModes
+          assert.equal(modes?.length,2,id+' missing linked stages')
+          assert(modes.every(stage=>stage.flat&&stage.double&&!stage.undo),id+' face path')
+        }
+      }
+      row.faceModesVerified=true
+    }
+    return row
   })
   const roads=preview.roads.map(({id,program,sha256})=>{
     const original=classic.roads.find(t=>t.id===id)

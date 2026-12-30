@@ -209,7 +209,7 @@ for(const map of maps){
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
  },count)
  const data=await snapshot(views==='audit' && (view!=='medium'||mode!=='hq') ? 1 : Number(process.env.SAMPLES||3))
- if(views==='audit')data.inventory=await page.evaluate(async strict=>{
+ if(views==='audit')data.inventory=await page.evaluate(async ({strict,strictNormals})=>{
    const s=liveScene()
    const counts={}
    for(const o of store.getState().gridState.objects.values())counts[o.catalogId]=(counts[o.catalogId]??0)+1
@@ -229,7 +229,9 @@ for(const map of maps){
        if(!k.startsWith('m:tree-')) throw Error('Unexpected mesh variant: '+k)
        const total=a=>a.index?.count??a.attributes.position.count
        if(total(g)!==total(geo))throw Error('Changed triangle count: '+k)
-       for(const name of ['position','color','aDepthRank','aObjFade']){
+       const streams=['position','color','aDepthRank','aObjFade']
+       if(strictNormals)streams.push('normal')
+       for(const name of streams){
          if(!exact(name))throw Error('Changed vertex stream: '+k+'/'+name)
          const a=g.getAttribute(name)
          if(!a || g.index===geo.index)continue
@@ -242,10 +244,10 @@ for(const map of maps){
        }
      }
      return [k,{name:mesh.name,count:mesh.count,vertices:g.attributes.position.count,material:mesh.material.type,
-       sameSource,positions:exact('position'),colors:exact('color')}]
+       sameSource,positions:exact('position'),colors:exact('color'),normals:exact('normal')}]
    }))
-   return {counts,meshes,strict}
- },!!process.env.STRICT_CATALOG)
+   return {counts,meshes,strict,strictNormals}
+ },{strict:!!process.env.STRICT_CATALOG,strictNormals:process.env.STRICT_NORMALS==='1'})
  const compareControl=async(kind,reference)=>{
    for(const k of ['calls','triangles','matrix','projection']){
      if(JSON.stringify(reference[k])!==JSON.stringify(data[k]))throw Error(kind+' control changed '+k)
@@ -291,6 +293,13 @@ for(const map of maps){
    metrics.shelfControl=true
  }
  const base=out+'/'+map+'-'+view+'-'+mode
+ if(process.env.CHECK_COVERAGE==='1'&&map==='K'&&mode==='classic'&&view==='medium'){
+   if(process.env.INTERLEAVE||!out.endsWith('-coverage'))
+     throw Error('Use a separate K medium Classic coverage run')
+   const {coverageControl}=await import('./audit-coverage.mjs')
+   metrics.coverage=await coverageControl(page,png)
+   console.log('COVERAGE',JSON.stringify(metrics.coverage))
+ }
  const checkRoads=async name=>{
    const live=await page.evaluate(inspectRoads)
    console.log('ROAD',map,name,live.roads.map(r=>r.id||'solid').join(','),live.errors.join(' | '))

@@ -6,7 +6,7 @@ import {existsSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 
-const end=Number(process.argv[2]||68)
+const end=Number(process.argv[2]||69)
 assert(Number.isInteger(end)&&end>=62)
 const files=new Set()
 const add=(path)=>{
@@ -21,7 +21,7 @@ collect('artifacts/twelve',/\.json$/)
 collect('artifacts/catalog-audit',/^(?:catalog|dry-land-R\d+|seam-R\d+|banks-R\d+|water-R\d+|falls-R\d+)\.json$/)
 collect('artifacts/catalog-audit',new RegExp('-60-61-'+end+'[.]png$'))
 if(end>=63){
-  for(let n=63;n<=Math.min(end,68);n++){
+  for(let n=63;n<=end;n++){
     add('artifacts/catalog-audit/details-R'+n+'.json')
     collect('artifacts/catalog-audit',new RegExp('-pair-'+n+'[.]png$'))
   }
@@ -53,13 +53,45 @@ for(let n=58;n<=end;n++){
     const count=[63,65,67].includes(timing)?6:8
     assert.equal(samples.length,count)
     assert.equal(raw.classic.times.length,count)
+    if(n>=69){
+      assert.deepEqual(raw.rounds,[n-1,n])
+      assert.equal(raw.order.length,2*count)
+      for(let i=0;i<2*count;i+=4){
+        const [a,b,c,d]=raw.order.slice(i,i+4)
+        assert.deepEqual([a,b].sort((x,y)=>x-y),raw.rounds)
+        assert.deepEqual([d,c],[a,b])
+      }
+    }
     if(count===6){
       assert.deepEqual(raw.rounds,[timing-1,timing,timing+1])
       const orders=Array.from({length:count},(_,i)=>raw.order.slice(i*3,i*3+3).join(','))
       assert.equal(new Set(orders).size,6)
+    }
+    if(count===6||n>=69){
       for(const round of raw.rounds)add(join(pairs,'R'+round,key+'-medium-hq-roads.json'))
       add(join(pairs,'R'+(timing-1),key+'-medium-classic-roads.json'))
     }
+  }
+  if(n===69){
+    for(const id of [68,69])add('artifacts/catalog-audit/light-R'+id+'.json')
+    const checks=[51,69].map(id=>{
+      const probe=join(base,'audit'+id+'-coverage','K-medium-classic')
+      add(probe+'.json')
+      add(probe+'.png')
+      const shot=JSON.parse(readFileSync(probe+'.json'))
+      const frame=JSON.parse(readFileSync(join(base,'audit'+id,'K-medium-classic.json')))
+      for(const k of ['sha','view','mode','matrix','projection','renderer','time','calls','triangles'])assert.deepEqual(shot[k],frame[k])
+      return shot.coverage
+    })
+    assert(checks[0]&&checks[1])
+    assert.deepEqual(checks[0],checks[1])
+    for(const id of [51,69]){
+      const dir=join(base,'audit'+id+'-warm-coverage')
+      for(const capture of ['A-medium-classic','A-medium-hq','K-medium-classic'])add(join(dir,capture+'.json'))
+      add(join(dir,'K-medium-classic.png'))
+    }
+    for(const ext of ['.json','.png'])add(join(base,'audit69-order-coverage','K-medium-classic'+ext))
+    add('artifacts/catalog-audit/edge-coverage-R69.json')
   }
   if(n===68){
     collect(join(base,'audit68-trial'),/^F-medium-(?:hq\.json|hq\.png|fade-control\.png)$/)
@@ -76,7 +108,7 @@ for(let n=58;n<=end;n++){
     add('artifacts/catalog-audit/road-clock-66c.json')
   }
   if(n===65)collect(join(base,'audit65-shelf-control'),/\.json$/)
-  if(n>=65&&n<=68)add('artifacts/catalog-audit/tree-geometry-R'+n+'.json')
+  if(n>=65)add('artifacts/catalog-audit/tree-geometry-R'+n+'.json')
   collect(join(base,'audit'+n),/\.json$/)
 }
 const stem='artifacts/PetitMaker-R58-R'+end+'-data'
