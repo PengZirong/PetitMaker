@@ -280,7 +280,7 @@ const homes = new Map<string,Home>([
 ]);
 
 // buildModel merges full-quality triangles in part order. Limit this
-// calculation to shape families actually present on these houses.
+// calculation to shapes present on the houses and daisy basket.
 function corners(part: ModelPart): number {
   switch (part.shape) {
     case 'mesh': return 3*part.mesh!.triangles.length;
@@ -598,6 +598,19 @@ const petals = /* glsl */ `
 // stand uses seven alternating rounded strips. Their front edges have
 // different radii and pitch, even when instantiated next to one another.
 function stall(bazaar: boolean): string {
+  // Seven thin lines on the food stall are a single authored mesh.
+  // The bazaar instead has a printed sign. Only the plinth casts a
+  // contact shadow there, leaving the whole print uninterrupted.
+  const boards = bazaar ? '' : /* glsl */ `
+      if (p.z<-.43 && edge<.65) {
+        float extent = smoothstep(.10,.132,p.y)*(1.-smoothstep(.69,.7167,p.y));
+        float seam = p.x-.20834*floor(p.x/.20834+.5);
+        float distanceToLine = abs(seam);
+        float joint = 1.-smoothstep(.0083,.023+aa*.5,distanceToLine);
+        float roll = 1.-smoothstep(.002,.018+aa*.5,abs(seam-.022));
+        outgoingLight *= 1.+extent*detail*(.35*roll-.41*joint);
+      }
+  `;
   return /* glsl */ `
     ${bazaar ? 'p /= 1.0045;' : ''}
     float up = dot(normal,viewMatrix[1].xyz);
@@ -607,14 +620,26 @@ function stall(bazaar: boolean): string {
     float shelter = smoothstep(.81,1.72,p.y)*(1.-smoothstep(1.79,2.04,p.y));
     outgoingLight *= .68+.34*smoothstep(.0,.44,p.y)-.32*shelter;
     outgoingLight += (.18*bounce+.095*rim*rim)*c*exposure;
+    float detail = 1.-smoothstep(.019,.056,aa);
     if (p.y < .75) {
-      // Under the countertop, carry the existing painted front through
-      // the same broad shadow. No panel pattern over the artwork.
-      outgoingLight *= 1.-.34*smoothstep(.58,.75,p.y)-.17*smoothstep(.71,.87,edge);
+      float base = ${bazaar ? '.1667' : '.0833'};
+      float foot = 1.-smoothstep(.004,.070+aa,abs(p.y-base));
+      float recess = smoothstep(.51,.75,p.y);
+      float overhang = smoothstep(.675,.756,p.y);
+      float flank = smoothstep(${bazaar ? '.73,.90' : '.68,.833'},edge);
+      outgoingLight *= (1.-.23*recess-.39*overhang)*(1.-.32*foot-.16*flank);
+      outgoingLight += reflectedLight.indirectDiffuse*.32*(1.-flank)*(1.-recess);
+      ${boards}
     } else if (p.y < .84) {
       float socket = length(vec2(edge,p.z)-${bazaar ? 'vec2(.917,-.267)' : 'vec2(.767,.333)'});
-      outgoingLight *= (.73+.31*opening)*(.51+.49*smoothstep(.035,.17,socket));
-      outgoingLight += reflectedLight.indirectDiffuse*(.12+.51*opening);
+      // Both counters have a .02 rolled shoulder at the top. Only
+      // return sky from its exposed bevel, not the vertical fascia.
+      float inset = min(${bazaar ? '.95-edge,.41665' : '.85-edge,.46665'}-abs(p.z));
+      float bevel = (1.-smoothstep(.015,.062+aa,inset))*max(up,0.);
+      float under = 1.-smoothstep(.75,.783,p.y);
+      float post = smoothstep(.04,.215,socket);
+      outgoingLight *= (.64+.44*opening)*(.41+.59*post)*(1.-.38*under+.31*bevel*detail);
+      outgoingLight += reflectedLight.indirectDiffuse*(.12+.51*opening+.62*bevel)*post;
     } else if (p.y>${bazaar ? '1.78 && c.g>c.r' : '1.88 && c.g>.29'}) {
       float visible = 1.-smoothstep(.022,.067,aa);
       float u = ${bazaar ? 'abs(fract(p.x*4.)-.5)' : 'abs(fract(p.x/.2618+.5)-.5)'};
@@ -631,6 +656,46 @@ function stall(bazaar: boolean): string {
     }
   `;
 }
+
+// Eight stems, each followed by ten authored petals and a raised
+// centre. Locate those faces once from the actual catalog, leaving the
+// leaf-shaped parts at the end of the file and the tub untouched.
+function daisyFaces() {
+  const parts = getSpec('greenery-colorful-daisy-box')?.parts;
+  if (parts?.length !== 137) return;
+  let count = 0, first = 0;
+  for (const [i,part] of parts.entries()) {
+    if (i===37) first = count;
+    const n = corners(part);
+    if (i>=37 && i<133) {
+      const slot = (i-37)%12;
+      if (slot===0 && (part.shape!=='cylinder' || n!==60)) return;
+      if (slot===11 && (part.shape!=='sphere' || n!==240)) return;
+      if (slot>0 && slot<11 && part.shape!=='petal') return;
+    }
+    count += n;
+  }
+  if (Number.isFinite(count)) return {count,first,uniform:{value:-1}};
+}
+
+// The full model builder emits eight pairs of triangles per petal.
+// Interpolate shelter continuously from the root beneath the centre,
+// through the ridge, to the thin exposed perimeter on either face.
+const daisyVertex = /* glsl */ `
+  vDaisyReturn = 0.;
+  float offset = float(gl_VertexID)-uDaisyFirst;
+  if (uDaisyFirst>=0. && offset>=0. && offset<6240.) {
+    float face = mod(offset,780.)-60.;
+    if (face>=480.) {
+      vDaisyReturn = -1.;
+    } else if (face>=0.) {
+      float corner = mod(face,6.);
+      float side = mod(floor(face/6.)+float(corner==2. || corner==4.),8.);
+      float reach = 1.-.25*abs(side-4.);
+      vDaisyReturn = corner==1. || corner==5. ? .45 : .12+.96*reach;
+    }
+  }
+`;
 
 // The original tub has seven bulging courses, a rolled top and a
 // separate flower clasp. Limit fibre relief to its warm, pale staves.
@@ -653,6 +718,14 @@ const basket = /* glsl */ `
     float light = smoothstep(-.64,.87,up);
     outgoingLight *= (.54+.51*lift)*(.77+.36*light);
     outgoingLight += reflectedLight.indirectDiffuse*(.22+.52*rim+.24*light)*lift;
+    float nearBloom = 1.-smoothstep(.022,.057,aa);
+    if (vDaisyReturn>0.) {
+      float exposed = smoothstep(.44,.99,vDaisyReturn);
+      outgoingLight *= 1.+nearBloom*(.76*exposed-.57);
+      outgoingLight += reflectedLight.indirectDiffuse*(.28+.39*rim)*exposed*nearBloom;
+    } else if (vDaisyReturn<0.) {
+      outgoingLight *= 1.+nearBloom*(.16-.54*rim);
+    }
   }
 `;
 
@@ -710,6 +783,8 @@ export class CatalogLighting {
     if (!eligible) return source;
     const house = home && homeLighting(key,home);
     if (home && !house) return source;
+    const isBasket = key==='m:greenery-colorful-daisy-box';
+    const flowers = isBasket && daisyFaces();
     const variant = source.clone();
     variant.userData.rigidCatalog = true;
     if (surface.normal) variant.flatShading = false;
@@ -719,6 +794,12 @@ export class CatalogLighting {
       source.onBeforeRender.apply(this,args);
       const geometry = args[3];
       house.uniforms.uHomeFull.value = !geometry.index && geometry.getAttribute('position').count===house.count;
+    };
+    if (flowers) variant.onBeforeRender = function (...args) {
+      source.onBeforeRender.apply(this,args);
+      const geometry = args[3];
+      flowers.uniform.value = !geometry.index && geometry.getAttribute('position')?.count===flowers.count
+        ? flowers.first : -1;
     };
     variant.onBeforeCompile = (shader, renderer) => {
       source.onBeforeCompile(shader,renderer);
@@ -733,6 +814,13 @@ export class CatalogLighting {
           + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces,uFrameFaces;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
         shader.fragmentShader = homeUniforms+shader.fragmentShader;
+      }
+      if (isBasket) {
+        shader.uniforms.uDaisyFirst = flowers ? flowers.uniform : {value:-1};
+        const daisy = 'varying float vDaisyReturn;\n';
+        shader.vertexShader = daisy+'uniform float uDaisyFirst;\n'
+          + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+daisyVertex+'}');
+        shader.fragmentShader = daisy+shader.fragmentShader;
       }
       if (surface.normal) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>',
         '#include <beginnormal_vertex>\n{'+surface.normal+'}');

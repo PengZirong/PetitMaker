@@ -9,7 +9,8 @@ import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 
 const ids = ['facility-station','decoration-sprouting-star-large-planter',
   'decoration-stone-garden-mossy-rock','decoration-moonlit-crane-plum-pavilion',
-  'furniture-park-bench','greenery-colorful-daisy-box','furniture-daisy-flower-stand'];
+  'furniture-park-bench','greenery-colorful-daisy-box','furniture-daisy-flower-stand',
+  'furniture-bazaar-stall','furniture-food-stall'];
 
 function compile(mat: THREE.Material) {
   const shader = { ...THREE.ShaderLib.lambert,uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
@@ -44,7 +45,14 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
       expect(normal).toContain('objectNormal');
       expect(normal).not.toMatch(/(transformed|vColor|position\s*[*+\-/]?=|color\s*[*+\-/]?=)/);
     }
+    const bloom = shader.vertexShader.match(/vCatalogLocal = position;\n(\{[\s\S]*?\n\})/u)?.[1] ?? '';
+    expect(Boolean(bloom)).toBe(id==='greenery-colorful-daisy-box');
+    if (bloom) {
+      expect(bloom).toContain('gl_VertexID');
+      expect(bloom).not.toMatch(/transformed|vColor|color|position|objectNormal/);
+    }
     expect(shader.vertexShader.replace('varying vec3 vCatalogLocal;\n','')
+      .replace('varying float vDaisyReturn;\nuniform float uDaisyFirst;\n','').replace(bloom ? '\n'+bloom : '','')
       .replace('\nvCatalogLocal = position;','').replace(normal ? '\n'+normal : '','')).toBe(stock.vertexShader);
     expect(shader.fragmentShader.includes('#define HQ_PIER')).toBe(id==='facility-station');
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
@@ -104,6 +112,78 @@ it('keeps the catalog buffers and picker on the actual models when lighting chan
   source.dispose();
 });
 
+
+it('restricts the daisy relief to the eight original flower heads in the full basket', async () => {
+  const id = 'greenery-colorful-daisy-box', key = 'm:'+id;
+  await loadModels([id]);
+  const parts = getSpec(id)!.parts, geo = groupModelGeometry(key,'full')!;
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const pool = new CatalogLighting();
+  const material = pool.material(key,source) as THREE.Material;
+  const shader = compile(material);
+  const first = shader.uniforms.uDaisyFirst!;
+  const group = new THREE.Group();
+  const bind = (geometry: THREE.BufferGeometry) => material.onBeforeRender(
+    {} as THREE.WebGLRenderer,new THREE.Scene(),new THREE.PerspectiveCamera(),geometry,group,group);
+  expect(first.value).toBe(-1);
+  bind(geo);
+  const start = first.value as number;
+  const colors = geo.getAttribute('color');
+  expect(start).toBeGreaterThan(0);
+  const check = (offset:number,part:number) => {
+    const actual = new THREE.Color().fromBufferAttribute(colors,offset);
+    const expected = new THREE.Color(parts[part]!.color);
+    expect(actual.toArray()).toEqual(expected.toArray().map(Math.fround));
+  };
+  for (let head=0;head<8;head++) {
+    const stem = start+780*head, part = 37+head*12;
+    check(stem,part);
+    for (let petal=0;petal<10;petal++) {
+      check(stem+60+48*petal,part+1+petal);
+      check(stem+60+48*petal+47,part+1+petal);
+    }
+    check(stem+540,part+11);
+    check(stem+779,part+11);
+  }
+  check(start+6240,133);
+  expect(start+6240+4*48).toBe(colors.count);
+  bind(groupModelGeometry(key,'lite')!);
+  expect(first.value).toBe(-1);
+  bind(geo);
+  expect(first.value).toBe(start);
+  const indexed = geo.clone().setIndex([0,1,2]);
+  bind(indexed);
+  expect(first.value).toBe(-1);
+  indexed.dispose();
+  pool.dispose();
+  source.dispose();
+});
+
+it('matches the seven food stall lines without imprinting them on the bazaar sign', async () => {
+  const food = 'furniture-food-stall', bazaar = 'furniture-bazaar-stall';
+  await loadModels([food,bazaar]);
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const pool = new CatalogLighting();
+  const lines = getSpec(food)!.parts[19]!;
+  const xs = [...new Set(lines.mesh!.vertices.map(v=>v[0]*lines.size[0]+lines.pos[0]))].sort((a,b)=>a-b);
+  expect(xs).toHaveLength(14);
+  for (let i=0;i<7;i++) {
+    expect((xs[i*2]!+xs[i*2+1]!)/2).toBeCloseTo((i-3)*.20834,4);
+    expect((xs[i*2+1]!-xs[i*2]!)/2).toBeCloseTo(.0083,4);
+  }
+  for (const id of [food,bazaar]) {
+    const shader = compile(pool.material('m:'+id,source) as THREE.Material);
+    expect(shader.fragmentShader.includes('.20834*floor')).toBe(id===food);
+    expect(shader.fragmentShader).toContain('float bevel =');
+    expect(shader.fragmentShader).not.toContain('vDaisyReturn');
+    const top = getSpec(id)!.parts[id===food ? 1 : 2]!;
+    expect(top.pos[1]).toBe(.75);
+    expect(top.size[0]/2).toBe(id===food ? .85 : .95);
+    expect(top.size[2]/2).toBeCloseTo(id===food ? .46665 : .41665,5);
+  }
+  pool.dispose();
+  source.dispose();
+});
 
 it('keeps the twelve original house assemblies and reads each calibrated porch and roof', async () => {
   // First pane, threshold, number of petal shingles, optional lamp.
