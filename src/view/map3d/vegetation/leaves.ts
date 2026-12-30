@@ -65,16 +65,37 @@ export function crownLight(leaves: THREE.DataTexture) {
       const lean = .74*Math.sin(2*v+.6*Math.cos(u*3)) + .27*Math.sin(v*4+u*5);
       const ridge = .64*Math.sin(15*u+lean)+.36*Math.sin(27*u+.5*lean+v);
       const crack = Math.max(0,-ridge-.45);
-      data[4*i] = source[i]!;
+      // Interleave smaller diagonal folds in the open centres of broad
+      // leaves. This integer transform wraps on both tile seams. Bake
+      // into the existing red light channel before generating mipmaps.
+      const small = ((2*y-x+size+17)%size)*size + (2*x+y+37)%size;
+      data[4*i] = Math.round(.71*source[i]! + .29*source[small]!);
       data[4*i+1] = Math.round(source[i]! * .59);
       data[4*i+2] = Math.round(134 + 17*ridge - 99*crack*crack + 5*Math.sin(56*u+lean));
-      // Overlapping pairs of needles on off-centre sprays. A slight
-      // warp avoids a regular chevron across the entire conifer.
-      const branch = 5*u+.42*Math.sin(4*v)+.29*Math.sin(v+2*u);
-      const edge = Math.abs(Math.sin(branch));
-      const needle = 15*v-3*edge+.76*Math.sin(2*u+v)+.6*Math.cos(3*v-u);
-      const facet = Math.sin(needle)+.35*Math.cos(needle*2-1.3);
-      data[4*i+3] = Math.round(144-26*edge+34*facet+10*Math.cos(3*u+4*v));
+      data[4*i+3] = 129;
+    }
+  }
+  // Fir sprays have independent lean, rib spacing and tip direction.
+  // A tapered footprint breaks up the former continuous wave, while
+  // the wrapped overlap hides cell boundaries on each crown tier.
+  for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
+    const jitter = (n: number) => seedHash01(8263+row*373+col*19,n)-.5;
+    const cx = Math.round((col+.5*(row%2)+.38*jitter(0))*size/8);
+    const cy = Math.round((row+.39*jitter(1))*size/8);
+    const lean = .72*jitter(2), rise = .57+.41*jitter(3);
+    const ribs = 4.24+1.62*jitter(4), shift = .54*jitter(5);
+    const value = 134+19*jitter(6);
+    for (let y = -21; y <= 21; y++) for (let x = -19; x <= 19; x++) {
+      const u = (x-lean*y)/17, v = y/21;
+      const cover = 1-u*u-v*v;
+      if (cover <= 0) continue;
+      const edge = Math.abs(u);
+      const phase = (v+rise*edge+.14*edge*edge)*ribs + (u>0 ? shift : 0);
+      const facet = 1-4*Math.abs(phase-Math.round(phase));
+      const spine = Math.max(0,1-12*edge);
+      const response = value - 12*edge + 34*facet + spine*(18-24*facet);
+      const i = 4*(((cy+y+size)%size)*size+(cx+x+size)%size)+3;
+      data[i] = Math.round(THREE.MathUtils.lerp(data[i]!,response,Math.min(1,3.2*cover)));
     }
   }
   for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) {
