@@ -360,6 +360,37 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     const bands = (u.uHomeBands!.value as THREE.Vector3[]).filter(b=>b.y>b.x);
     expect(bands.length).toBeGreaterThan(0);
     expect(bands.reduce((sum,b)=>sum+b.z*(b.y-b.x)/48,0)).toBe(leaves);
+    const rows = u.uTileCourses!.value as THREE.Vector4[];
+    if (leaves) {
+      expect(rows.every(row=>row.x===0 && row.y===0)).toBe(true);
+    } else {
+      // Check every rigid course against the merged vertices. The
+      // mirrored pitch has fewer tiles where it meets the chimney.
+      const round = name==='fluorite-cabin';
+      let start = bands[0]!.x;
+      const slopes: ('x'|'y')[] = round ? ['x'] : ['x','y'];
+      for (const axis of slopes) {
+        for (const row of rows) {
+          const end = row[axis];
+          expect(end%3).toBe(0);
+          expect(end).toBeGreaterThan(start);
+          let lo = Infinity, hi = -Infinity;
+          for (let i=start; i<end; i++) {
+            const y = (position.getY(i)*scale-row.z)*row.w;
+            lo = Math.min(lo,y);
+            hi = Math.max(hi,y);
+          }
+          expect(lo,id).toBeCloseTo(0,2);
+          expect(hi,id).toBeCloseTo(1,2);
+          start = end;
+        }
+      }
+      const trim = round ? 0 : model.parts.slice(76,80).reduce((n,p)=>n+3*p.mesh!.triangles.length,0);
+      expect(start+trim,id).toBe(bands[0]!.y);
+      expect(rows[5]!.y).toBe(start);
+    }
+    expect(shader.vertexShader).toContain('id<uTileCourses[5].y');
+    expect(shader.fragmentShader).not.toContain('uTileCourses');
     for (const {x,y} of bands) {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(y).toBeLessThanOrEqual(position.count);

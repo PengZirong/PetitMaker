@@ -288,11 +288,15 @@ interface Home {
   stack?: [number,number,number,number];
   // Inclusive ranges of overlapping leaves or moulded tiles.
   shingles: [number,number][];
+  // Final tile of each rigid course on either pitch. A round roof
+  // has one continuous ring per course, hence equal end points.
+  courses?: [number,number][];
 }
 
 const round = {shell:[1.4,-.75,2.27],door:102,frame:101,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
 const hood = {shell:[1.33,-.67,1.47],panes:[64,6],caps:[28,29,42],shingles:[[30,41],[43,53]]} satisfies Partial<Home>;
-const clay = {shell:[1.44,-.66,1.13],door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]]} satisfies Partial<Home>;
+const clay = {shell:[1.44,-.66,1.13],door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]],
+  courses:[[11,50],[17,56],[24,63],[30,67],[37,71],[43,75]]} satisfies Partial<Home>;
 const homes = new Map<string,Home>([
   ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,frame:17,step:26,
     panes:[20,66],lamp:{fixture:30,faces:[0,31,145,147]},stack:[1.62,.50,.47,3.27],shingles:[[39,64],[77,94],[113,130]]}],
@@ -309,7 +313,8 @@ const homes = new Map<string,Home>([
   ['m:building-wave-cabin',{count:179,rise:3.743,shell:[2.02,-.72,1.01],door:121,frame:120,step:130,
     panes:[123,140],lamp:{fixture:136,faces:[0,2,112,138]},stack:[-.77,1.54,.33,3.51],shingles:[[4,95]]}],
   ['m:building-fluorite-cabin',{count:128,rise:4.001,shell:[1.62,-.74,.95],door:89,frame:88,step:92,
-    panes:[95,104],stack:[1.52,.84,.31,3.14],shingles:[[5,73]]}],
+    panes:[95,104],stack:[1.52,.84,.31,3.14],shingles:[[5,73]],
+    courses:[[16,16],[29,29],[41,41],[53,53],[63,63],[73,73]]}],
 ]);
 
 // buildModel merges full-quality triangles in part order. Limit this
@@ -344,6 +349,11 @@ function homeLighting(key: string, profile: Home) {
     const petal = spec.parts[first]!.shape==='petal';
     if (spec.parts.slice(first,last+1).some(p=>p.shape!==(petal?'petal':'mesh'))) return;
     bands[i]!.set(offsets[first]!,offsets[last+1]!,Number(petal));
+  });
+  const courses = Array.from({length:6},()=>new THREE.Vector4());
+  profile.courses?.forEach(([left,right],i)=>{
+    const tile = spec.parts[left]!;
+    courses[i]!.set(offsets[left+1]!,offsets[right+1]!,tile.pos[1],1/tile.size[1]);
   });
   const lit = new THREE.Vector4(0,0,0,0), caps = new THREE.Vector4(0,0,0,0);
   if (profile.lamp) {
@@ -384,6 +394,7 @@ function homeLighting(key: string, profile: Home) {
     uHomeStack:{value:profile.stack ? new THREE.Vector4(...profile.stack) : new THREE.Vector4(0,0,0,0)},
     uHomePanes:{value:paints.map(color=>new THREE.Color(color))},
     uHomeBands:{value:bands},
+    uTileCourses:{value:courses},
     uHomeFull:{value:false},
     uHomeVilla:{value:key==='m:building-myhouse'},
   };
@@ -432,6 +443,19 @@ const roofVertex = /* glsl */ `
           vPaneLocal = midrib ? vec2(0.,.5) : vec2(1.,tip);
           vRoofReturn.y = midrib ? .17 : -.46+.72*tip;
           if (uCapFaces.w>0.) vRoofReturn.y *= 1.21;
+        } else if (id<uTileCourses[5].y) {
+          // Only the overlapping tiles, never the continuous gable
+          // trim. Some rows stop short at a chimney, so use the
+          // actual triangle ranges on each slope instead of a pitch.
+          bool second = id>=uTileCourses[5].x;
+          for (int j=0;j<6;j++) {
+            vec4 row = uTileCourses[j];
+            if (id<(second ? row.y : row.x)) {
+              float height = (position.y*uHomeShell.w-row.z)*row.w;
+              vRoofReturn.y = min(.22,.31-.62*height);
+              break;
+            }
+          }
         }
         break;
       }
@@ -850,7 +874,7 @@ export class CatalogLighting {
         Object.assign(shader.uniforms,house.uniforms);
         shader.vertexShader = 'varying vec2 vRoofReturn;\nuniform vec3 uHomeBands[3];\nuniform bool uHomeFull;\n'
           + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell,uHomeDoor;\nuniform vec3 uHomePanes[2];\n'
-          + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9];\n'
+          + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9],uTileCourses[6];\n'
           + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces,uFrameFaces;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
         shader.fragmentShader = homeUniforms+shader.fragmentShader;
