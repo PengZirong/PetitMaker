@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { treeBounds, treeEnvelope } from '../vegetation/wind';
+import { treeBounds, treeEnvelope, type TreeEnvelope } from '../vegetation/wind';
 import type { InstanceGroup } from './object-layer';
 
 const prefixHooks = new WeakSet<THREE.InstancedMesh['onBeforeRender']>();
@@ -14,10 +14,12 @@ export function hasVisiblePrefix(mesh: THREE.InstancedMesh): boolean {
 // several cells past the roof. Recheck the actual eight corners with
 // one support point per side plane in object space. Include skew and
 // negative scale. The depth rank moves vertices only along the eye ray.
-function inLens(boxes: readonly THREE.Box3[], transform: THREE.Matrix4, frustum: THREE.Frustum, sphere: THREE.Sphere): boolean {
+function inLens(boxes: readonly THREE.Box3[], transform: THREE.Matrix4, frustum: THREE.Frustum,
+  sphere: THREE.Sphere, crown?: TreeEnvelope): boolean {
   const e = transform.elements;
   for (let i = 0; i < 4; i++) {
-    if (frustum.planes[i]!.distanceToPoint(sphere.center) >= sphere.radius) continue;
+    const distance = frustum.planes[i]!.distanceToPoint(sphere.center);
+    if (distance >= sphere.radius) continue;
     const {normal: {x,y,z}, constant} = frustum.planes[i]!;
     const u = x*e[0] + y*e[1] + z*e[2], v = x*e[4] + y*e[5] + z*e[6], w = x*e[8] + y*e[9] + z*e[10];
     const offset = constant + x*e[12] + y*e[13] + z*e[14];
@@ -31,6 +33,10 @@ function inLens(boxes: readonly THREE.Box3[], transform: THREE.Matrix4, frustum:
       }
     }
     if (!inside) return false;
+    // Only a straddling sector with the tree centre already outside
+    // merits a vertex scan. Reject only if one common lens plane
+    // excludes the entire swept mesh, never via different planes per leaf.
+    if (crown && distance < 0 && !crown.reaches(u,v,w,offset)) return false;
   }
   return true;
 }
@@ -51,7 +57,7 @@ class ModelBatch {
   private bounds = new THREE.Sphere();
   private rigidBox = new THREE.Box3();
   private rigidSupport = [this.rigidBox];
-  private crown?: readonly THREE.Box3[];
+  private crown?: TreeEnvelope;
   private length = 0;
   private prefix = 0;
   private sorted = false;
@@ -125,13 +131,13 @@ class ModelBatch {
     const order = this.order;
     if (this.trees) this.depth ??= new Float32Array(order.length);
     const depth = this.trees ? this.depth : undefined;
-    const boxes = this.crown ?? (this.rigidBox.isEmpty() ? undefined : this.rigidSupport);
+    const boxes = this.crown?.boxes ?? (this.rigidBox.isEmpty() ? undefined : this.rigidSupport);
     let prefix = 0, back = count;
     for (let i = 0; i < count; i++) {
       mesh.getMatrixAt(i, matrix);
       sphere.copy(this.bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
       if (sphere.radius > 0 && frustum.intersectsSphere(sphere) &&
-          (!boxes || inLens(boxes, matrix.premultiply(mesh.matrixWorld), frustum, sphere))) {
+          (!boxes || inLens(boxes, matrix.premultiply(mesh.matrixWorld), frustum, sphere, this.crown))) {
         order[prefix++] = i;
         // Signed distance to the near plane is linear in view depth, even
         // at the edge of a wide-angle lens. Wind fits the same sphere.
