@@ -809,6 +809,18 @@ const basket = /* glsl */ `
   }
 `;
 
+// A clipped, edge-on basket rim can collapse on a subpixel grid. A driver
+// may then accept a fragment with impossible window depth and poison the
+// half-float MSAA resolve. Reject only when the lighting is also invalid.
+// Leave valid depths, ordinary colour undershoots and bright HDR light alone.
+const basketOutputGuard = /* glsl */ `
+#ifdef HQ_SUN
+  if (!(gl_FragCoord.z >= 0. && gl_FragCoord.z <= 1.)) {
+    if (any(isnan(outgoingLight)) || any(isinf(outgoingLight)) || any(lessThan(outgoingLight,vec3(-1.)))) discard;
+  }
+#endif
+`;
+
 // Each flower is an authored disk with a raised centre. Shade the
 // throat and rolled outer edge without subdividing or painting petals.
 const flowerStand = /* glsl */ `
@@ -899,7 +911,8 @@ export class CatalogLighting {
         const daisy = 'varying float vDaisyReturn;\n';
         shader.vertexShader = daisy+'uniform float uDaisyFirst;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+daisyVertex+'}');
-        shader.fragmentShader = daisy+shader.fragmentShader;
+        shader.fragmentShader = daisy+shader.fragmentShader.replace('#include <opaque_fragment>',
+          '#include <opaque_fragment>\n'+basketOutputGuard);
       }
       if (surface.skyReturn) {
         const direction = 'centroid varying vec3 vCatalogReturn;\n';
