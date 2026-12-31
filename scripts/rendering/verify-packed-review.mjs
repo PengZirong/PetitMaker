@@ -825,7 +825,7 @@ function checkBanksAndCrowns(){
   return {crops,history,weather:checkMarketWeather(base)}
 }
 
-function checkMarketWeather(base){
+function checkMarketWeather(base,doorLight){
   const weather=vis(base+'weather/stats')
   assert.deepEqual(weather.map(w=>w.mode),['night','sunset','snow','ungraded','hq'])
   for(const row of weather){
@@ -841,6 +841,19 @@ function checkMarketWeather(base){
     }
     const [a,b]=stems.map(s=>rgba('artifacts/visual-regression/'+s))
     compare(a,b,{box:[0,0,1280,720],count:total})
+    if(doorLight){
+      const versions=[a,b].map(image=>{
+        const values=[]
+        for(let j=105;j<166;j++)for(let i=880;i<998;i++){
+          const k=offset(i,j)
+          values.push(.299*image[k]+.587*image[k+1]+.114*image[k+2])
+        }
+        const mean=values.reduce((a,b)=>a+b,0)/values.length
+        return {mean:+mean.toFixed(2),min:+Math.min(...values).toFixed(2),
+          nearBlack:values.filter(x=>x<5).length,dark:values.filter(x=>x<24).length}
+      })
+      doorLight.push({mode,versions})
+    }
     if(n===81&&['night','sunset','snow'].includes(mode))assert.equal(total,0,mode)
     for(const [field,box] of Object.entries({
       cross:[120,424,950,489],junction:[480,535,715,687],garden:[360,606,791,677],
@@ -901,7 +914,7 @@ function checkCoastAndPorches(){
         const v=l(k)
         sum+=v;square+=v*v;dark+=Number(v<24)
         if(j+1<Y){
-          const diff=Math.abs(v-l(k+5120))
+          const diff=Math.abs(v-l(k+offset(0,1)-offset(0,0)))
           peak=Math.max(peak,diff);jump+=diff;steep+=Number(diff>45)
         }
       }
@@ -914,7 +927,9 @@ function checkCoastAndPorches(){
     const metric={cape:'peak',control:'changed',relief:'sd'}[kind]
     crops.push({lens,box,metric,values:frames.slice(1).map(f=>f[metric])})
   }
-  return {history,crops,weather:checkMarketWeather(base)}
+  const doorLight=[]
+  const weather=checkMarketWeather(base,doorLight)
+  return {history,crops,weather,doorLight}
 }
 
 const report=read('PetitMaker-R'+n+'-review')
