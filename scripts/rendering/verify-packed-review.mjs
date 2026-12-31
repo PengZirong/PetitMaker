@@ -1771,7 +1771,12 @@ for(const row of report.list){
         assert.deepEqual(w,bound.hq[i].work)
         assert.deepEqual(bound.hq[i].bindings,bound.stockPaint)
         assert.deepEqual([w.calls,w.triangles,w.draws],[data.calls[i],data.triangles[i],data.calls[i]+1])
-        assert.deepEqual([w.shadowDraws,w.uploads,w.allocations,w.textureWrites],[0,0,0,0])
+        assert.equal(w.identical,true)
+        assert.deepEqual([w.shadowDraws,w.allocations,w.textureWrites],[0,0,0])
+        // Only the forward run moves before this probe. Check the baseline
+        // and the candidate against the same recorded post-pan writes.
+        const postPan=!reverse && ['A','C','F','I','J','K','L'].includes(key)
+        assert.deepEqual([w.uploads,w.uploadBytes],postPan?[2,69632]:[0,0])
         assert.equal(w.blits.length,1)
         assert(w.blits[0].color&&w.blits[0].depth)
       }
