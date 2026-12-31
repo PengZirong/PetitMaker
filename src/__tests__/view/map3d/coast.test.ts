@@ -231,6 +231,48 @@ it('rounds the projected film inside a cove while preserving the dry cutoff and 
   mat.dispose();
 });
 
+it('reflects the sky on an exposed wet shoulder without extending the film onto straight sand', () => {
+  const state = makeState(16,16);
+  for (let y=0;y<16;y++) for (let x=0;x<16;x++) {
+    setZone(state,x,y,y < 8 || (y === 8 && x >= 8) ? SAND_ZONE : OFF_MAP_ZONE);
+  }
+  const field = new CoastField(state), flags = new THREE.Vector4(1,1,1,1);
+  const mat = new THREE.MeshLambertMaterial();
+  field.bind(mat,false,flags);
+  const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<typeof mat.onBeforeCompile>[0];
+  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  expect(shader.uniforms.uTideFlags!.value).toBe(flags);
+  const source = shader.fragmentShader;
+  expect(source).toContain('film = max(smoothstep(-.27,.32,flow),slope)*apron*sandShare*uTideFlags.x');
+  expect(source).toContain('capeFilm = film*uTideFlags.w*smoothstep(.10,.52,beach-.5*slope)*(1.-smoothstep(.78,1.,slope))');
+  expect(source).toContain('mirror = capeFilm*(.02+.54*g2*g2*grazing)');
+  expect(source).toContain('mix(reflectedLight.indirectDiffuse,hemisphereLights[0].skyColor,mirror)');
+  // Sample the actual signed, quantized texture at a straight section
+  // and at the corner of a one-cell spit. Texture centres sit at n+.5.
+  const {width,height,data} = field.texture.image;
+  const red = (x: number,y: number) => data[4*((y+(height-16)/2)*width+x+(width-16)/2)]!;
+  const mix = THREE.MathUtils.lerp, step = THREE.MathUtils.smoothstep;
+  const shelf = (x: number,y: number) => {
+    const i = Math.floor(x-.5), j = Math.floor(y-.5);
+    const row = (v: number) => mix(red(i,v),red(i+1,v),x-.5-i);
+    return (mix(row(j),row(j+1),y-.5-j)/127.5-1)*12;
+  };
+  const exposed = (distance: number, slope: number) =>
+    step(distance-.5*slope,.10,.52)*(1-step(slope,.78,1));
+  // The shallowest allowed drop is .259 over half a cell. The straight
+  // rolled mesh cannot fall less than the linear part of its shelf law.
+  for (let i=0;i<=50;i++) {
+    const d = i/100;
+    const lowerBound = step(.259*.84*2*d,0,.25);
+    expect(exposed(shelf(4,8+d),lowerBound)).toBe(0);
+  }
+  const cape = shelf(7.75,9);
+  expect(exposed(cape,.5)).toBeGreaterThan(.95);
+  expect(exposed(cape,1)).toBe(0);
+  field.dispose();
+  mat.dispose();
+});
+
 it('keeps the moving swash continuous on sand and sea, including at the shorter fork cutoff', () => {
   const state = makeState(8,8);
   const layer = new TerrainLayer3D({
