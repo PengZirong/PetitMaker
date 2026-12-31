@@ -270,6 +270,11 @@ for(let n=single?end:58;n<=end;n++){
     }
     if(n===79){
       const trial=join(dir,'control')
+      add('artifacts/PetitMaker-R79-stone.html')
+      const bridge=load(join(dir,'bridge'))
+      for(const {path,png} of bridge.sources)verify(join(base,path+'.png'),png)
+      const stone=load(join(dir,'stone'))
+      for(const {n,mode,png} of stone.shots)verify(join(base,'audit'+n,'J-focus-'+mode+'.png'),png)
       const bundle=join(trial,'variants.bundle')
       const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
       assert.equal(heads.trim().split('\n').length,4)

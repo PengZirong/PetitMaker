@@ -1,0 +1,41 @@
+// R79 daylight isolation. Compare decoded RGB in the same protected
+// rectangles used for the regular market and ground audits, in five modes.
+import sharp from 'sharp'
+import {readFileSync,writeFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+const base=process.argv[2]??'artifacts/visual-regression/trials79/control/weather'
+sharp.cache(false)
+sharp.concurrency(1)
+const rows=[]
+for(const mode of ['night','sunset','snow','ungraded','hq']){
+ const stems=[78,79].map(n=>base+'/'+n+'/J-focus-'+mode)
+ const meta=stems.map(s=>JSON.parse(readFileSync(s+'.json')))
+ const [a,b]=meta
+ assert.deepEqual([a.mode,a.map,a.view,a.width,a.height],[mode,'J','focus',1280,720])
+ assert.deepEqual(meta.map(m=>m.sha.slice(0,8)),['e2abc10a','d298fe64'])
+ for(const k of ['matrix','projection','renderer','time','mode','width','height','objects','profile','calls','triangles'])assert.deepEqual(a[k],b[k])
+ assert.equal(a.profile.grade,mode!=='ungraded')
+ assert.equal(a.profile.environment,['ungraded','hq'].includes(mode)?'day':mode)
+ const hashes=stems.map(s=>createHash('sha256').update(readFileSync(s+'.png')).digest('hex'))
+ if(mode==='hq'){
+   for(const [i,n] of [78,79].entries()){
+     const fixed=readFileSync('artifacts/visual-regression/audit'+n+'/J-focus-hq.png')
+     assert.equal(hashes[i],createHash('sha256').update(fixed).digest('hex'))
+   }
+ }
+ const [f,g]=await Promise.all(stems.map(s=>sharp(s+'.png').removeAlpha().raw().toBuffer()))
+ const count=(x,y,X,Y)=>{
+   let changed=0
+   for(let j=y;j<Y;j++)for(let i=x;i<X;i++){
+     const k=3*(j*a.width+i)
+     if(f[k]!==g[k]||f[k+1]!==g[k+1]||f[k+2]!==g[k+2])changed++
+   }
+   return changed
+ }
+ const row={mode,hashes,total:count(0,0,a.width,a.height),door:count(880,105,998,166),counter:count(884,308,944,353),sign:count(490,292,550,311),garden:count(360,606,791,677),
+   cross:count(120,424,950,489),junction:count(480,535,715,687)}
+ console.log(row)
+ rows.push(row)
+}
+writeFileSync(base+'/stats.json',JSON.stringify(rows,null,2))

@@ -313,9 +313,47 @@ function checkVariants(){
   }
   assert.deepEqual(failures,light.summary.failures)
   assert.equal(light.summary.criteriaMet,!failures.length)
+  const {regions,sources}=vis(dir+'bridge')
+  for(const {path,png} of sources)assert.equal(sha(path+'.png'),png)
+  for(const r of Object.values(regions)){
+    assert.equal(r.light+r.water,r.full)
+    assert.deepEqual([r.both,r.unexplained],[0,0])
+  }
+  assert(regions.deck.light>0&&regions.deck.water===0)
+  assert(regions.jets.water>0&&regions.jets.light===0)
+  const stone=vis(dir+'stone')
+  assert.deepEqual([stone.cells,stone.repeat,stone.surface],[168,2.5,.1])
+  const page=readFileSync(join(root,'artifacts/PetitMaker-R79-stone.html'),'utf8')
+  const art=Buffer.from(page.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)[1],'base64')
+  assert.equal(createHash('sha256').update(art).digest('hex'),stone.png)
+  assert.equal(stone.png,'f031b8471332ebd15ced854553534396cd3a958e592fa969633c2b37bb19de8b')
+  assert.equal(stone.rgba,'e8ee6d4fa820e3b549b0742f3f93afb9797703f4a3ffedab421e63ddb7760b62')
+  assert.equal(stone.bindings.length,4)
+  for(const b of stone.bindings){
+    const live=vis('audit'+b.n+'/J-medium-'+b.mode+'-roads')
+    const road=live.roads.find(r=>r.id===stone.id)
+    assert.deepEqual([live.sha,road.footprint,road.triangles,road.sha256],[b.sha,b.footprint,368,stone.rgba])
+    assert.deepEqual(b.footprint,stone.bindings[0].footprint)
+  }
+  assert.deepEqual(stone.samples.map(({x,y})=>[x,y]),[[580,459],[530,594]])
+  for(const {x,y,tx,ty,source} of stone.samples){
+    const {matrix:m,projection:p}=vis('audit51/J-focus-classic')
+    const u=(2*(x+.5)/1280-1)/p[0],v=(1-2*(y+.5)/720)/p[5]
+    const ray=i=>m[i]*u+m[4+i]*v-m[8+i]
+    const t=(stone.surface-m[13])/ray(1)
+    const cell=(i,size)=>((m[i+12]+t*ray(i)+size/2)%2.5)*512/2.5
+    assert(Math.abs(tx-cell(0,169))<1e-6&&Math.abs(ty-cell(2,140))<1e-6)
+    assert.equal(Math.floor(ty),77)
+    assert(source.contrast>12)
+  }
+  for(const f of stone.shots){
+    assert.equal(f.png,sha('audit'+f.n+'/J-focus-'+f.mode+'.png'))
+    assert(f.samples.every(r=>r.contrast>10))
+  }
+  assert.deepEqual(stone.shots[1].samples,stone.shots[2].samples)
   const weather=vis(trial+'weather/stats')
   assert.deepEqual(weather.map(r=>r.mode),['night','sunset','snow','ungraded','hq'])
-  for(const {mode,hashes,total,door,counter,sign,garden} of weather){
+  for(const {mode,hashes,total,door,counter,sign,garden,cross,junction} of weather){
     const frames=[78,79].map((version,index)=>{
       const stem=trial+'weather/'+version+'/J-focus-'+mode
       const frame=vis(stem), day=vis('audit'+version+'/J-focus-hq')
@@ -329,11 +367,11 @@ function checkVariants(){
     })
     for(const field of ['renderer','profile','calls','triangles'])assert.deepEqual(frames[0][field],frames[1][field])
     assert.equal(hashes[0]===hashes[1],total===0)
-    assert.deepEqual([sign,garden],[0,0])
+    assert.deepEqual([sign,garden,cross,junction],[0,0,0,0])
     if(mode==='hq')assert(door>0&&counter>0)
     else assert.deepEqual([door,counter],[0,0])
   }
-  return {trials,wideEdgeMeans:summary,light:light.summary,weather}
+  return {trials,wideEdgeMeans:summary,light:light.summary,bridge:regions,stone:stone.samples,weather}
 }
 
 const report=read('PetitMaker-R'+n+'-review')
