@@ -326,6 +326,8 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
       collect(join(trial,'lens'),/\.png$/)
+      collect(join(trial,'sun'),/\.png$/)
+      add(join(base,'audit51/J-medium-classic.png'))
     }
     if(n>=81&&n<=85){
       const trial=join(dir,'probes')

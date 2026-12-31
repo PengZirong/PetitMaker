@@ -1832,7 +1832,7 @@ if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+
 let study
 if(n===86){
   const {verify86}=await import('./verify-study86.mjs')
-  study=verify86({vis,rgba,surfaces,digests})
+  study=verify86({vis,read,rgba,surfaces,digests})
   assert.equal(study.release.fixedSamples,total)
   assert.equal(study.release.fixedWins,wins)
 }
