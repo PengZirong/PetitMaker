@@ -1,4 +1,4 @@
-// Three versions of the same scene with fixed draw counts and poses.
+// Matched workloads. For R76, specify fog or edge to check an isolated trial.
 // Slots 75 and 76 in this diagnostic refer to isolated candidate commits.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -8,29 +8,39 @@ import sharp from 'sharp'
 import {compare} from './audit-road-bindings.mjs'
 
 const folder=process.argv[2]
-const base=join(folder,'audit-pairs75')
+const probe=process.argv[3]
+const diagnostic=probe!==undefined
+const variants={fog:'5cbf6bee',edge:'a0519b55'}
+if(diagnostic)assert(Object.hasOwn(variants,probe))
+const base=join(folder,diagnostic?'audit-pairs76':'audit-pairs75')
+const samples=diagnostic?8:6
 const read=p=>JSON.parse(readFileSync(p+'.json'))
 const hash=file=>createHash('sha256').update(file).digest('hex')
 const median=xs=>{
-  assert(xs.length===6&&xs.every(x=>isFinite(x)&&x>0))
+  assert(xs.length===samples&&xs.every(x=>isFinite(x)&&x>0))
   const sorted=[...xs].sort((a,b)=>a-b)
-  return (sorted[2]+sorted[3])/2
+  return (sorted[samples/2-1]+sorted[samples/2])/2
 }
-const cases=['R74','land','vertex']
+const cases=diagnostic?['R75',probe]:['R74','land','vertex']
 const rows=[]
-for(const key of 'CABGK'){
+for(const key of diagnostic?'EBCG':'CABGK'){
   const raw=read(join(base,key))
-  assert.deepEqual(raw.rounds,[74,75,76])
-  assert.deepEqual(raw.sha.map(s=>s.slice(0,8)),['d5dc62da','ad1f5df5','263ce186'])
-  const order=Array.from({length:6},(_,i)=>raw.order.slice(3*i,3*i+3))
-  assert.equal(raw.order.length,18)
-  assert.equal(new Set(order.map(row=>row.join())).size,6)
+  assert.deepEqual(raw.rounds,diagnostic?[75,76]:[74,75,76])
+  assert.deepEqual(raw.sha.map(s=>s.slice(0,8)),diagnostic?['32c784c4',variants[probe]]:['d5dc62da','ad1f5df5','263ce186'])
+  const cols=raw.rounds.length
+  const order=Array.from({length:samples},(_,i)=>raw.order.slice(cols*i,cols*(i+1)))
+  assert.equal(raw.order.length,cols*samples)
+  if(diagnostic){
+    for(const [i,row] of order.entries()){
+      assert.deepEqual(row,(i+'EBCG'.indexOf(key))%2?[76,75]:[75,76])
+    }
+  }else assert.equal(new Set(order.map(row=>row.join())).size,6)
   for(const row of order)assert.deepEqual(row.sort(),raw.rounds)
   assert.deepEqual(raw.series.map(median),raw.medians)
   assert.equal(median(raw.classic.times),raw.classic.median)
-  const reference=read(join(base,'R74',key+'-medium-classic-roads'))
+  const reference=read(join(base,'R'+raw.rounds[0],key+'-medium-classic-roads'))
   const lens=key+'-medium-hq'
-  const expected=read(join(folder,'audit74',lens))
+  const expected=read(join(folder,'audit'+raw.rounds[0],lens))
   const results=[]
   let original
   for(const [i,n] of raw.rounds.entries()){
@@ -53,6 +63,10 @@ for(const key of 'CABGK'){
     const surfaces=x=>x.roads.map(r=>[r.id,r.sha256,r.footprint]).sort(([a],[b])=>a.localeCompare(b))
     assert.deepEqual(surfaces(hq),surfaces(reference))
     const file=readFileSync(stem+'.png')
+    if(diagnostic){
+      assert(file.equals(readFileSync(join(folder,'audit'+n,lens+'.png'))))
+      if(i)assert.equal(hash(file),results[0].hash)
+    }
     const {data,info}=await sharp(file).removeAlpha().raw().toBuffer({resolveWithObject:true})
     assert.deepEqual([info.width,info.height,info.channels],[1280,720,3])
     original??=data
