@@ -42,6 +42,7 @@ import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
 import { fenceJoins } from '../../../state/objects/fence-joins';
 import { islandBounds } from '../camera/controls';
 import { SceneCamera, maxHeight } from '../camera/scene-camera';
+import { streetLens } from '../camera/street-lens';
 import { SceneViews } from '../camera/scene-views';
 import type { SceneView } from '../../../state/display/scene-view';
 import { SceneWalk } from './scene-walk';
@@ -613,6 +614,13 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Takes `other`'s camera exactly: a scene of the same template drawn in its place keeps the view. */
   adoptCamera(other: MapRenderer3D): void {
     this.cam.adopt(other.cam);
+  }
+
+  /** A one-shot query against this map's current geometry. No per-frame camera work. */
+  streetLens(): PreviewCamera | null {
+    if (this.sceneViews?.owns()) return null;
+    const state = this.meshState();
+    return streetLens(this.cam.pose(), this.camera.aspect, (x, z) => surfaceHeightAt(state, x, z), this.walk.world());
   }
 
   /** Narrow viewports need more room to keep seven cells across the short side. */

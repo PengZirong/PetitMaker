@@ -65,6 +65,10 @@ export function set3DCamera(angle: CameraAngle): void {
   if (state) parkCamera(state, 'view3d', angle);
 }
 
+export function streetLens3D(): PreviewCamera | null {
+  return liveMatchingScene()?.streetLens() ?? null;
+}
+
 /** Only presets can pull back. Keep user-entered calibrations exact. */
 export function fitDetail3D(lens: PreviewCamera): PreviewCamera {
   return liveMatchingScene()?.fitDetail(lens) ?? lens;
