@@ -533,7 +533,6 @@ if (uWaterFlags.x > .5) {
   // gap in lip coordinates is the outgoing slope of the viewing ray.
   // Bound the estimate at grazing angles and preserve opposed currents.
   float carry = 0.;
-  float extraGain = 0.;
   if (lip > .32 && speed > .37) {
     float gap = clamp(-dot(eye.xz,vFlow)/max(.25,abs(eye.y)),0.,.52);
     carry = smoothstep(.37,.66,speed)*smoothstep(.02,.22,gap)
@@ -557,7 +556,10 @@ if (uWaterFlags.x > .5) {
     // The extra path at the lip combines with (1 + 14*a) multiplicatively.
     if (carry > 0.) {
       float crest = 14.+waterOpacity*(12.+6.*swell)*(1.+14.*waterOpacity);
-      extraGain = opacityGain(waterOpacity,crest);
+      // The inverse of the coverage mix below avoids a second alpha path.
+      // It stays defined even when the original water opacity is zero.
+      float crossTerm = waterOpacity*mix(crest,layers,carry);
+      layers = (mix(layers,crest,carry)+waterOpacity*layers*crest)/(1.+crossTerm);
     }
   } else if (vLip*uWaterFlags.z > .5) {
     // Opposed falls can drain a single raised row. Its flow vectors
@@ -575,7 +577,7 @@ if (uWaterFlags.x > .5) {
       layers += spray*(1.+waterOpacity*layers);
     }
   }
-  diffuseColor.a *= mix(opacityGain(waterOpacity,layers),extraGain,carry)*toeCover;
+  diffuseColor.a *= opacityGain(waterOpacity,layers)*toeCover;
 }
 `;
 
