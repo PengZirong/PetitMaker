@@ -120,6 +120,8 @@ async function metrics(path,baseline){
 }
 const catalog=read(join(stage,'catalog-audit/catalog'))
 const list=[]
+const nativeSets=n>=82&&!process.env.PRELIMINARY?read(join(root,'trials'+n,'blades')).sets:null
+if(nativeSets)assert.deepEqual(nativeSets.map(set=>set.height),[720,1080])
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const line=items=>'<tr>'+items.map(t=>'<td>'+t+'</td>').join('')+'</tr>'
 let cards='',rows=''
@@ -686,6 +688,29 @@ for(const key of selection){
     audit.crown=results
     paintNote+='<p>玩家机位中央银杏，取横向 519 至 664、纵向 371 至 496 的无损像素。上下相邻灰度差至少 15 级的比例依次为 '+
       results.map(r=>'R'+r.label+' 的 '+r.regions.ginkgo.jumpPercent.toFixed(2)+'%').join('、')+'。叶片纹理也会产生跳变，需结合画面判读。</p>'
+  }
+  // Keep the independent verdict alongside a measure of actual frame changes.
+  // A new reviewer can rate a pixel-identical frame differently.
+  if(nativeSets){
+    const fields=['medium','player','focus','side']
+    const labels=['中景','玩家构图','近景','侧视']
+    const comparison=evidence.map(({view})=>{
+      const lens=key+'-'+view
+      const stats=nativeSets.map(set=>{
+        const {hq}=set.rows.find(r=>r.lens===lens)
+        return {pixels:hq.pixels,changed:hq.changed,peak:hq.peak}
+      })
+      return {view,stats}
+    })
+    audit.nativeComparison=comparison
+    const same=comparison.every(r=>r.stats.every(s=>s.changed===0))
+    const caption=same?'两个分辨率的所有实拍机位都与上版相同。评分变化只表示本次独立评审的判断。':
+      '本表统计相对 R'+prior+' 的高清原图变化。变化范围与画质提升幅度没有直接对应关系。'
+    paintNote+='<div class="native"><p>'+caption+'</p><div class="scroll"><table><thead><tr><th>机位</th>'+
+      nativeSets.map(set=>'<th>'+set.height+'p 变化像素</th><th>占比</th><th>最大通道差</th>').join('')+
+      '</tr></thead><tbody>'+comparison.map(({view,stats})=>line([labels[fields.indexOf(view)]??view,
+        ...stats.flatMap(({changed,pixels,peak})=>[changed.toLocaleString('zh-CN'),changed&&changed/pixels<.00001?'&lt;0.001%':(100*changed/pixels).toFixed(3)+'%',peak])])).join('')+
+      '</tbody></table></div></div>'
   }
   const classicChanged=data.find(x=>x.view==='medium').classicPixels
   const matches=data.filter(x=>x.classicPixels!==undefined)

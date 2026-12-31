@@ -155,7 +155,7 @@ function challengeBindings(row,sha){
 
 // Cross-check independent 720p and native 1080p comparisons. The HD
 // manifest uses R51 for Classic and the current captures for HQ.
-function checkSamples(){
+function checkSamples(review){
   const report=vis('trials'+n+'/blades')
   const hd=read('catalog-audit/native-R'+n)
   const hashes=read('catalog-audit/capture-hashes-R'+n)
@@ -182,6 +182,14 @@ function checkSamples(){
         assert.equal(layer.sha,report.versions[round])
       }
       assert.equal(r.hq.pixels,set.height*set.width)
+      if(n>=82){
+        const [key,view]=r.lens.split('-')
+        const row=review.list.find(x=>x.key===key)
+        const measured=row.audit.nativeComparison.find(x=>x.view===view)
+        const {pixels,changed,peak}=r.hq
+        assert.deepEqual(measured.stats[set.height===720?0:1],{pixels,changed,peak})
+        assert.equal(changed===0,peak===0)
+      }
       for(const k of ['pixels','changed','newNear','removedNear'])total[k]+=r.hq[k]
       assert.equal(r.hq.newNear-r.hq.removedNear,r.layers['hq'+n].near-r.layers['hq'+(n-1)].near)
     }
@@ -1033,6 +1041,6 @@ assert.equal(views,32)
 if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+2*assets.roadBatches)
 console.log(JSON.stringify({challenges:n>=82?challenges:undefined,files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
   mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
-  samples:n>=78?checkSamples():undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,
+  samples:n>=78?checkSamples(report):undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,
   terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():n===82?checkCoastAndPorches():undefined,
   trials:(n===81||n===82)?await checkRenderingTrials():undefined,results},null,2))
