@@ -122,7 +122,7 @@ export class CoastField {
   bind(material: THREE.Material, wet: boolean, flags = new THREE.Vector4(1,1,1,1)): void {
     const compile = material.onBeforeCompile;
     const key = material.customProgramCacheKey();
-    material.customProgramCacheKey = () => key + '|coast-rgba-rim';
+    material.customProgramCacheKey = () => key + '|coast-rgba-wash';
     material.onBeforeCompile = (shader, renderer) => {
       compile.call(material, shader, renderer);
       shader.uniforms.uTideFlags = { value: flags };
@@ -215,6 +215,7 @@ const wetSand = /* glsl */ `
 // coatings, cliff tops, submerged riverbeds and the editing grid stay intact.
 bool shoreWet = false;
 vec3 shoreThrough = vec3(1.), shoreReturn = vec3(0.);
+float washOffset = 0.;
 float beachBlend = 0.;
 vec2 beachGradient = vec2(0.);
 float coastPixel = length(fwidth(vGridW.xz));
@@ -307,6 +308,10 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       float washTime = uStreamTime*uTideFlags.y;
       float runup = swashLine(s,washTime);
       float split = swashFork(s,washTime);
+      // A retreating sheet exposes the crest before the submerged toe.
+      // Fade its displacement out at sea level so the projected pattern
+      // still spans the slope and the sea floor in the same phase.
+      washOffset = (.13*eddy + .08*sandGrain - .12*runup)*(1.-slope)*apron*sandShare;
       // Follow the actual fall of the mesh at a headland. A smoothed
       // distance alone can cut across the crest and strand a dry square.
       float shoal = smoothstep(-.54,.35,tide+.25*eddy) * smoothstep(.04,.48,tide-beach);
@@ -379,15 +384,24 @@ if (vGridW.y < .09 && uLand.y > 0.) {
   // Intersect each visible sample's eye ray with the *same* sea plane,
   // on either side of the surface. A one-sided offset leaves a straight
   // cut where the screen jumps from dry shoulder to submerged floor.
-  if (uTideFlags.x > .5 && beach > -.46 && beach < 1.54 &&
+  float beachReach = beach + .32 + washOffset;
+  if (uTideFlags.x > .5 && beachReach > -.26 && beach < 1.54 &&
       vGridW.y >= ${(SEA_FLOOR-.001).toFixed(3)} &&
       (sandShare > .0 || abs(vGridW.y - ${SEA_FLOOR.toFixed(3)}) < .001)) {
     vec3 eye = cameraPosition-vGridW;
     float lift = ${SEA_Y.toFixed(3)}-vGridW.y;
     vec2 plane = vGridW.xz+eye.xz*(lift/max(eye.y,.38));
     float atSea = coastDistance(plane);
-    float reach = smoothstep(-.46,.015,beach)*(1.-smoothstep(.92,1.54,beach));
-    float wet = reach*smoothstep(-.09,.27,atSea)*(1.-smoothstep(.72,1.14,atSea));
+    // The two projections can meet almost at right angles inside a cove.
+    // Multiplying their separate ramps pinches the wet sand to a dark V.
+    // Round the intersection in cell units, then filter ONE front. This
+    // quadratic smooth minimum equals the nearer limit outside the bend.
+    float seaReach = atSea + .085;
+    const float radius = .38;
+    float overlapWidth = max(0.,radius-abs(beachReach-seaReach));
+    float front = min(beachReach,seaReach) - overlapWidth*overlapWidth*(.25/radius);
+    float wet = smoothstep(-.26,.26,front)*(1.-smoothstep(.92,1.54,beach))
+      *(1.-smoothstep(.72,1.14,atSea));
     // Do not evaluate either moving foam network behind a zero mask.
     if (wet > 0.) {
       float now = uStreamTime*uTideFlags.y;
@@ -396,6 +410,10 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       if (broad > 0.) {
         net = max(net*(1.-.34*broad),broad*foamRaft(plane,now,coastPixel));
       }
+      // Gather the existing bubbles along the rolling lip. Keep holes
+      // between them and leave the deeper water and dry slab untouched.
+      float curl = 1.-smoothstep(.018,.155+min(coastPixel,.055),abs(front));
+      net += .53*curl*(1.-net);
       vec3 shoal = vec3(${seaTint.join(',')})*vec3(.42,.68,.51)*(.57+.39*smoothstep(.12,.82,atSea));
       shoreWet = true;
       shoreThrough *= 1.-wet;
