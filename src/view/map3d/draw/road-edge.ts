@@ -49,8 +49,11 @@ const catalogEdge = (finish: Finish) => /* glsl */ `
   }
 `;
 
-/** A continuous field in map coordinates, independent of the camera and of mesh batching. */
-export function softenRoadEdge(material: Material, preview = false, finish?: Finish, clock = { value: 0 }): void {
+/** The stock feather is the same smoothstep in both modes. In HQ the
+ * sampled ink opacity stays outside it, so a translucent surface print
+ * keeps its authored alpha. Only the optional remodel perturbs coverage. */
+export function softenRoadEdge(material: Material, preview = false, stock?: Finish, clock = { value: 0 }, remodel = false): void {
+  const finish = remodel ? stock : undefined;
   material.onBeforeCompile = (shader) => {
     // Three reuses a material's latest uniform table when it returns
     // to a cached program. Keep the same clock through Classic even

@@ -11,9 +11,15 @@ import { objectElevation } from '../../../state/objects/object-geometry';
 import { TerrainType, type PlacedObject } from '../../../core/model/types';
 
 import * as THREE from 'three';
-import { expect, it } from 'vitest';
-import { previewRoadSurface } from '../../../view/map3d/layers/road-surfaces';
+import { expect, it, vi } from 'vitest';
+import { RoadSurfaces3D, remodelRoadSurface } from '../../../view/map3d/layers/road-surfaces';
 import { roadFinish, softenRoadEdge } from '../../../view/map3d/draw/road-edge';
+
+// CanvasTexture only needs a stable image; the tests compare uploaded
+// geometry, texture identity and shader composition without decoding PNGs.
+vi.mock('../../../view/shared/road/material-texture', () => ({
+  roadMaterialTexture: () => ({width:512,height:512}),
+}));
 
 it('restricts garden and trail finishes to their stock road material and native repeat', () => {
   const image = 'path-garden-stone';
@@ -60,14 +66,22 @@ it.each([
   expect(hook).toContain('float roadOpacity = diffuseColor.a;');
   expect(hook.indexOf('float roadOpacity')).toBeLessThan(hook.indexOf('#include <color_fragment>'));
   expect(hook).toContain('float a = vColor.a;');
-  expect(hook).toContain('diffuseColor.a = roadOpacity * smoothstep');
-  if (plain) expect(hook).not.toContain('roadNoise');
-  else {
-    expect(hook).toContain('a >= .998 && a < 1.');
-    expect(hook).toContain('a <= .024 && a > 0.');
-    expect(hook.indexOf('diffuseColor.a = roadOpacity;')).toBeLessThan(hook.indexOf('roadNoise('));
-  }
+  expect(hook).toContain('diffuseColor.a = roadOpacity * smoothstep(0., 1., a);');
   expect(hook).not.toMatch(/diffuseColor(?!\.a\b)/);
+  expect(hq.fragmentShader).not.toContain('roadNoise');
+  expect(hq.vertexShader).toBe(classic.vertexShader);
+  softenRoadEdge(mat, true, finish, clock, true);
+  const optional = source();
+  if (plain) expect(optional).toEqual(hq);
+  else {
+    expect(optional.key).not.toBe(hq.key);
+    const edge = optional.fragmentShader.split('#include <map_fragment>')[1]!;
+    expect(edge).toContain('a >= .998 && a < 1.');
+    expect(edge).toContain('a <= .024 && a > 0.');
+    expect(edge.indexOf('diffuseColor.a = roadOpacity;')).toBeLessThan(edge.indexOf('roadNoise('));
+  }
+  softenRoadEdge(mat, true, finish, clock);
+  expect(source()).toEqual(hq);
   expect(mat.map).toBe(texture);
   expect(texture.repeat.toArray()).toEqual([1 / repeat, 1 / repeat]);
   expect(texture.flipY).toBe(false);
@@ -83,7 +97,70 @@ it.each([
   texture.dispose();
 });
 
-it('keeps asphalt bands, grid phase and overlaid print rotation intact in HQ', async () => {
+it.each(['path-garden-stone','path-rustic-dirt','path-cobblestone'])(
+  'keeps the full Classic %s mesh across lighting switches, rebuilds and remodel resets', async catalogId => {
+    await roadMaterialSettled();
+    const scene = new THREE.Scene(), state = makeState();
+    const owed = vi.fn(), clock = {value:3};
+    const layer = new RoadSurfaces3D({
+      scene, state: () => state, hiddenLayers: () => new Set(), maxAnisotropy: () => 1,
+      disposed: () => false, requestRender: () => {}, rebuildOwed: owed, clock,
+    });
+    for (const [x,y] of [[5,5],[6,5],[6,6],[7,6]] as const) {
+      const id = x+','+y;
+      state.objects.set(id,{id,catalogId,position:{x,y},rotation:0,elevation:0});
+    }
+    const span: PlacedObject = {id:'span',catalogId:'bridge-plank',position:{x:8,y:6},spanLength:4,rotation:0,elevation:0};
+    state.objects.set(span.id,span);
+    const mesh = () => scene.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshLambertMaterial>;
+    const snapshot = () => {
+      const geo = mesh().geometry;
+      return [geo.index!.array, ...['position','uv','color'].map(k=>geo.getAttribute(k).array)];
+    };
+    layer.rebuild();
+    const original = snapshot(), first = mesh(), map = first.material.map;
+    expect(map).toBeTruthy();
+    expect(first.geometry.getAttribute('color').itemSize).toBe(4);
+    layer.setPreview(true);
+    expect(owed).not.toHaveBeenCalled();
+    expect(mesh()).toBe(first);
+    const key = mesh().material.customProgramCacheKey();
+    expect(layer.affectsLandings({removed:['span']})).toBe(false);
+    layer.rebuild();
+    expect(snapshot()).toEqual(original);
+    layer.setPreview(true,true);
+    expect(owed).toHaveBeenCalledTimes(1);
+    layer.rebuild();
+    expect(layer.affectsLandings({removed:['span']})).toBe(true);
+    expect(mesh().material.customProgramCacheKey()).not.toBe(key);
+    expect(snapshot()).not.toEqual(original);
+    layer.setPreview(true,true);
+    expect(owed).toHaveBeenCalledTimes(1);
+    layer.setPreview(true);
+    expect(owed).toHaveBeenCalledTimes(2);
+    layer.rebuild();
+    expect(snapshot()).toEqual(original);
+    expect(mesh().material.customProgramCacheKey()).toBe(key);
+    expect(mesh().material.map).toBe(map);
+    layer.setPreview(false);
+    expect(owed).toHaveBeenCalledTimes(2);
+    expect(snapshot()).toEqual(original);
+    // Switching to Classic leaves the saved option enabled, but its
+    // geometry and shader must both be restored for the comparison.
+    layer.setPreview(true,true);
+    layer.rebuild();
+    layer.setPreview(false,true);
+    expect(owed).toHaveBeenCalledTimes(4);
+    layer.rebuild();
+    expect(snapshot()).toEqual(original);
+    expect(mesh().material.customProgramCacheKey()).toBe('road-edge');
+    expect(layer.affectsLandings({added:[span]})).toBe(false);
+    layer.clear();
+    layer.dispose();
+  },
+);
+
+it('keeps asphalt bands, grid phase and overlaid print rotation intact even in remodel', async () => {
   await roadMaterialSettled();
   const state = makeState();
   const asphalt = 'path-urban-asphalt', print = 'print-leaves-summer';
@@ -93,7 +170,7 @@ it('keeps asphalt bands, grid phase and overlaid print rotation intact in HQ', a
   }
   state.objects.set('print', { id: 'print', catalogId: print, position: { x: 4, y: 4 }, rotation: 90, elevation: 0 });
   const classic = buildRoadTrimMeshes(state);
-  const hq = buildRoadTrimMeshes(state, undefined, undefined, undefined, { surface: previewRoadSurface });
+  const hq = buildRoadTrimMeshes(state, undefined, undefined, undefined, { surface: remodelRoadSurface });
   expect(hq).toEqual(classic);
   const bands = hq.filter(p => p.material === asphalt).map(p => p.pattern);
   expect(bands).toContain('slabs');
@@ -105,18 +182,18 @@ it('keeps asphalt bands, grid phase and overlaid print rotation intact in HQ', a
   expect(decal.mesh.uv!.map(v => Math.round(v))).toEqual([0, 1, 1, 1, 1, 0, 0, 0]);
 });
 
-it('widens only the inner feather of stock roads while preserving the original definition', () => {
+it('widens only the remodel feather of stock roads while preserving the original definition', () => {
   const id = 'path-garden-stone';
   const edge = { color: '#ffffff', pattern: { kind: 'image' as const, image: id, repeat: 2.5 } };
   const original = { feather: .065, edge, layers: [] };
-  const first = previewRoadSurface(id, original);
-  expect(first).toBe(previewRoadSurface(id, original));
+  const first = remodelRoadSurface(id, original);
+  expect(first).toBe(remodelRoadSurface(id, original));
   expect(first.edge).toBe(edge);
   expect(first.feather).toBeGreaterThan(original.feather);
   expect(original.feather).toBe(.065);
-  expect(previewRoadSurface('personal', original)).toBe(original);
+  expect(remodelRoadSurface('personal', original)).toBe(original);
   const banded = { ...original, layers: [{ ...edge, inset: .15 }] };
-  expect(previewRoadSurface(id, banded)).toBe(banded);
+  expect(remodelRoadSurface(id, banded)).toBe(banded);
 });
 
 it('seals both bridge ends and the rotated porch only at the walkable level', () => {
@@ -167,7 +244,7 @@ it('leaves a half-cell flush at landings, varies straight grass margins and pres
   expect(trailOutline([[0, 0], [1, 0], [2, 1], [0, 1]], () => false)).toBeUndefined();
 });
 
-it('replaces the full square core only for HQ trail bends and keeps the stock tiling at the bridge', async () => {
+it('replaces the full square core only for remodel trail bends and keeps the stock tiling at the bridge', async () => {
   await roadMaterialSettled();
   const state = makeState();
   const catalogId = 'path-rustic-dirt';
@@ -178,7 +255,7 @@ it('replaces the full square core only for HQ trail bends and keeps the stock ti
   state.objects.set('bridge', { id: 'bridge', catalogId: 'bridge-plank', position: { x: 8, y: 6 }, spanLength: 4, rotation: 0, elevation: 0 });
   const classic = () => buildRoadTrimMeshes(state)[0]!;
   const original = classic();
-  const hq = buildRoadTrimMeshes(state, undefined, undefined, undefined, { surface: previewRoadSurface })[0]!;
+  const hq = buildRoadTrimMeshes(state, undefined, undefined, undefined, { surface: remodelRoadSurface })[0]!;
   expect(hq.pattern).toEqual(original.pattern);
   expect(hq.pattern).toMatchObject({ image: catalogId, repeat: 2 });
   expect(classic()).toEqual(original);
@@ -247,7 +324,7 @@ it('meets the original park stair without adding a road solid over its buried tr
         position: position(reverse ? 8 : 3,j), elevation: 1, rotation: 0 });
     }
     const build = (preview = true, hidden?: Set<number>) => buildRoadTrimMeshes(state, hidden,
-      undefined, undefined, { surface: preview ? previewRoadSurface : undefined });
+      undefined, undefined, { surface: preview ? remodelRoadSurface : undefined });
     expect(build(false).some(p => p.mound)).toBe(false);
     expect(build(true,new Set([1]))).toHaveLength(0);
     const parts = build();
@@ -292,7 +369,7 @@ it('draws only the authored dirt and prints without extra verge solids', async (
     state.objects.set(id, { id, catalogId, position: { x, y: 7 }, rotation: 0, elevation: 0 });
   }
   const build = (hidden?: Set<number>, offsets?: Map<string, { dx: number; dz: number }>) =>
-    buildRoadTrimMeshes(state,hidden,offsets,undefined,{ surface: previewRoadSurface });
+    buildRoadTrimMeshes(state,hidden,offsets,undefined,{ surface: remodelRoadSurface });
   const moving = new Map([...state.objects.keys()].map(id => [id,{ dx: 0, dz: .4 }]));
   expect(build(new Set([0]))).toHaveLength(0);
   for (const parts of [buildRoadTrimMeshes(state),build(),build(undefined,moving)]) {
@@ -315,7 +392,7 @@ it('draws only the authored dirt and prints without extra verge solids', async (
   expect(printed[1]!.mesh.uv).toEqual(buildRoadTrimMeshes(state)[1]!.mesh.uv);
 });
 
-it('keeps the original coverage for every clamped road edge even at maximum noise', () => {
+it('keeps the original coverage for every clamped remodel edge even at maximum noise', () => {
   const f = Math.fround;
   // Include 1 minus one float ULP, not just 8-bit alpha steps.
   const points = [f(.998), f(1 - 2 ** -24), f(.024), f(2 ** -24)];
