@@ -96,7 +96,7 @@ for(let n=single?end:58;n<=end;n++){
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2,key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key)),key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){

@@ -701,9 +701,12 @@ for(const row of report.list){
   assert.equal(delta,perf.delta)
   before+=a; after+=b; wins+=faster
   const extra=pairs+'-reverse/'+key
-  assert.equal(existsSync(join(root,'artifacts/visual-regression/'+extra+'.json')),delta>2)
+  // R80 regressed twice on the coast and footbridge. Retest both
+  // with the order reversed regardless of the first R81 timing.
+  const retry=delta>2||(n===81&&'DK'.includes(key))
+  assert.equal(existsSync(join(root,'artifacts/visual-regression/'+extra+'.json')),retry)
   let repeat=null
-  if(delta>2){
+  if(retry){
     const second=vis(extra)
     assert.deepEqual(second,perf.reverse)
     repeat=measure(second,12,true).delta
