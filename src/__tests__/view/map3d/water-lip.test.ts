@@ -171,3 +171,66 @@ it('keeps the downstream spray transition bounded at partial coverage', () => {
     }
   }
 });
+
+it('recognises the full lip beside a recessed spillway in every direction', () => {
+  // The bank vector is half the sum of the dry quadrants. Exactly one
+  // dry quadrant on the downstream side marks the end of the long lip.
+  // Refill that quadrant and there must be no compensation at either end.
+  for (const east of [true,false]) for (const sign of [-1,1]) for (const filled of [false,true]) {
+    const state = makeState(17,16);
+    const put = (across: number, row: number, kind: TerrainType, tier: number) => {
+      const along = 8+row*sign;
+      setTerrain(state,east ? along : across,east ? across : along,kind,tier);
+    };
+    for (let i=6;i<=9;i++) {
+      put(i,-1,TerrainType.Mountain,1);
+      put(i,0,i===7 || i===8 ? TerrainType.Water : TerrainType.Mountain,1);
+    }
+    put(7,1,TerrainType.Water,0);
+    if (filled) put(8,1,TerrainType.Water,0);
+    const wet = toGeometry(buildChunkTerrain(state,0,0,true,true,()=>{}).water,'water');
+    waterField(wet,state);
+    const p = wet.getAttribute('position'), f = wet.getAttribute('aFlow'), w = wet.getAttribute('aWaterField');
+    const tips: number[][] = [];
+    for (let i=0;i<p.count;i++) {
+      const downstream = w.getX(i)*f.getX(i)+w.getY(i)*f.getY(i);
+      if (!f.getZ(i) || w.getZ(i)!==0 || w.getW(i)!==.75 || downstream!==.5) continue;
+      const x = p.getX(i)+8.5, z = p.getZ(i)+8;
+      tips.push([east ? z : x,east ? x : z]);
+    }
+    expect(tips).toEqual(filled ? [] : [[7.5,8+.5*sign]]);
+    wet.dispose();
+  }
+});
+
+it('aligns the two headwater ramps before tinting without extending the falling sheet', () => {
+  const material = new THREE.MeshLambertMaterial();
+  const shader = (fall: boolean, ocean = false) => {
+    const source = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<typeof bindWater>[1];
+    bindWater(material,source,fall,ocean);
+    return source;
+  };
+  const pool = shader(false);
+  expect(pool.vertexShader).toContain('aWaterField.w == .75');
+  expect(pool.vertexShader).toContain('dot(aWaterField.xy,aFlow.xy) == .5');
+  expect(pool.fragmentShader).toContain('abs(fract(p+uGridOff)-.5)');
+  const scale = pool.fragmentShader.indexOf(`lip = min(1.,lip/(1.-${WATER_RECESS}*notch))`);
+  expect(scale).toBeGreaterThan(pool.fragmentShader.indexOf('float lip = vLip'));
+  expect(scale).toBeLessThan(pool.fragmentShader.indexOf('float arcLine = lip'));
+  expect(shader(false,true).fragmentShader).toContain('const float vLipNotch = 0.');
+  expect(shader(true).fragmentShader).not.toContain('vLipNotch');
+  material.dispose();
+  // At the shared edge the full-length interpolant reaches .75 at
+  // the start of the recessed curtain. Past the corner it saturates.
+  const smooth = THREE.MathUtils.smoothstep;
+  for (const run of [.56,.62,.68,.75,.85,1]) {
+    const corrected = (across: number) => {
+      const tip = Math.min(run,1-across);
+      const edge = Math.min(across,1-across);
+      const notch = smooth(tip,.4,.56)*(1-smooth(edge,0,.4));
+      return Math.min(1,run/(1-WATER_RECESS*notch));
+    };
+    expect(corrected(0)).toBeCloseTo(Math.min(1,run/(1-WATER_RECESS)),10);
+    for (const distance of [.4,.55,.7,.9,1]) expect(corrected(distance)).toBe(run);
+  }
+});

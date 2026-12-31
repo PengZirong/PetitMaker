@@ -46,18 +46,22 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
     `);
   if (falling) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
     '#include <normal_fragment_maps>\n'+rollNormal);
-  const flow = falling ? 'varying vec4 vPulse;' : 'varying vec2 vFlow; varying float vLip;';
+  const flow = falling ? 'varying vec4 vPulse;' : 'varying vec2 vFlow; varying float vLip; varying float vLipNotch;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
       ((falling ? 'attribute vec4 aPulse; attribute float aSprayRise; ' : 'attribute vec3 aFlow; ') + flow))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling
       ? ` vPulse = aPulse; vWaterField.x -= aSprayRise * ${WATER_RECESS};`
-      : ' vFlow = aFlow.xy; vLip = aFlow.z;'));
+      : ` vFlow = aFlow.xy; vLip = aFlow.z;
+        // Three wet quadrants with the dry one downstream. Cardinal
+        // flow and the half-integer bank direction are exactly representable.
+        vLipNotch = aFlow.z * float(aWaterField.z == 0. && aWaterField.w == .75 &&
+                                    dot(aWaterField.xy,aFlow.xy) == .5);`));
   // Outer strips have the fixed tuple supplied by waterField without a
   // map. Exposing it as a constant removes inland flow, bed and cascade
   // branches there. Edited buckets always retain all interpolated inputs.
   const inputs = ocean
-    ? 'const vec4 vWaterField = vec4(0.,0.,1.,1.); const vec2 vFlow = vec2(0.); const float vLip = 0.;'
+    ? 'const vec4 vWaterField = vec4(0.,0.,1.,1.); const vec2 vFlow = vec2(0.); const float vLip = 0.; const float vLipNotch = 0.;'
     : 'varying vec4 vWaterField;' + flow;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags;' + inputs);
@@ -305,6 +309,17 @@ if (uWaterFlags.x > .5) {
   pool += litWater*vec3(.11,.15,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
   float recess = 0.;
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
+  // At a flush pour into ground-level water, the neighbouring jet
+  // can start a quarter cell upstream. Its rim then ends against the
+  // long top face partway through that face's linear lip ramp. Match
+  // the shorter ramp along the shared edge and ease back before the
+  // cell centre. A neighbouring grid line must not repeat the effect.
+  if (vLipNotch > .4 && lip > 0.) {
+    vec2 edge = abs(fract(p+uGridOff)-.5);
+    float across = dot(edge,abs(vFlow.yx));
+    float notch = smoothstep(.4,.56,vLipNotch)*(1.-smoothstep(.0,.4,across));
+    lip = min(1.,lip/(1.-${WATER_RECESS}*notch));
+  }
   // No bank or spill contribution on open sea. Preserve the full
   // interpolation where a river meets it, including coastal falls.
   if (sea < .99999 || lip > 0.) {
