@@ -56,6 +56,37 @@ function plinthBounds(geometry: THREE.BufferGeometry): THREE.Box3 {
   return bounds;
 }
 
+// The top row of park steps meets the shelf at local +Z. The villa
+// meets the lawn at the -Z edge of its lowest porch slab. Measure
+// the fitted stone edge once per catalog geometry.
+const sillFrames = new WeakMap<THREE.BufferGeometry, THREE.Matrix4>();
+function sillFrame(geometry: THREE.BufferGeometry, steps: boolean): THREE.Matrix4 | undefined {
+  const cached = sillFrames.get(geometry);
+  if (cached) return cached;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const y = steps ? geometry.boundingBox!.max.y : geometry.boundingBox!.min.y;
+  const p = geometry.getAttribute('position'), sign = steps ? 1 : -1;
+  let end = -Infinity, left = Infinity, right = -Infinity;
+  for (let i = 0; i < p.count; i++) {
+    if (Math.abs(p.getY(i)-y) > .0001) continue;
+    const depth = p.getZ(i)*sign;
+    if (depth > end + .0001) {
+      end = depth;
+      left = right = p.getX(i);
+    } else if (Math.abs(depth-end) <= .0001) {
+      left = Math.min(left,p.getX(i));
+      right = Math.max(right,p.getX(i));
+    }
+  }
+  if (!(right > left)) return;
+  // Both contacts fall to zero within a quarter cell. The unit stair
+  // mesh spans three cells along Z after its instance transform.
+  const frame = new THREE.Matrix4().makeScale((right-left)/.93,1,steps ? .16 : .48)
+    .setPosition((left+right)/2,y,end*sign);
+  sillFrames.set(geometry,frame);
+  return frame;
+}
+
 /** Contact is a small translucent footprint, depth-tested like the actual object.
  * Reuse visible transforms, including hidden slots. No additional picking surfaces. */
 export class ContactLayer {
@@ -177,6 +208,11 @@ export class ContactLayer {
           vec2 toe = vec2(edge.x, (edge.y-(logEnd ? .75 : .72))*3.);
           float post = 1.-smoothstep(.08,.78,length(toe));
           return vec4(ink,.44*width*contact + .28*post);
+        }
+        if (shape == 29.) {
+          // A tight crease and a softer penumbra around a finite edge.
+          float d = length(vec2(max(edge.x-.93,0.)/.07,edge.y));
+          return vec4(ink,.21*(1.-smoothstep(0.,.38,d)) + .17*(1.-smoothstep(0.,1.,d)));
         }
         if (shape == 1. || shape == 26. || shape == 28.) {
           // Convert from the soft footprint to the unscaled span. The
@@ -353,7 +389,11 @@ export class ContactLayer {
       const fixture = fixtures.get(key);
       const stake = /fence|bench|mossy-rock/.test(key) || key.startsWith('m:flower-') || key === 'm:furniture-sunflower-lounger';
       const lamp = /lamp|streetlight/.test(key);
-      if (!group.mesh.visible || !(fixture || house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
+      const steps = key === 'm:ramp-park-steps';
+      if (!group.mesh.visible || !(steps || fixture || house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
+      const sill = (steps || key === 'm:building-myhouse') && group.mesh.geometry === group.geo
+        ? sillFrame(group.geo,steps) : undefined;
+      if (steps && !sill) continue;
       const pole = lamp || key.includes('umbrella');
       if ((pole || tree) && !group.geo.boundingBox) group.geo.computeBoundingBox();
       this.center.set(0, 0, 0);
@@ -426,6 +466,16 @@ export class ContactLayer {
           } else this.world.makeScale(.681,1,.681);
           this.world.setPosition(this.eye.x,this.eye.y+ROAD_DECAL_LIFT+.003,this.eye.z);
           mesh.setMatrixAt(mesh.count++,this.world);
+          group.mesh.getMatrixAt(i, this.world);
+        }
+        if (sill && (steps || mesh.count + 1 < mesh.instanceMatrix.count)) {
+          this.kind.setX(mesh.count,29);
+          this.world.multiply(sill);
+          // Receiver offsets are world distances. The step head already
+          // clears the paving and the porch rests directly on its substrate.
+          this.world.elements[13] += ROAD_DECAL_LIFT + .006 - (steps ? SPAN_DECK_CLEARANCE : 0);
+          mesh.setMatrixAt(mesh.count++,this.world);
+          if (steps) continue;
           group.mesh.getMatrixAt(i, this.world);
         }
         if (cabin && group.mesh.geometry.userData.cabinLanding && mesh.count + 1 < mesh.instanceMatrix.count) {
