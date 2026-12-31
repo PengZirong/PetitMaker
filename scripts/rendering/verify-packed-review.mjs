@@ -1171,8 +1171,8 @@ for(const row of report.list){
   // R80 regressed twice on the coast and footbridge. Retest both
   // with the order reversed regardless of the first R81 timing.
   // Repeat the four R81 maps with mixed timing evidence, plus the slower wet sand control.
-  // R83 also repeats the six regressions seen in both orders at R82 and G from the foliage test.
-  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'CDFGHJL'.includes(key))
+  // R83 also repeats the six regressions seen in both orders at R82 plus the other three scenes in the two trials.
+  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))
   assert.equal(existsSync(join(root,'artifacts/visual-regression/'+extra+'.json')),retry)
   let repeat=null
   if(retry){
