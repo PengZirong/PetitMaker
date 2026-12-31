@@ -60,8 +60,12 @@ function softenLambert(): void {
   // over. Only materials opting into HQ and linear fog use this shoulder.
   if (!chunks.fog_fragment.includes('petitDistance')) {
     const fogLine = 'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );';
+    const fogMix = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
     chunks.fog_fragment = chunks.fog_fragment.replace(fogLine, `${fogLine}
       #ifdef HQ_SUN
+        #ifdef PETIT_AERIAL_SHADE
+          vec3 petitHaze = fogColor;
+        #endif
         // Both corrections are zero at the endpoints, and no term
         // below depends on derivatives from the neighbouring fragment.
         if (fogFactor > 0. && fogFactor < 1.) {
@@ -100,9 +104,21 @@ function softenLambert(): void {
             if (directionalLights[0].color.g > 2.20) {
               float clearAir = max(0.,fogFactor-.10)*(1.-fogFactor);
               fogFactor -= 3.*clearAir*clearAir;
+              #ifdef PETIT_AERIAL_SHADE
+                // Cloud cover shades the daylight scattered into the ray.
+                // Keep the same transmittance for the surface underneath.
+                // Both the foreground and the horizon retain their colours.
+                petitHaze *= 1.-vec3(6.6,5.8,4.8)*(petitCloud*clearAir*clearAir);
+              #endif
             }
           #endif
         }
+      #endif
+    `).replace(fogMix, `
+      #ifdef PETIT_AERIAL_SHADE
+        gl_FragColor.rgb = mix( gl_FragColor.rgb, petitHaze, fogFactor );
+      #else
+        ${fogMix}
       #endif
     `);
   }
@@ -122,7 +138,15 @@ function softenLambert(): void {
   const line = chunks.lights_fragment_begin.split('\n').find((l) => l.includes(RAMP_SHADOW) && l.includes('directionalShadowMap'));
   if (line) {
     const lit = line.slice(line.indexOf('getShadow('), line.lastIndexOf(':')).trim();
-    chunks.lights_fragment_begin = chunks.lights_fragment_begin.replace(line, `
+    // This local bridges two chunks in the same fragment. Declare it
+    // outside the unrolled light loop. Only the single preview sun
+    // supplies a cloud field shared by the surface and the air.
+    chunks.lights_fragment_begin = `
+#if defined(HQ_SUN) && defined(USE_FOG) && !defined(FOG_EXP2) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1
+  #define PETIT_AERIAL_SHADE
+  float petitCloud = 0.;
+#endif
+` + chunks.lights_fragment_begin.replace(line, `
 #ifdef HQ_SUN
     // Keep skylight when occluded. Shift the remaining direct contribution
     // towards blue in penumbrae instead of multiplying the final pixel.
@@ -156,6 +180,9 @@ function softenLambert(): void {
       float bands = sin(dot(cloud,vec2(.255,.136))) + .64*cos(dot(cloud,vec2(-.22,.325)))
         + .37*sin(dot(cloud,vec2(.612,.37)));
       float veil = smoothstep(.19,1.71,bands);
+      #ifdef PETIT_AERIAL_SHADE
+        petitCloud = veil;
+      #endif
       #ifdef HQ_TURF
         // A receiver turned away from the sun cannot gain direct light
         // through gaps between shadow texels. Preserve its warm bounce.

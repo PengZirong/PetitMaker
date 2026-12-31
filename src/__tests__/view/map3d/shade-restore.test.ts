@@ -51,6 +51,45 @@ it('keeps the foreground, horizon and weather intact when opening daylight haze'
   expect(gain * r ** 3 / (3 * Math.sqrt(3))).toBeLessThan(.43);
 });
 
+it('shades only scattered daylight with the existing world-space cloud field', () => {
+  addLights(new THREE.Scene());
+  const { lights_fragment_begin: light, fog_fragment: fog } = THREE.ShaderChunk;
+  addLights(new THREE.Scene());
+  expect(THREE.ShaderChunk.lights_fragment_begin).toBe(light);
+  expect(light.match(/float petitCloud = 0\.;/g)).toHaveLength(1);
+  expect(light).toContain('defined(HQ_SUN) && defined(USE_FOG) && !defined(FOG_EXP2) && defined(USE_SHADOWMAP)');
+  expect(light).toContain('NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1');
+  expect(light.indexOf('float petitCloud')).toBeLessThan(light.indexOf('#pragma unroll_loop_start'));
+  expect(light).toMatch(/float veil = smoothstep\([^;]+;\s*#ifdef PETIT_AERIAL_SHADE\s*petitCloud = veil;/);
+  expect(fog).toContain('vec3 petitHaze = fogColor;');
+  expect(fog).toMatch(/if \(directionalLights\[0\].color.g > 2\.20\) \{[^}]*petitHaze \*=/);
+  expect(fog).toMatch(/petitHaze, fogFactor \);\s*#else\s*gl_FragColor.rgb = mix\( gl_FragColor.rgb, fogColor, fogFactor \);/);
+  expect(fog).not.toMatch(/texture\w*\(|discard|fogColor\s*[*+/-]?=/);
+
+  // A shaded air column should never get darker with increasing optical
+  // depth. Intermediate cloud amounts interpolate the two endpoints.
+  const channels = /petitHaze \*= 1\.-vec3\(([^)]+)\)\*\(petitCloud\*clearAir\*clearAir\);/.exec(fog)!;
+  const coefficients = channels[1]!.split(',').map(Number);
+  expect(coefficients).toHaveLength(3);
+  expect(coefficients[0]!).toBeGreaterThan(coefficients[1]!);
+  expect(coefficients[1]!).toBeGreaterThan(coefficients[2]!);
+  for (const k of coefficients) {
+    let slope = Infinity, previous = 0, peak = 0;
+    for (let i = 1; i <= 1000; i++) {
+      const f = i / 1000, band = (Math.max(0, f - .10) * (1 - f)) ** 2;
+      const weight = f - 3 * band;
+      const shaded = weight * (1 - k * band);
+      slope = Math.min(slope, 1000 * (shaded - previous));
+      if (i <= 100 || i === 1000) expect(shaded).toBe(weight);
+      previous = shaded;
+      peak = Math.max(peak, k * band);
+    }
+    expect(slope).toBeGreaterThan(.24);
+    expect(peak).toBeGreaterThan(.18);
+    expect(peak).toBeLessThan(.28);
+  }
+});
+
 it('primes only the target lights without drawing an extra full frame or compiling hidden meshes', () => {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
   addLights(scene);
