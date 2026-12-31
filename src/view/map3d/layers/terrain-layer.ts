@@ -18,7 +18,7 @@ import { CoastField } from '../water/coast';
 import { fallField, waterField } from '../water/fields';
 import { waterControls, type WaterOptions } from '../water/material';
 import { splashGeometry, splashMaterial } from '../water/splash';
-import { groundControls, type TerrainOptions } from '../draw/ground-material';
+import { groundControls, slabSummit, type TerrainOptions } from '../draw/ground-material';
 import { previewMaterial } from '../draw/preview-material';
 import { WATER_OPACITY } from '../draw/palette';
 import { softenSeaEdge } from '../draw/sea-edge';
@@ -118,6 +118,12 @@ export class TerrainLayer3D {
 
   private coast: CoastField | null = null;
   private inland: THREE.MeshLambertMaterial | null = null;
+  // Keep a single material and draw order for all coastal land. Geometry
+  // is immutable until its chunk is rebuilt. A zone edit can reclassify
+  // an unchanged inland cliff as a coastal receiver, or vice versa.
+  private readonly slab = new WeakSet<THREE.BufferGeometry>();
+  private readonly coastalCuts = new Set<string>();
+  private selectCoastProgram?: (slabOnly: boolean) => void;
   private splash: THREE.ShaderMaterial | null = null;
   private readonly waterFlags = new THREE.Vector4(1, 1, 1, 1);
 
@@ -180,6 +186,21 @@ export class TerrainLayer3D {
       this.coast = new CoastField(this.host.meshState());
       this.coast.bind(this.opaqueMat, false, this.waterFlags);
       this.coast.bind(this.wetMat, true);
+      // Both programs bind exactly the same live uniforms. Three includes
+      // defines in its program key, so toggling the last cut can reuse an
+      // already cached shader without changing the material or its ID.
+      const full = this.opaqueMat.defines, slab = { ...full, HQ_COAST_SLAB: 1 };
+      this.selectCoastProgram = slabOnly => {
+        const selected = slabOnly ? slab : full;
+        if (this.opaqueMat.defines === selected) return;
+        this.opaqueMat.defines = selected;
+        this.opaqueMat.needsUpdate = true;
+      };
+      this.restore.push(() => {
+        this.opaqueMat.defines = full;
+        this.coastalCuts.clear();
+        this.selectCoastProgram = undefined;
+      });
       if (this.outerWater) {
         // Depth-based outlines must see one continuous surface across the saved grid edge.
         // Keep the fading seabed depthless and discard the invisible rim of the water.
@@ -240,8 +261,11 @@ export class TerrainLayer3D {
       // existing batches only when the shared distance texture changed.
       const version = this.coast.texture.version;
       this.coast.flush();
-      const affected = version === this.coast.texture.version ? this.dirty : this.chunks.keys();
+      const reclassify = version !== this.coast.texture.version;
+      if (reclassify) this.coastalCuts.clear();
+      const affected = reclassify ? this.chunks.keys() : this.dirty;
       for (const key of affected) {
+        this.coastalCuts.delete(key);
         const chunk = this.chunks.get(key);
         if (!chunk) continue;
         for (const mesh of chunk.meshes) {
@@ -249,8 +273,10 @@ export class TerrainLayer3D {
           const g = mesh.geometry;
           if (!g.boundingBox) g.computeBoundingBox();
           mesh.material = g.boundingBox && this.coast.inland(g.boundingBox) ? this.inland : this.opaqueMat;
+          if (mesh.material === this.opaqueMat && !this.slab.has(g)) this.coastalCuts.add(key);
         }
       }
+      this.selectCoastProgram?.(this.coastalCuts.size === 0);
     }
     this.dirty.clear();
     return true;
@@ -305,6 +331,7 @@ export class TerrainLayer3D {
       // is expensive to shade underneath them. The transparent queue still
       // follows all opaque chunks, including the depth-ranked water bed.
       if (this.fallMat) {
+        if (data === ground && slabSummit(geo)) this.slab.add(geo);
         mesh.renderOrder = 1;
         trimTerrain(mesh);
       }

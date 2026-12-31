@@ -1,12 +1,23 @@
 import { GROUND_SLAB_Y, WATER_RECESS } from '../geometry/coords';
 import { CAP_RADIUS } from '../geometry/terrain/rounded-cap';
 import { terraceFace } from './terrace-material';
-import { Vector2, type Material } from 'three';
+import { Vector2, type BufferGeometry, type Material } from 'three';
 
 export interface TerrainOptions {
   bevel?: boolean;
   turf?: boolean;
   texture?: boolean;
+}
+
+// This is a proof about the complete submitted attribute, independent of
+// the current camera and drawRange. Wet slab vertices are fine, but even
+// one lowered river toe or raised corner retains the general program.
+export function slabSummit(geometry: BufferGeometry): boolean {
+  const uv = geometry.getAttribute('uv'), slab = Math.fround(GROUND_SLAB_Y);
+  if (!(slab < .5) || !uv?.count || uv.count !== geometry.getAttribute('position')?.count ||
+      uv.itemSize !== 2 || uv.normalized || !(uv.array instanceof Float32Array)) return false;
+  for (let i = 0; i < uv.count; i++) if (uv.getX(i) !== slab) return false;
+  return true;
 }
 
 // Keep one uniform per live material, including when three reuses a program after a comparison.
@@ -30,7 +41,9 @@ const roundedNormal = /* glsl */ `
     // The indexed skirt shares normals across the bend, never across
     // the crest, sand or floor.
     vRoll = normal;
-  } else if (uv.x >= .5 && normal.y < .999) {
+  }
+  #ifndef HQ_COAST_SLAB
+  else if (uv.x >= .5 && normal.y < .999) {
     const float radius = ${CAP_RADIUS};
     float rise = clamp(radius + position.y - uv.x, 0., radius);
     if (abs(normal.x*normal.z) > .001) {
@@ -47,6 +60,7 @@ const roundedNormal = /* glsl */ `
       vRoll = vec3(side.x, up, side.y);
     }
   }
+  #endif
 `;
 
 // Keep the same tier pigment on the rounded crest, the vertical face and
@@ -70,6 +84,7 @@ const sideReturn = /* glsl */ `
     reflectedLight.indirectDiffuse *= 1. - absorbed * (.96 - .19 * bladeShade);
     reflectedLight.indirectDiffuse *= 1. - .16 * canopy;
   }
+  #ifndef HQ_COAST_SLAB
   #if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0
   if (vBank.x >= .5 && vGridW.y < vBank.x - .04 && uLand.y > 0.) {
     // A cliff sees the light reflected from the landing below. Use the
@@ -109,6 +124,7 @@ const sideReturn = /* glsl */ `
       reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux * (landGain*exposed);
     }
   }
+  #endif
   #endif
 `;
 
@@ -151,7 +167,11 @@ if (grass || diffuseColor.r > diffuseColor.b) {
   grain = meadowNoise(p.xz * 4.6 + vec2(p.y * 1.4, landPatch));
   slabNoise = vec2(landPatch,grain);
   // Only raised walls keep hair detail beyond the lawn's fine cutoff.
+  #ifdef HQ_COAST_SLAB
+  if (fine > 0.) {
+  #else
   if (fine > 0. || (vBank.x >= .5 && top < 1. && footprint < .048)) {
+  #endif
     fleck = meadowNoise(soil * vec2(23.0,12.5) + vec2(grain * 1.7,landPatch));
   }
 }
@@ -178,10 +198,13 @@ if (grass) {
   float swath = smoothstep(.26,.78,meadow+.21*(landPatch-.5));
   landGain = mix(1., (lawnLight+.12*(swath-.5))*(1.-.32*damp), uLand.y);
   float lawn = landGain;
+  #ifndef HQ_COAST_SLAB
   float depth = max(0., vBank.x - p.y);
+  #endif
   float earth = lawn;
   float turf = top;
   float foot = 0.;
+  #ifndef HQ_COAST_SLAB
   // Broad sunlit lawns account for most of the screen. Reserve mineral
   // grain, sediment veins, root fringes and inclusions for exposed edges.
   if (top < 1. && vBank.x >= .5) {
@@ -202,7 +225,9 @@ if (grass) {
     } else {
       ${terraceFace}
     }
-  } else if (top < 1.) {
+  } else
+  #endif
+  if (top < 1.) {
     // The slab bank is only a quarter-cell high above the water. Its UV
     // summit drapes over the submerged toe, so measuring from vBank.x
     // would turn the entire face green. Anchor the root mat to the slab.
