@@ -121,7 +121,10 @@ try {
         vec4 uWaterFlags = vec4(1.,1.,1.,0.);
         float uStreamTime = 0., vLip = 0., seaSpray = 0., rippleSlope = 0.;
         vec3 cameraPosition = vec3(0.,10.,0.), vGridW = vec3(0.);
-        vec2 vFlow = vec2(0.);
+        // These optics samples have no flow or lip. The vertex shader
+        // multiplies its notch flag by vLip; K exercises the nonzero case.
+        float vLipNotch = vLip * 0.;
+        vec2 vFlow = vec2(0.), uGridOff = vec2(84.5,70.);
         vec4 vWaterField = mode == 2 ? vec4(1.,.6,0.,1.) : vec4(0.,0.,float(mode),1.);
         vec4 vPulse = vec4(.5,.2,0.,0.);
         const float samples[6] = float[6](0.,.05,.2,.45,.7,1.);
