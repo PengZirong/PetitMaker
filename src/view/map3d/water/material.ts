@@ -200,7 +200,13 @@ if (uWaterFlags.x > .5) {
   float footprint = length(fwidth(p));
   float fine = 1.0 - smoothstep(.023, .136, footprint);
   float swellDetail = 1.0 - smoothstep(.068, .34, footprint);
-  float sea = vWaterField.z;
+  #ifdef HQ_FRESH_WATER
+    // Zero at every vertex stays zero through projection and clipping.
+    // Preserve bank normals, depth, current and the complete lip field.
+    const float sea = 0.;
+  #else
+    float sea = vWaterField.z;
+  #endif
   float toeCover = 1.;
   float bank = max(abs(vWaterField.x),abs(vWaterField.y));
   // The four-corner wet count is a continuous second estimate of bank
@@ -352,7 +358,7 @@ if (uWaterFlags.x > .5) {
     foam = 1.-smoothstep(.008,.112,shore + .105*(crossWave-.48));
     foam *= (.14+.43*speed) * smoothstep(.36,.81,swell+.25*ripple+.32*(crossWave-.5)) * fine;
   }
-  #ifdef COAST_FIELD
+  #if defined(COAST_FIELD) && !defined(HQ_FRESH_WATER)
   // River cells never sample the five shelf taps or overlay ocean waves.
   // Where rivers meet sea, the interpolated weight still blends both.
   if (sea > 0.) {
