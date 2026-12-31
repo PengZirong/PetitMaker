@@ -237,7 +237,25 @@ it('matches the seven food stall lines without imprinting them on the bazaar sig
   }
   for (const id of [food,bazaar]) {
     const shader = compile(pool.material('m:'+id,source) as THREE.Material);
-    expect(shader.fragmentShader.includes('.20834*floor')).toBe(id===food);
+    // The repeated pitch would place two more seams at the cabinet
+    // corners. Verify both clipped ends against the actual line mesh.
+    const pitch = shader.fragmentShader.match(/p\.x-clamp\(([.0-9]+)\*floor\(.+?\),(-[.0-9]+),([.0-9]+)\)/);
+    if (id===food) {
+      expect(pitch).not.toBeNull();
+      const spacing = Number(pitch![1]), lo = Number(pitch![2]), hi = Number(pitch![3]);
+      const nearest = (x:number) => THREE.MathUtils.clamp(spacing*Math.floor(x/spacing+.5),lo,hi);
+      const halfWidth = getSpec(food)!.parts[0]!.size[0]/2;
+      for (const sign of [-1,1]) {
+        const end = sign*halfWidth;
+        const last = sign*(xs[12]!+xs[13]!)/2;
+        expect(nearest(end)).toBeCloseTo(last,4);
+        expect(nearest(end-.1*sign)).toBeCloseTo(last,4);
+      }
+      for (const x of xs) expect(Math.abs(nearest(x)-x)).toBeCloseTo(.0083,4);
+    } else {
+      expect(pitch).toBeNull();
+      expect(shader.fragmentShader).not.toContain('distanceToLine');
+    }
     expect(shader.fragmentShader).toContain('float bevel =');
     expect(shader.fragmentShader).not.toContain('vDaisyReturn');
     const top = getSpec(id)!.parts[id===food ? 1 : 2]!;
@@ -402,7 +420,12 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(roof).toContain('uHomePanes');
     expect(roof).toContain('arch.x -= uHomeDoor.x;');
     expect(roof).toContain('vPaneLocal = vec2(inner*(uFrameFaces.z-radius),inner);');
-    expect(light).toContain('float shade = smoothstep(.43,1.,vPaneLocal.y);');
+    const moulding = light.split('else if (vRoofReturn.x>.1) {')[1]!.split('} else if (p.z<wall')[0]!;
+    expect(moulding).toContain('float shade = smoothstep(.43,1.,vPaneLocal.y);');
+    expect(moulding).toContain('abs(vPaneLocal.y-.23)');
+    expect(moulding).toContain('roll*relief*exposure');
+    expect(leaf.w,id).toBeGreaterThan(.35);
+    expect(leaf.z,id).toBeGreaterThan(0);
     expect(roof).toContain('vPaneLocal = midrib ?');
     expect(light).not.toContain('uHomePanes');
     expect(roof).not.toMatch(/transformed|vColor|position\s*[*+\-/]?=/);

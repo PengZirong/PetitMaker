@@ -559,7 +559,12 @@ const facade = /* glsl */ `
     float shade = smoothstep(.43,1.,vPaneLocal.y);
     float bounce = 1.-smoothstep(.32,uHomeDoor.w,p.y);
     outgoingLight *= (.74+.26*smoothstep(.0,.25,p.y))*(1.+relief*(.39*edgeLight-.41*shade));
-    outgoingLight += reflectedLight.indirectDiffuse*(.65+.82*bounce+.79*edgeLight)*(1.-.39*shade);
+    // The front of the moulding faces the open porch. Roll its warm
+    // return down into the jamb, using the actual inner and outer legs
+    // even where the surround curves over the door.
+    float roll = 1.-smoothstep(.13,.74,abs(vPaneLocal.y-.23));
+    outgoingLight += reflectedLight.indirectDiffuse*(.51+.94*bounce+.79*edgeLight)*(1.-.58*shade);
+    outgoingLight += vec3(.105,.053,.021)*roll*relief*exposure*(.64+.36*bounce);
     if (aa<.054) {
       float fibre = outer*78.+p.y*(2.3-p.y);
       outgoingLight *= 1.+.12*sin(fibre)*(1.-smoothstep(.016,.054,aa));
@@ -576,10 +581,10 @@ const facade = /* glsl */ `
       if (vRoofReturn.x<-.5) {
         // A broad return from the landing remains visible long after
         // the fine grain of the door has dropped below a pixel.
-        float opening = 1.-smoothstep(.57,1.,x/uHomeDoor.z);
-        float bounce = opening*(1.-smoothstep(.22,uHomeDoor.w,p.y));
-        outgoingLight *= .73+.33*opening+.21*bounce;
-        outgoingLight += reflectedLight.indirectDiffuse*(.27+.65*bounce);
+        float opening = 1.-smoothstep(.22,1.,x/uHomeDoor.z);
+        float bounce = opening*foot*(1.-smoothstep(.35,uHomeDoor.w,p.y));
+        outgoingLight *= .65+.41*opening+.24*bounce;
+        outgoingLight += reflectedLight.indirectDiffuse*(.22+vec3(1.61,1.13,.75)*bounce);
         if (uHomePort.z>0.) {
           // The projecting surround shelters a narrow strip of the
           // leaf. Return porch light beyond it, never on the glazing,
@@ -606,7 +611,9 @@ const facade = /* glsl */ `
     float corner = 1.-smoothstep(.015,.21+aa,abs(abs(p.x)-uHomeShell.x));
     outgoingLight *= 1.-.32*eave-.17*corner*(1.-smoothstep(top-.1,top+.2,p.y));
     float cornerReturn = smoothstep(.0,.22,p.y)*(1.-smoothstep(.22,top,p.y));
-    outgoingLight += reflectedLight.indirectDiffuse*(.14+.60*eave+.29*cornerReturn);
+    // Landing bounce falls away up the wall. Retain the contact
+    // shadow where the overhang cuts off the sky.
+    outgoingLight += reflectedLight.indirectDiffuse*(.14+.14*eave+vec3(.89,.57,.35)*cornerReturn);
   }
   if (abs(p.z-uHomeStep.x)<uHomeStep.z+.004 && x<uHomeStep.y+.004 && p.y<=uHomeStep.w+.004) {
     float lip = 1.-smoothstep(.006,.067+aa,p.z-uHomeStep.x+uHomeStep.z);
@@ -668,13 +675,19 @@ function stall(bazaar: boolean): string {
   // The bazaar instead has a printed sign. Only the plinth casts a
   // contact shadow there, leaving the whole print uninterrupted.
   const boards = bazaar ? '' : /* glsl */ `
-      if (p.z<-.43 && edge<.65) {
+      if (p.z<-.43 && edge<.833) {
         float extent = smoothstep(.10,.132,p.y)*(1.-smoothstep(.69,.7167,p.y));
-        float seam = p.x-.20834*floor(p.x/.20834+.5);
+        // The two outside panels end at the carcass. Stop at the last
+        // authored joint so a repeated highlight cannot draw an eighth.
+        float seam = p.x-clamp(.20834*floor(p.x/.20834+.5),-.62502,.62502);
         float distanceToLine = abs(seam);
         float joint = 1.-smoothstep(.0083,.023+aa*.5,distanceToLine);
         float roll = 1.-smoothstep(.002,.018+aa*.5,abs(seam-.022));
-        outgoingLight *= 1.+extent*detail*(.35*roll-.41*joint);
+        // A broad diffuse return between joints survives when the fine
+        // edge light is close to a pixel. The printed bazaar is separate.
+        float face = smoothstep(.0083,.090,distanceToLine)*(1.-flank);
+        outgoingLight *= 1.+extent*detail*(.49*roll-.49*joint);
+        outgoingLight += reflectedLight.indirectDiffuse*vec3(.76,.58,.38)*face*extent*(1.-recess)*detail;
       }
   `;
   return /* glsl */ `

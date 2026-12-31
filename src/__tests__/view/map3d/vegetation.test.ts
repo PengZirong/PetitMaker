@@ -366,6 +366,10 @@ it('samples tuft paint only in snow and keeps both solid and fading meadow light
   for (const shader of [solid, fading]) {
     expect(shader.uniforms.uSnowDust!.value).toBe(1);
     expect(shader.vertexShader).toContain('vLeafPaint.z = 0.0');
+    for (const stage of [shader.vertexShader, shader.fragmentShader]) {
+      expect(stage).toContain('centroid varying vec3 vColor;');
+      expect(stage).toContain('centroid varying vec4 vColor;');
+    }
     const body = shader.fragmentShader;
     const snow = body.match(/if \(uSnowDust > 0\.\) \{([^}]*)\}/)?.[1];
     expect(snow).toContain('texture2D(uLeafPaint,vLeafPaint.xy)');
@@ -379,6 +383,8 @@ it('samples tuft paint only in snow and keeps both solid and fading meadow light
   expect(solid.uniforms.uSnowDust!.value).toBe(0);
   const shared = compile();
   expect(shared.key).not.toBe(fading.key);
+  expect(shared.vertexShader).toContain('#include <color_pars_vertex>');
+  expect(shared.fragmentShader).toContain('#include <color_pars_fragment>');
   expect(shared.fragmentShader).toContain('vec3 transmitted');
   update();
   expect(compile().key).toBe(fading.key);
