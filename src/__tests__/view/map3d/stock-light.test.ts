@@ -5,6 +5,7 @@ import { stockLight } from '../../../view/map3d/assets/stock-light';
 import { loadModels, getSpec } from '../../../view/map3d/models/registry';
 import { addProximityFade, createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
+import { daylightReturn } from '../../../view/map3d/lighting/daylight-return';
 
 const ids = ['bridge-plank','bridge-light-wood','decoration-wildwood-bonfire','decoration-meadow-nap-tent','decoration-floradise-tent'];
 
@@ -120,6 +121,8 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     expect(light).toContain('outgoingLight *=');
     expect(light).not.toMatch(/diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor|outgoingLight\s*=/);
     expect(light.includes('indexX/13.')).toBe(id==='bridge-plank');
+    expect(light.includes(daylightReturn)).toBe(id==='bridge-light-wood');
+    if (id==='bridge-light-wood') expect(light.trimEnd().endsWith(daylightReturn.trimEnd())).toBe(true);
     if (id==='decoration-wildwood-bonfire') {
       expect(shader.uniforms.uStockBreeze).toBe(breeze);
       expect(shader.fragmentShader).toContain('varying float vHearthSeed;');
@@ -152,6 +155,7 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
   expect(stockLight('m:bridge-plank',array,breeze)).toBe(array);
   const print = new THREE.MeshLambertMaterial({map:new THREE.Texture(),vertexColors:true});
   expect(stockLight('m:bridge-plank',print,breeze)).toBe(print);
+  expect(stockLight('m:bridge-light-wood',print,breeze)).toBe(print);
   print.map!.dispose();
   print.dispose();
   reset();

@@ -1,4 +1,5 @@
 import { catalogPaint } from '../draw/catalog-paint';
+import { daylightReturn } from '../lighting/daylight-return';
 import * as THREE from 'three';
 import { fitSpanFade } from '../draw/proximity-fade';
 
@@ -285,7 +286,7 @@ export function stockLight(
         vec3 c = diffuseColor.rgb;
         float aa = clamp(length(fwidth(p)),.002,.12);
         ${response}
-      }
+      }${response===garden ? daylightReturn : ''}
       #include <opaque_fragment>
     `);
   };
