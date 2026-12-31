@@ -232,6 +232,9 @@ const garden = /* glsl */ `
     float foot = abs(across-7.)>6. ? 0. : .427;
     outgoingLight *= .61+.42*smoothstep(foot,foot+.15,p.y);
   }
+  // Raised timber sees the ground bounce. Keep the sunlit deck and
+  // the narrow post shadows across its boards on their original curve.
+  if (!deck) {${daylightReturn}}
 `;
 
 const programs = new Map([
@@ -286,7 +289,7 @@ export function stockLight(
         vec3 c = diffuseColor.rgb;
         float aa = clamp(length(fwidth(p)),.002,.12);
         ${response}
-      }${response===garden ? daylightReturn : ''}
+      }
       #include <opaque_fragment>
     `);
   };

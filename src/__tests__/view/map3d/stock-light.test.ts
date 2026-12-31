@@ -122,7 +122,10 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     expect(light).not.toMatch(/diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor|outgoingLight\s*=/);
     expect(light.includes('indexX/13.')).toBe(id==='bridge-plank');
     expect(light.includes(daylightReturn)).toBe(id==='bridge-light-wood');
-    if (id==='bridge-light-wood') expect(light.trimEnd().endsWith(daylightReturn.trimEnd())).toBe(true);
+    if (id==='bridge-light-wood') {
+      expect(light).toContain('if (!deck) {'+daylightReturn+'}');
+      expect(light.indexOf('if (!deck)')).toBeGreaterThan(light.indexOf('float lip = smoothstep'));
+    }
     if (id==='decoration-wildwood-bonfire') {
       expect(shader.uniforms.uStockBreeze).toBe(breeze);
       expect(shader.fragmentShader).toContain('varying float vHearthSeed;');
