@@ -25,6 +25,21 @@ const fixtures = new Map<string, [shape: number, width: number, depth: number]>(
 // back. The catalog geometry stays stable as detail and pick LODs change.
 const plinths = new WeakMap<THREE.BufferGeometry, THREE.Box3>();
 
+// Only the arched deck slats end at z = ±.44. Read their actual
+// post-fit elevation (not the unscaled height in the catalog file).
+const gardenRises = new WeakMap<THREE.BufferGeometry, number>();
+function gardenRise(geometry: THREE.BufferGeometry): number {
+  const saved = gardenRises.get(geometry);
+  if (saved !== undefined) return saved;
+  const position = geometry.getAttribute('position');
+  let rise = 0;
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(Math.abs(position.getZ(i)) - .44) < .0003) rise = Math.max(rise, position.getY(i));
+  }
+  gardenRises.set(geometry, rise);
+  return rise;
+}
+
 function plinthBounds(geometry: THREE.BufferGeometry): THREE.Box3 {
   let bounds = plinths.get(geometry);
   if (!bounds) {
@@ -153,12 +168,36 @@ export class ContactLayer {
         if (shape == 0.) return vec4(ink,.49*root + .29*(1.-smoothstep(.26,.54,length(coord))));
         if (shape == 10.) return vec4(ink,.36*root+.48*(1.-smoothstep(.08,.43,length(coord))));
         vec2 edge = abs(coord);
-        if (shape == 1.) {
+        if (shape == 1. || shape == 26. || shape == 28.) {
+          // Convert from the soft footprint to the unscaled span. The
+          // dedicated stock receivers follow stock-light's deck stations.
+          // Other spans get a soft silhouette without invented plank joints.
+          vec2 span = edge * vec2(.67,1.43);
+          float end = 1.-smoothstep(.41,.64,span.x);
+          float across = 1.-smoothstep(.23,.84,span.y);
+          float deck = end * across;
+          if (shape == 28.) return vec4(.008,.059,.071,.69*deck);
+          bool logs = shape == 1.;
+          // Thirteen round logs have one centred on zero. Fourteen flat
+          // slats straddle a centre joint. Fade seams before they alias.
+          float station = logs ? span.x*13.+.5 : span.x*14.;
+          float resolve = 1.-smoothstep(.24,.72,fwidth(station));
+          float opening = smoothstep(.28,.5,abs(fract(station)-.5)) * resolve;
+          float rim = smoothstep(.19,.46,span.y);
+          float band = 1.-smoothstep(.015,.091,abs(span.y-(logs ? .35 : .43)));
+          deck *= 1.-opening * (logs ? .11+.29*rim : .058+.08*rim) * (1.-.82*band);
+          // Let the paired rails/cords meet the legs at the actual width.
+          vec2 corner = logs ? vec2(.48,.45) : vec2(.50,.43);
+          float foot = 1.-smoothstep(.02,.15,length(span-corner));
+          deck = max(deck,.88*foot);
+          return vec4(.008,.059,.071,(logs ? .81 : .72)*deck);
+        }
+        if (shape == 27.) {
           float deck = (1.-smoothstep(.43,1.,edge.x)) * (1.-smoothstep(.16,1.,edge.y));
           // Paired wooden anchors at either end. Overlap the deck shadow
           // without extending the solid band across the whole stream.
           vec2 anchor = (edge - vec2(.31,.71)) * vec2(6.,5.);
-          // Sixteen logs span the central 90% of the bridge. The profile
+          // Opt-in remodel only. Sixteen logs span the middle 90%. This
           // rolls off across the cords, leaving a faint reflected rim.
           float station = coord.x * (1.34*.5*16./.9);
           float notch = abs(fract(station)-.5);
@@ -324,7 +363,13 @@ export class ContactLayer {
       this.local.setPosition(this.center.x, lift + .006, this.center.z);
       const seat = key === 'm:furniture-sunflower-lounger';
       const pad = key === 'm:furniture-park-bench' ? 9 : key.startsWith('m:flower-') ? 10 : 3;
-      const shape = fixture?.[0] ?? (cabin ? 13 : house ? 2 : bridge ? 1 : seat ? 7 : stake ? pad : pole && !lamp ? 8 : 0);
+      // InstanceRevision also tracks a change of geometry on a live
+      // preview. A returned catalog crossing must lose the remodel shadow.
+      const span = key === 'm:bridge-plank' ? (group.mesh.geometry === group.geo ? 1 : 27)
+        : key === 'm:bridge-light-wood' ? 26 : 28;
+      const deckHeight = span === 1 ? WATER_RECESS + SPAN_DECK_CLEARANCE
+        : span === 26 ? WATER_RECESS + SPAN_DECK_CLEARANCE + gardenRise(group.geo) : .42;
+      const shape = fixture?.[0] ?? (cabin ? 13 : house ? 2 : bridge ? span : seat ? 7 : stake ? pad : pole && !lamp ? 8 : 0);
       const fringe = wind && (tree || key.startsWith('m:flower-'));
       if (tree && fringe) {
         const box = group.geo.boundingBox!;
@@ -380,10 +425,10 @@ export class ContactLayer {
         this.kind.setX(mesh.count, shape === 20 && night ? 21 : shape);
         this.world.multiply(this.local);
         // Project towards the down-sun bank, in world axes regardless of the
-        // span rotation. The translucent water receives no depth of its own.
+        // span rotation. Use the crown of the arch or the flat landing.
         if (bridge) {
-          this.world.elements[12] -= .42 * x / y;
-          this.world.elements[14] -= .42 * z / y;
+          this.world.elements[12] -= deckHeight * x / y;
+          this.world.elements[14] -= deckHeight * z / y;
         }
         mesh.setMatrixAt(mesh.count++, this.world);
       }

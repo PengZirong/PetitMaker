@@ -189,10 +189,23 @@ const stone = /* glsl */ `
 `;
 
 const pavilion = /* glsl */ `
-  float rail = 1.-smoothstep(.0,.19+aa,abs(length(p.xz)-1.28));
-  float foot = 1.-smoothstep(.14,.48,p.y);
-  float eave = smoothstep(1.69,2.21,p.y)*(1.-smoothstep(2.22,2.48,p.y));
-  outgoingLight *= 1.-.37*eave-.38*rail*foot;
+  // The stone bases are six separate octagons. Fold into the nearest
+  // post's sector so the open paving between them receives daylight.
+  if (p.y<.4083) {
+    vec2 q = abs(p.xz);
+    vec2 post = q.y<.57735*q.x ? vec2(1.2767,0.) : vec2(.6383,1.1057);
+    float foot = 1.-smoothstep(.18,.33+aa,length(q-post));
+    outgoingLight *= 1.-.42*foot*(1.-smoothstep(.1417,.36,p.y));
+  } else if (p.y<2.1833) {
+    // Return from the paving falls off up the lacquered shafts,
+    // sheltered at the upper joint by the overhanging cross beams.
+    float open = 1.-smoothstep(1.36,2.1833,p.y);
+    float bounce = 1.-smoothstep(.4083,1.84,p.y);
+    outgoingLight *= .65+.35*open;
+    outgoingLight += reflectedLight.indirectDiffuse*(.67*bounce+.58*open*rim*rim);
+  } else {
+    outgoingLight *= .63+.37*smoothstep(2.22,2.48,p.y);
+  }
 `;
 
 // Local light falloff only. Work in the original mesh's coordinate frame
@@ -275,11 +288,15 @@ interface Home {
   stack?: [number,number,number,number];
   // Inclusive ranges of overlapping leaves or moulded tiles.
   shingles: [number,number][];
+  // Final tile of each rigid course on either pitch. A round roof
+  // has one continuous ring per course, hence equal end points.
+  courses?: [number,number][];
 }
 
 const round = {shell:[1.4,-.75,2.27],door:102,frame:101,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
 const hood = {shell:[1.33,-.67,1.47],panes:[64,6],caps:[28,29,42],shingles:[[30,41],[43,53]]} satisfies Partial<Home>;
-const clay = {shell:[1.44,-.66,1.13],door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]]} satisfies Partial<Home>;
+const clay = {shell:[1.44,-.66,1.13],door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]],
+  courses:[[11,50],[17,56],[24,63],[30,67],[37,71],[43,75]]} satisfies Partial<Home>;
 const homes = new Map<string,Home>([
   ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,frame:17,step:26,
     panes:[20,66],lamp:{fixture:30,faces:[0,31,145,147]},stack:[1.62,.50,.47,3.27],shingles:[[39,64],[77,94],[113,130]]}],
@@ -296,7 +313,8 @@ const homes = new Map<string,Home>([
   ['m:building-wave-cabin',{count:179,rise:3.743,shell:[2.02,-.72,1.01],door:121,frame:120,step:130,
     panes:[123,140],lamp:{fixture:136,faces:[0,2,112,138]},stack:[-.77,1.54,.33,3.51],shingles:[[4,95]]}],
   ['m:building-fluorite-cabin',{count:128,rise:4.001,shell:[1.62,-.74,.95],door:89,frame:88,step:92,
-    panes:[95,104],stack:[1.52,.84,.31,3.14],shingles:[[5,73]]}],
+    panes:[95,104],stack:[1.52,.84,.31,3.14],shingles:[[5,73]],
+    courses:[[16,16],[29,29],[41,41],[53,53],[63,63],[73,73]]}],
 ]);
 
 // buildModel merges full-quality triangles in part order. Limit this
@@ -331,6 +349,11 @@ function homeLighting(key: string, profile: Home) {
     const petal = spec.parts[first]!.shape==='petal';
     if (spec.parts.slice(first,last+1).some(p=>p.shape!==(petal?'petal':'mesh'))) return;
     bands[i]!.set(offsets[first]!,offsets[last+1]!,Number(petal));
+  });
+  const courses = Array.from({length:6},()=>new THREE.Vector4());
+  profile.courses?.forEach(([left,right],i)=>{
+    const tile = spec.parts[left]!;
+    courses[i]!.set(offsets[left+1]!,offsets[right+1]!,tile.pos[1],1/tile.size[1]);
   });
   const lit = new THREE.Vector4(0,0,0,0), caps = new THREE.Vector4(0,0,0,0);
   if (profile.lamp) {
@@ -371,6 +394,7 @@ function homeLighting(key: string, profile: Home) {
     uHomeStack:{value:profile.stack ? new THREE.Vector4(...profile.stack) : new THREE.Vector4(0,0,0,0)},
     uHomePanes:{value:paints.map(color=>new THREE.Color(color))},
     uHomeBands:{value:bands},
+    uTileCourses:{value:courses},
     uHomeFull:{value:false},
     uHomeVilla:{value:key==='m:building-myhouse'},
   };
@@ -391,8 +415,16 @@ const roofVertex = /* glsl */ `
     // The jamb uses the actual surround, never the adjacent wall or
     // the projecting grille. Reuse the pane varying on disjoint faces.
     if (id>=uFrameFaces.x && id<uFrameFaces.y) {
-      vRoofReturn.x = -.25;
-      vPaneLocal = uFrameFaces.zw;
+      vRoofReturn.x = .25;
+      // Each of the two nested arches has a straight leg, then a
+      // rounded head. Classify their actual vertices once, continuing
+      // the edge light around the faceted crown by interpolation.
+      vec2 arch = position.xy*uHomeShell.w;
+      arch.x -= uHomeDoor.x;
+      arch.y = max(0.,arch.y-(uFrameFaces.w-uFrameFaces.z));
+      float radius = length(arch);
+      float inner = 1.-step(.5*(uHomeDoor.z+uFrameFaces.z),radius);
+      vPaneLocal = vec2(inner*(uFrameFaces.z-radius),inner);
     }
     if ((id>=uLampFaces.x && id<uLampFaces.y) ||
         (id>=uLampFaces.z && id<uLampFaces.w)) vRoofReturn.y = 1.;
@@ -411,6 +443,19 @@ const roofVertex = /* glsl */ `
           vPaneLocal = midrib ? vec2(0.,.5) : vec2(1.,tip);
           vRoofReturn.y = midrib ? .17 : -.46+.72*tip;
           if (uCapFaces.w>0.) vRoofReturn.y *= 1.21;
+        } else if (id<uTileCourses[5].y) {
+          // Only the overlapping tiles, never the continuous gable
+          // trim. Some rows stop short at a chimney, so use the
+          // actual triangle ranges on each slope instead of a pitch.
+          bool second = id>=uTileCourses[5].x;
+          for (int j=0;j<6;j++) {
+            vec4 row = uTileCourses[j];
+            if (id<(second ? row.y : row.x)) {
+              float height = (position.y*uHomeShell.w-row.z)*row.w;
+              vRoofReturn.y = min(.22,.31-.62*height);
+              break;
+            }
+          }
         }
         break;
       }
@@ -505,6 +550,19 @@ const facade = /* glsl */ `
     outgoingLight *= .64+.36*openSky;
     outgoingLight += daylight*(vec3(.61,.81,1.)*(.041+.205*sky+.095*rim*rim)
       *(.42+.58*openSky)+vec3(.14)*trim);
+  } else if (vRoofReturn.x>.1) {
+    // Across the full arch, X measures inset in model units and Y
+    // measures progress from the outer rim to the recessed door leaf.
+    float outer = vPaneLocal.x;
+    float edgeLight = 1.-smoothstep(.003,.053+aa,outer);
+    float shade = smoothstep(.43,1.,vPaneLocal.y);
+    float bounce = 1.-smoothstep(.32,uHomeDoor.w,p.y);
+    outgoingLight *= (.74+.26*smoothstep(.0,.25,p.y))*(1.+relief*(.39*edgeLight-.41*shade));
+    outgoingLight += reflectedLight.indirectDiffuse*(.65+.82*bounce+.79*edgeLight)*(1.-.39*shade);
+    if (aa<.054) {
+      float fibre = outer*78.+p.y*(2.3-p.y);
+      outgoingLight *= 1.+.12*sin(fibre)*(1.-smoothstep(.016,.054,aa));
+    }
   } else if (p.z<wall+.115 && p.y<uHomeDoor.w+.18 && x<uHomeDoor.z+.49) {
     float h = uHomeDoor.w-p.y;
     float edge = abs(x-uHomeDoor.z);
@@ -534,19 +592,6 @@ const facade = /* glsl */ `
           float along = p.x-uHomeDoor.x;
           float grain = sin(along*(63.+14.*along)+.44*p.y);
           outgoingLight *= 1.+.092*(1.-smoothstep(.015,.045,aa))*grain;
-        }
-      }
-      if (vRoofReturn.x<-.1 && vRoofReturn.x>-.5) {
-        float outer = vPaneLocal.x-x;
-        float jamb = 1.-smoothstep(uHomeDoor.w*.62,vPaneLocal.y,p.y);
-        float edgeLight = 1.-smoothstep(.003,.048+aa,abs(outer));
-        float shade = 1.-smoothstep(.0,.068+aa,abs(x-uHomeDoor.z));
-        float returnLight = smoothstep(.0,.31,foot)*(1.-smoothstep(.51,1.,foot));
-        outgoingLight *= 1.+jamb*relief*(.42*edgeLight-.35*shade+.15*returnLight);
-        outgoingLight += reflectedLight.indirectDiffuse*(.43+.61*edgeLight)*jamb;
-        if (aa<.054) {
-          float fibre = outer*78.+1.3*sin(3.7*p.y+19.*outer);
-          outgoingLight *= 1.+.113*sin(fibre)*jamb*(1.-smoothstep(.016,.054,aa));
         }
       }
       // Indirect light enters through the open porch and returns from
@@ -828,8 +873,8 @@ export class CatalogLighting {
       if (house) {
         Object.assign(shader.uniforms,house.uniforms);
         shader.vertexShader = 'varying vec2 vRoofReturn;\nuniform vec3 uHomeBands[3];\nuniform bool uHomeFull;\n'
-          + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell;\nuniform vec3 uHomePanes[2];\n'
-          + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9];\n'
+          + 'varying vec2 vPaneLocal;\nuniform vec4 uHomeShell,uHomeDoor;\nuniform vec3 uHomePanes[2];\n'
+          + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9],uTileCourses[6];\n'
           + 'uniform vec2 uDoorFaces;\nuniform vec4 uLampFaces,uCapFaces,uFrameFaces;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
         shader.fragmentShader = homeUniforms+shader.fragmentShader;
