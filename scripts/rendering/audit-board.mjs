@@ -10,7 +10,10 @@ const previous = current===67?'66c':current-1
 assert(Number.isInteger(current) && current > 51)
 const root = process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const maps = process.env.SCENES || 'artifacts/twelve'
-const output = join(root, 'audit-board'+round)
+const close=process.argv.includes('--close')
+const lens=join(root,'trials'+round,'probes','lens')
+if(close)assert(current===86 && /^[BEG]+$/.test(selection))
+const output = close?join(lens,'boards'):join(root, 'audit-board'+round)
 mkdirSync(output,{recursive:true})
 const read = path => JSON.parse(readFileSync(path+'.json','utf8'))
 const scenes = {
@@ -20,7 +23,7 @@ const scenes = {
   I:['林间营地','C','P18','P17'], J:['花市广场','P15','B','P6'],
   K:['溪谷栈桥','A','P17','P2'], L:['海滨花街','D','P15','P12'],
 }
-const labels={medium:'中景',focus:'近景',player:'玩家构图',side:'侧视'}
+const labels={detail86:'贴近主体',oblique86:'斜向观察',medium:'中景',focus:'近景',player:'玩家构图',side:'侧视'}
 const bg='#102723',gap=16,w=640,h=360,W=4*(w+gap)+gap
 const x=i=>gap+(w+gap)*i
 const label=(s,left,top,size=23,fill='#e9f6ed')=>({left,top,input:Buffer.from(
@@ -33,7 +36,8 @@ const equal=(a,b,fields,id)=>{
   }
 }
 for(const key of selection){
-  const [name,...refs]=scenes[key], shots='ABCD'.includes(key)?['medium','player']:['medium','focus','side']
+  const [name,...refs]=scenes[key]
+  const shots=close?['detail86','oblique86']:'ABCD'.includes(key)?['medium','player']:['medium','focus','side']
   const sheet=[label(key+'   '+name,x(0),15,31,'#ffd592'),label('玩家来自其他存档    /    后三列为同存档、同机位、同一时刻',x(1),22,22,'#bed5cc')]
   const saved=read(join(maps,key)).objects
   const counts={}
@@ -43,9 +47,18 @@ for(const key of selection){
   headings.forEach((s,i)=>sheet.push(label(s,x(i),68,26,i===3?'#ffd592':'#e9f6ed')))
   for(const [i,view] of shots.entries()){
     const ref=refs[i], base=key+'-'+view+'-'
-    const path=(n,mode)=>join(root,'audit'+n,base+mode)
+    const path=(n,mode)=>close?join(lens,String(n),base+mode):join(root,'audit'+n,base+mode)
     const stock=path(51,'classic'), prior=path(previous,'hq'), next=path(current,'hq')
     const [classic,before,after]=[stock,prior,next].map(read)
+    if(close){
+      for(const id of [previous,current]){
+        const original=readFileSync(stock+'.png')
+        assert(original.equals(readFileSync(path(id,'classic')+'.png')),base+'Classic changed')
+      }
+      assert.deepEqual(before.inventory,after.inventory)
+      assert.deepEqual([before.calls,before.triangles],[after.calls,after.triangles])
+      assert.equal(after.cut.identical,true)
+    }
     assert.equal(classic.mode,'classic')
     assert.equal(after.mode,'hq')
     assert.equal(after.lite,false)
