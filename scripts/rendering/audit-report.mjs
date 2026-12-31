@@ -84,7 +84,7 @@ async function metrics(path,baseline){
   if(c)assert.equal(c.length,p.length)
   const count=p.length/3,values=new Float32Array(count)
   let sum=0,m2=0,sat=0,edge=0,shadow=0,green=0,high=0,changed=0,maxError=0,worst
-  let black=0
+  let black=0,peak=0,baselinePeak=0
   const hist=Array(16).fill(0)
   for(let i=0;i<count;i++){
     const [r,g,b]=[p[3*i],p[3*i+1],p[3*i+2]]
@@ -95,6 +95,8 @@ async function metrics(path,baseline){
     m2+=l*l
     const max=Math.max(r,g,b)
     if(max===0)black++
+    if(max===255)peak++
+    if(c&&Math.max(c[3*i],c[3*i+1],c[3*i+2])===255)baselinePeak++
     sat+=max?(max-Math.min(r,g,b))/max:0
     if(l<80)shadow++
     if(g>1.1*r&&g>1.16*b)green++
@@ -112,7 +114,7 @@ async function metrics(path,baseline){
       }
     }
   }
-  return {hist,black,luma:sum/count,contrast:Math.sqrt(m2/count-(sum/count)**2),saturation:sat/count,
+  return {hist,black,peak,baselinePeak:c?baselinePeak:undefined,luma:sum/count,contrast:Math.sqrt(m2/count-(sum/count)**2),saturation:sat/count,
     dark:shadow/count,green:green/count,edge:edge/count,high:high/count,changed:c?changed:undefined,maxError:c?maxError:undefined,worst}
 }
 const catalog=read(join(stage,'catalog-audit/catalog'))
@@ -429,6 +431,42 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
+  if(n===75){
+    paintNote+='<p>到达通道上限的像素数（任一 RGB 分量等于 255）　'+data.map(({view,stats})=>
+      view+'　'+stats.baselinePeak+' → '+stats.peak).join('　·　')+'。单通道到顶不等于全白，不以此计分。</p>'
+    const dir=join(root,'trials75')
+    const cost=read(join(dir,'timing','results')).find(r=>r.key===key)
+    if(cost){
+      audit.cost=cost
+      assert.equal(cost.results[0].sha,evidence[0].versions[0])
+      const labels={R74:'R74 对照',land:'陆地分支',vertex:'树顶点预计算'}
+      paintNote+='<details><summary>独立性能试验 · 陆地和树木</summary><p>六种先后顺序各一次，均与同批 R74 比较。两项候选均未合入。</p>'+
+        '<div class="scroll"><table><thead><tr><th>候选</th><th>中位毫秒</th><th>变化</th><th>较快次数</th><th>差异像素</th></tr></thead><tbody>'+
+        cost.results.map(({name,median,wins,pct,changed},i)=>line([labels[name],median.toFixed(2),i?pct.toFixed(2)+'%':'—',i?wins+'/6':'—',changed])).join('')+
+        '</tbody></table></div></details>'
+    }
+    const rows=read(join(stage,'catalog-audit','highlights-R75')).filter(r=>r.lens[0]===key)
+    if(rows.length){
+      const candidates=['sun','shared'].map(name=>read(join(dir,name,'clips')))
+      const table=[]
+      audit.highlights=[]
+      for(const row of rows){
+        const [classic,prior,current]=row.shots
+        assert.deepEqual([prior.sha,current.sha],evidence[0].versions)
+        const trials=candidates.map(list=>{
+          const item=list.find(r=>r.label===row.label)
+          assert.deepEqual([item.lens,item.rect,...item.shots.slice(0,2)],[row.lens,row.rect,classic,prior])
+          return item.shots[2]
+        })
+        const shots=[classic,prior,...trials,current]
+        audit.highlights.push({...row,shots})
+        table.push(line([row.label+' · '+row.lens+'<br>['+row.rect.join(', ')+')',...shots.map(s=>s.redPct.toFixed(2)+'%<br>'+s.mean.toFixed(2)+' / '+s.sd.toFixed(2))]))
+      }
+      paintNote+='<h3>固定亮部样区</h3><p>第一行是红通道到顶比例，第二行是亮度均值及标准差。坐标为左、上、右、下，右和下不计入。亮度按编码值乘以 0.2126、0.7152、0.0722 后相加。独立评审沿用另一组权重。日照和统一压缩只用于对照。干沙区域由本轮复核新增。</p>'+
+        '<div class="scroll"><table><thead><tr><th>区域</th><th>Classic</th><th>R74</th><th>日照</th><th>统一压缩</th><th>R75</th></tr></thead><tbody>'+
+        table.join('')+'</tbody></table></div>'
+    }
+  }
   if(n===74&&'ABKCG'.includes(key)){
     const path=join(root,'trials74','draw',key+'-medium-hq')
     const trial=read(path+'-groups')

@@ -122,6 +122,82 @@ for(let n=single?end:58;n<=end;n++){
     }
     assert.equal(seen.size,96)
   }
+  if(n===75){
+    const trials=join(base,'trials75')
+    const load=file=>JSON.parse(readFileSync(file))
+    const verify=(file,digest)=>{
+      assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),digest)
+      add(file)
+    }
+    const timing=join(trials,'timing')
+    const cases=load(join(timing,'results.json'))
+    assert.deepEqual(cases.map(r=>r.key),[...'CABGK'])
+    for(const {key,results} of cases){
+      const raw=load(join(timing,'audit-pairs75',key+'.json'))
+      assert.deepEqual(results.map(r=>r.sha),raw.sha)
+      assert.deepEqual(results.map(r=>r.median),raw.medians)
+      for(const [i,r] of results.entries()){
+        assert.equal(r.changed,0)
+        const file=key+'-medium-hq.png'
+        verify(join(timing,'audit-pairs75','R'+raw.rounds[i],file),r.hash)
+        if(i)verify(join(timing,'audit'+raw.rounds[i],file),r.hash)
+      }
+    }
+    const clips='artifacts/catalog-audit/highlights-R75.json'
+    const ramp='artifacts/catalog-audit/highlight-ramp-R75.json'
+    add(clips)
+    add(ramp)
+    for(const [path,file] of [[join(base,'audit75'),clips],...['sun','shared'].map(tag=>[join(trials,tag),join(trials,tag,'clips.json')])]){
+      const samples=load(file)
+      assert.equal(samples.length,7)
+      for(const {lens,shots} of samples){
+        assert.equal(shots.length,3)
+        for(const [i,shot] of shots.entries()){
+          verify(join([join(base,'audit51'),join(base,'audit74'),path][i],lens+'-'+shot.mode+'.png'),shot.hash)
+        }
+      }
+    }
+    for(const file of [ramp,join(trials,'shared','ramp.json')]){
+      const rows=load(file)
+      assert.equal(rows.length,16)
+      for(const r of rows){
+        assert(r.error<=1&&r.below===0&&r.reversed===0)
+        assert.equal(r.changed>0,r.hdr&&r.variant==='day')
+      }
+    }
+    for(const tag of ['sun','shared']){
+      const dir=join(trials,tag)
+      const shots=readdirSync(dir).filter(f=>f.endsWith('-hq.png'))
+      assert.equal(shots.length,tag==='sun'?32:13)
+      for(const f of shots){
+        const file=f.replace('.png','.json')
+        const trial=load(join(dir,file)),original=load(join(base,'audit74',file))
+        for(const k of ['map','view','width','height','time','renderer','projection','matrix','objects','profile','calls','triangles']){
+          assert.deepEqual(trial[k],original[k])
+        }
+        assert.deepEqual(trial.replacements,[])
+        assert.equal(trial.sha.slice(0,8),tag==='sun'?'17566eb8':'27a4ec61')
+      }
+    }
+    for(const key of 'JI'){
+      const file=mode=>join(trials,'switch',key+'-medium-'+mode)
+      const initial=load(file('hq')+'.json')
+      for(const mode of ['night','sunset','snow','classic','day']){
+        const frame=load(file(mode)+'.json')
+        for(const k of ['sha','map','view','renderer','width','height','objects','matrix','projection','time','lite']){
+          assert.deepEqual(frame[k],initial[k])
+        }
+        assert.deepEqual(frame.replacements,[])
+        if(mode!=='classic')assert.equal(frame.profile.environment,mode)
+      }
+      const png=mode=>readFileSync(file(mode)+'.png')
+      assert(png('hq').equals(png('day')))
+      assert(png('classic').equals(readFileSync(join(base,'audit51',key+'-medium-classic.png'))))
+      for(const mode of ['night','sunset','snow'])assert(!png(mode).equals(png('hq')))
+    }
+    for(const id of ['263ce186','ad1f5df5','17566eb8','27a4ec61'])add(join(trials,id+'.patch'))
+    collect(trials,/\.(png|json)$/)
+  }
   if(n===74){
     for(const key of 'ABKCG'){
       const name=key+'-medium-hq'
