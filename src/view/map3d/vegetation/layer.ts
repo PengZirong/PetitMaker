@@ -296,7 +296,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           float slot = dot(heart,vec2(.55,-.46)+.78*opening)
                      + .37*heart.x*heart.y + .47*tier + variant;
           float gap = smoothstep(.06,.42,abs(fract(slot)-.5));
-          boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap);
+          // An upward-facing leaf can see the sky even at the centre of
+          // a dense lobe. Darken sheltered skirts, leave the cap exposed.
+          float shelter = 1.-smoothstep(-.42,.68,aCrownAxis.y);
+          boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)*shelter;
           vTreeLight.x *= 1.-.53*boughCover;
         }
       }

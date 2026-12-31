@@ -298,6 +298,20 @@ it.each(['tree-ginkgo','tree-apple','tree-mango','tree-plum'])(
   },
 );
 
+it('opens the unoccluded sky above each leaf lobe even at maximum cover', () => {
+  const shelter = (rise: number) => 1-THREE.MathUtils.smoothstep(rise,-.42,.68);
+  expect(shelter(-1)).toBe(1);
+  expect(shelter(.68)).toBe(0);
+  expect(shelter(1)).toBe(0);
+  expect(shelter(0)).toBeGreaterThan(shelter(.3));
+  for (let y = -1; y <= 1; y += .01) {
+    const amount = shelter(y);
+    expect(amount).toBeGreaterThanOrEqual(0);
+    expect(amount).toBeLessThanOrEqual(1);
+    expect(amount).toBeGreaterThanOrEqual(shelter(y+.01));
+  }
+});
+
 it('shades the lower ginkgo fans without changing the crown top, wood, motion or indexing', async () => {
   await loadModels(['tree-ginkgo']);
   const source = modelGeometry('tree-ginkgo')!;
@@ -556,7 +570,8 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(projection).not.toMatch(/transformed|uPlantTime|viewMatrix|objectNormal/);
     const dry = projection.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(projection.indexOf('vec2 heart = position.xz - .26*aCrownAxis.xz')).toBeGreaterThan(dry);
-    expect(projection).toContain('boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)');
+    expect(projection).toContain('float shelter = 1.-smoothstep(-.42,.68,aCrownAxis.y);');
+    expect(projection).toContain('boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)*shelter;');
     expect(projection).toContain('vTreeLight.x *= 1.-.53*boughCover;');
     expect(vertex.indexOf('vLeafPaint.x -= .31*boughCover*(1.+vLeafPaint.x)'))
       .toBeGreaterThan(vertex.indexOf('vLeafPaint.x += (11.*aFlex-.54)'));
