@@ -42,6 +42,11 @@ district.L={
  focus:{tx:-16,tz:51,azimuth:-12,pitch:23,fov:37,distance:18},
  side:{tx:-17,tz:56,azimuth:60,pitch:29,fov:36,distance:24}
 }
+// Supplemental close views are opt-in. Keep the scored camera lists intact.
+if (views.split(',').some(view=>['detail86','oblique86'].includes(view))) {
+  const probes=JSON.parse(readFileSync(new URL('./close-views.json',import.meta.url),'utf8'))
+  for(const [key,lenses] of Object.entries(probes))Object.assign(district[key]??={},lenses)
+}
 const details={
   // Supplemental compositions only. Never replace the fixed field tracks.
   approach:{map:'B',tx:-30.8,tz:-25.0,...lenses.approach},
@@ -227,7 +232,16 @@ for(const map of maps){
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
  },{samples:count,time})
+ // Compare the first unmodified frame with the settled draw. A new view
+ // may use a wider draw range for one frame, never a different image.
+ const cut=process.env.CHECK_SETTLE==='1' && mode!=='classic' ? await snapshot(1) : null
  const data=await snapshot(views==='audit' && (view!=='medium'||mode!=='hq') ? 1 : Number(process.env.SAMPLES||3))
+ if(cut){
+   const same=['matrix','projection','width','height','objects','time','calls'].every(k=>
+     JSON.stringify(cut[k])===JSON.stringify(data[k]))
+   if(!same||cut.png!==data.png||cut.triangles<data.triangles)throw Error('Unstable lens '+map+' '+view)
+   data.cut={ms:cut.times[0],triangles:cut.triangles,calls:cut.calls,identical:true}
+ }
  if(process.env.EDGE_TREE_STUDY==='1' && mode==='hq'){
    if(views!=='audit' || process.env.INTERLEAVE)throw Error('Study edge trees only on the fixed audit frames')
    const {default:predict}=await import('./audit-edge-trees.mjs')
@@ -565,9 +579,9 @@ for(const map of maps){
      })
      request=await exchange(sample)
    }
-   if(request?.pan){
+   if(Number.isFinite(request?.pan)){
      const {default:samplePan}=await import('./audit-pan.mjs')
-     while(request?.pan)request=await exchange(await page.evaluate(samplePan,request.pan))
+     while(Number.isFinite(request?.pan))request=await exchange(await page.evaluate(samplePan,request.pan))
    }
    // Read the live material bindings only after the last timed draw. A
    // matching vertex stream cannot detect an unexpected texture or tint.

@@ -136,6 +136,47 @@ try{
       }
       // Preserve any differences for review, including failed candidate images.
       writeFileSync(join(root,key+'-pan.json'),JSON.stringify({key,rounds,sha:frames.map(f=>f.sha),steps,sequence,framesByVersion},null,2))
+      if(process.env.CHECK_SETTLE==='1'){
+        // Account for restoring compaction, separately from the eight moving
+        // frames. The second stationary sample must be upload-free.
+        const settle=[[],[]],settleOrder=[]
+        for(let i=0;i<2;i++)for(const slot of orders[(i+offset)%2]){
+          settleOrder.push(rounds[slot])
+          settle[slot].push(await exchange(clients[slot],{pan:0}))
+        }
+        writeFileSync(join(root,key+'-settle.json'),JSON.stringify({
+          key,rounds,sha:frames.map(f=>f.sha),settle,settleOrder},null,2))
+        for(const slot of [0,1]){
+          const last=framesByVersion[slot].at(-1)
+          for(const sample of settle[slot]){
+            assert.equal(sample.dx,0)
+            assert(sample.ms>0&&Math.abs(sample.ms-sample.submitMs-sample.readMs)<1e-6)
+            for(const field of ['matrix','projection','calls','hash'])assert.deepEqual(sample[field],last[field])
+            assert.equal(sample.triangles,frames[slot].triangles)
+          }
+          assert.equal(settle[slot][1].indexBytes,0)
+          assert.equal(settle[slot][1].writes,0)
+        }
+        if(process.env.SETTLE_CONTROL){
+          // For a cull-only trial, the R84 coarse count is an upper bound
+          // and the R85 compact count is a lower bound at each camera.
+          const old=read(join(process.env.SETTLE_CONTROL,key+'-pan'))
+          assert.deepEqual(old.rounds,[84,85])
+          assert.deepEqual(old.steps,steps)
+          assert.equal(old.sha[1],frames[0].sha)
+          for(const [i,trial] of framesByVersion[1].entries()){
+            const base=framesByVersion[0][i]
+            const [wide,tight]=old.framesByVersion.map(v=>v[i])
+            for(const field of ['matrix','projection','calls']){
+              assert.deepEqual(trial[field],wide[field])
+              assert.deepEqual(trial[field],tight[field])
+            }
+            assert.equal(trial.hash,base.hash,key+' moving pixels '+i)
+            assert.equal(base.triangles,tight.triangles)
+            assert(tight.triangles<=trial.triangles&&trial.triangles<=wide.triangles)
+          }
+        }
+      }
     }
     const inspect=n>=58
     const hq=inspect?await Promise.all(clients.map(c=>exchange(c,n>=76?'bindings-work':'bindings'))):[]

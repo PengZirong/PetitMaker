@@ -1,0 +1,14 @@
+{
+ "B": {
+  "detail86": {"tx":-25.5,"tz":-20.5,"azimuth":-6,"pitch":30,"fov":38,"distance":10.7},
+  "oblique86": {"tx":-27.5,"tz":-22,"azimuth":-23,"pitch":31,"fov":35,"distance":16}
+ },
+ "E": {
+  "detail86": {"tx":-29,"tz":-24.5,"azimuth":17,"pitch":34,"fov":36,"distance":11.4},
+  "oblique86": {"tx":-27.5,"tz":-22,"azimuth":-38,"pitch":37,"fov":34,"distance":16}
+ },
+ "G": {
+  "detail86": {"tx":-26,"tz":-26,"azimuth":11,"pitch":20,"fov":38,"distance":10.8},
+  "oblique86": {"tx":-24,"tz":-14.5,"azimuth":-8,"pitch":24,"fov":36,"distance":12.3}
+ }
+}
