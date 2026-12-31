@@ -9,6 +9,7 @@ export class Finish {
     uD: { value: null as THREE.DepthTexture | null },
     uTexel: { value: new THREE.Vector2() },
     uNative: { value: false },
+    uHighlights: { value: false },
     uProjection: { value: new THREE.Vector2() },
     uSeaRay: { value: new THREE.Vector4() },
     uPlane: { value: new THREE.Vector2() },
@@ -19,7 +20,12 @@ export class Finish {
 
   configure(profile?: RenderProfile): void {
     const { target, copy } = this;
-    const active = !!(profile?.post && (profile.ao || profile.bloom || profile.contact || profile.exposure !== 1));
+    // An eight-bit intermediate has already clipped the scene. Leave the
+    // fallback unchanged and keep the curve out of Classic and weather.
+    const highlights = !!(profile?.post && profile.grade && profile.environment === 'day'
+      && target.texture.type === THREE.HalfFloatType);
+    this.params.uHighlights.value = highlights;
+    const active = highlights || !!(profile?.post && (profile.ao || profile.bloom || profile.contact || profile.exposure !== 1));
     // Keep depth testing in every scene pass. Only AO and contact need a resolved
     // depth copy after MSAA, even when bloom or exposure keeps the finish active.
     target.resolveDepthBuffer = !!(profile?.post && (profile.ao || profile.contact));
@@ -78,7 +84,18 @@ export class Finish {
 
 const functions = /* glsl */ `
 #include <common>
-uniform bool uNative;
+uniform bool uNative, uHighlights;
+// Apply the same display curve separately to each linear channel. A
+// sunlit red channel should not erase a green or blue texture gradient.
+// At the knee the curve joins the identity with unit slope. Resolve only
+// after ambient occlusion, glow and exposure have contributed.
+vec3 daylightHighlights(vec3 rgb) {
+  if (!uHighlights) return rgb;
+  const float knee = .76;
+  const float span = 1.-knee;
+  vec3 high = max(rgb-knee,vec3(0.));
+  return min(rgb,vec3(knee)) + span * high / (span + high);
+}
 uniform vec2 uTexel, uProjection;
 uniform vec4 uFinish;
 `;
@@ -159,6 +176,7 @@ const int taps = 5;
 ${resolveDisc(5,false)}
 #endif
 outgoingLight = (outgoingLight + halo * uFinish.z * (2./float(taps))) * uFinish.w;
+outgoingLight = daylightHighlights(outgoingLight);
 #include <opaque_fragment>
 `;
 
@@ -220,5 +238,6 @@ ${resolveDisc(5)}
 vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,1.13*shadow / float(taps) + .21*contact));
 pigment *= 1. - contour * uFinish.x * vec3(.42,.54,.59);
 outgoingLight = (pigment + halo * uFinish.z * (2./float(taps))) * uFinish.w;
+outgoingLight = daylightHighlights(outgoingLight);
 #include <opaque_fragment>
 `;

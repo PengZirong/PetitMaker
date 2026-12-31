@@ -173,3 +173,45 @@ it('only substitutes slope differences for taps that actually coincide with the 
     }
   }
 });
+
+it('rolls off daylight after exposure on the linear float resolve and restores other modes', () => {
+  for (const type of [THREE.HalfFloatType, THREE.UnsignedByteType]) {
+    const target = new THREE.WebGLRenderTarget(32, 16, { type });
+    const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+    const finish = new Finish(target, copy);
+    const original = copy.onBeforeCompile;
+    const inspect = () => {
+      const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      copy.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      const code = shader.fragmentShader;
+      expect(code.indexOf('* uFinish.w;')).toBeGreaterThan(0);
+      expect(code.indexOf('daylightHighlights(outgoingLight)')).toBeGreaterThan(code.indexOf('* uFinish.w;'));
+      expect(code.indexOf('#include <opaque_fragment>')).toBeGreaterThan(code.indexOf('daylightHighlights(outgoingLight)'));
+      return shader.uniforms.uHighlights!;
+    };
+    for (const depth of [true, false]) {
+      const options = { ...defaultProfile, ao: depth, contact: depth };
+      finish.configure(options);
+      const switcher = inspect();
+      expect(switcher.value).toBe(type === THREE.HalfFloatType);
+      for (const environment of ['night', 'sunset', 'snow'] as const) {
+        finish.configure({ ...options, environment });
+        expect(switcher.value).toBe(false);
+      }
+      finish.configure(options);
+      expect(switcher.value).toBe(type === THREE.HalfFloatType);
+      finish.configure({ ...options, grade: false });
+      expect(switcher.value).toBe(false);
+    }
+    finish.configure({ ...defaultProfile, ao: false, contact: false, bloom: false });
+    expect(copy.onBeforeCompile === original).toBe(type !== THREE.HalfFloatType);
+    expect(target.resolveDepthBuffer).toBe(false);
+    finish.configure({ ...defaultProfile, post: false });
+    expect(copy.onBeforeCompile).toBe(original);
+    finish.configure(defaultProfile);
+    finish.configure();
+    expect(copy.onBeforeCompile).toBe(original);
+    target.dispose();
+    copy.dispose();
+  }
+});
