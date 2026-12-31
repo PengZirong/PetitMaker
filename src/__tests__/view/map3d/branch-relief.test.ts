@@ -1,0 +1,111 @@
+import * as THREE from 'three';
+import { expect, it } from 'vitest';
+import { makeState } from '../../_support/map-state';
+import { getSpec, loadModels } from '../../../view/map3d/models/registry';
+import { modelGeometry } from '../../../view/map3d/models/build-model';
+import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
+import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
+import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+
+const ids = ['tree-ginkgo','tree-apple','tree-mango','tree-plum'];
+
+it.each(['full','lite'] as const)('keeps %s root and fold selectors off fruit and on homogeneous triangles', async quality => {
+  await loadModels(ids);
+  for (const id of ids) {
+    const source = modelGeometry(id,quality)!;
+    const g = catalogTree(source,id);
+    const paint = g.getAttribute('aLeafPaint'), light = g.getAttribute('aTreeLight');
+    const color = g.getAttribute('color'), flex = g.getAttribute('aFlex'), pos = g.getAttribute('position');
+    const axis = g.getAttribute('aCrownAxis');
+    const parts = getSpec(id)!.parts;
+    const wood = new Set(parts.filter(p=>p.shape==='cylinder').map(p=>new THREE.Color(p.color).getHex()));
+    const leaves = new Set(parts.filter(p=>p.shape==='petal').map(p=>new THREE.Color(p.color).getHex()));
+    const swatch = new THREE.Color();
+    let roots = 0, stems = 0, sides = 0, fruit = 0, mixed = 0, bad = 0;
+    const indices = g.index;
+    const height = g.boundingBox!.max.y - g.boundingBox!.min.y;
+    let face = -1;
+    for (let corner = 0; corner < (indices?.count ?? pos.count); corner++) {
+      const i = indices?.getX(corner) ?? corner;
+      const rgb = swatch.setRGB(color.getX(i),color.getY(i),color.getZ(i)).getHex();
+      const family = paint.getY(i);
+      // Match the existing warm-fruit exclusion before filtering wood.
+      const mask = family < -1.5 && color.getY(i) < color.getX(i) ? 0 : paint.getZ(i);
+      const stem = family < -.5 && light.getZ(i) > .5 && mask === 0 && light.getY(i) === 0;
+      const leaf = family < -.5 && mask > 0 && light.getY(i) === 0;
+      if (wood.has(rgb) !== stem || leaves.has(rgb) !== leaf || (stem && leaf)) bad++;
+      const channel = stem ? 2 : leaf ? 1 : 0;
+      if (corner%3 === 0) face = channel;
+      if (face !== channel) mixed++;
+      if (stem) {
+        stems++;
+        const h = Math.sqrt(flex.getX(i)/.092);
+        if (Math.abs(h - (pos.getY(i)-g.boundingBox!.min.y)/height) > 1e-5) bad++;
+        if (h === 0) roots++;
+      } else if (leaf) {
+        if (Math.abs(axis.getY(i)) < .5) sides++;
+      } else fruit++;
+    }
+    expect({bad,mixed},id).toEqual({bad:0,mixed:0});
+    expect(Math.min(roots,stems,sides),id).toBeGreaterThan(0);
+    if (id !== 'tree-ginkgo') expect(fruit,id).toBeGreaterThan(0);
+    for (const key of ['color','position','normal']) {
+      expect(g.getAttribute(key).array).toEqual(source.getAttribute(key).array);
+    }
+    g.dispose();
+  }
+});
+
+it('bounds the gain of an inward facing lip', () => {
+  const gain = (sideLight: number, y: number, fold: number, gap: number) =>
+    1-.57*(1-y*y)*(.56*fold+.44*(1-gap))*(.70-.60*sideLight);
+  expect(gain(-.5,0,1,0)).toBeCloseTo(.43);
+  expect(gain(.5,0,1,0)).toBeGreaterThan(gain(-.5,0,1,0));
+  expect(gain(-.5,0,0,1)).toBe(1);
+  expect(gain(-.5,1,1,0)).toBe(1);
+  expect(gain(-.5,-1,1,0)).toBe(1);
+});
+
+it('keeps relief local to the dry-day catalogue pass and the original three texture taps', async () => {
+  await loadModels(ids);
+  const stock = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide});
+  const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const groups = new Map(ids.map(id=>{
+    const geo = modelGeometry(id)!;
+    const mesh = new THREE.InstancedMesh(geo,stock,1);
+    mesh.name = 'm:'+id;
+    mesh.setMatrixAt(0,new THREE.Matrix4());
+    const group = {geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false};
+    return [mesh.name,group] as const;
+  }));
+  const sun = new THREE.DirectionalLight();
+  sun.position.set(-.94,1.23,.23);
+  const update = (daySun?: THREE.DirectionalLight,snow=false) =>
+    layer.update(makeState(),groups,new THREE.Vector3(),12,{trees:true,wind:true,grass:false,daySun,snow});
+  update(sun);
+  for (const {mesh} of groups.values()) {
+    const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    const v = shader.vertexShader, f = shader.fragmentShader;
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v35-/);
+    expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
+    const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
+    expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
+    expect(v.indexOf('cleft = vLeafPaint.z * side')).toBeGreaterThan(dry);
+    expect(v).toContain('vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);');
+    expect(f).not.toContain('cleft');
+    update();
+    expect(shader.uniforms.uCrownSun!.value).toEqual(new THREE.Vector3());
+    update(sun,true);
+    expect(shader.uniforms.uSnowDust!.value).toBe(1);
+    update(sun);
+    expect(shader.uniforms.uSnowDust!.value).toBe(0);
+  }
+  layer.dispose();
+  for (const {mesh,geo} of groups.values()) {
+    expect(mesh.geometry).toBe(geo);
+    expect(mesh.material).toBe(stock);
+    mesh.dispose();
+  }
+  stock.dispose();
+});

@@ -179,7 +179,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 34 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 35 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -264,6 +264,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
       vLeafPaint.y = max(0.,aLeafPaint.y);
       vPlanes = aCrownAxis*aCrownAxis;
       vec3 site = position * vec3(.46,.37,.46);
+      float cleft = 0.;
       float boughCover = 0.;
       float overhang = 0.;
       if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.) {
@@ -308,6 +309,15 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           float slot = dot(heart,vec2(.55,-.46)+.78*opening)
                      + .37*heart.x*heart.y + .47*tier + variant;
           float gap = smoothstep(.06,.42,abs(fract(slot)-.5));
+          // Leaves turning back towards the trunk receive less fill
+          // from their neighbours. A closed gap can also break the
+          // continuous sides of an outward-facing ginkgo fan. Fade out
+          // on horizontal surfaces and already dark, covered shelves.
+          float outward = dot(heart,aCrownAxis.xz) - .56*shoulder;
+          float fold = 1.-smoothstep(-.18,.58,outward);
+          float side = 1.-aCrownAxis.y*aCrownAxis.y;
+          cleft = vLeafPaint.z * side * (.56*fold+.44*(1.-gap))
+                * (.56+.44*aTreeLight.x);
           // An upward-facing leaf can see the sky even at the centre of
           // a dense lobe. Darken sheltered skirts, leave the cap exposed.
           float shelter = 1.-smoothstep(-.42,.68,aCrownAxis.y);
@@ -367,6 +377,9 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         sideLight -= vTreeLight.y * max(0.,sideLight);
         float response = vLeafPaint.z * (1.-.5*vTreeLight.y);
         vBranch.w = min(1.,vBranch.w*(1.+response*sideLight));
+        // sideLight is in [-.5,.5]. Keep the opening on the sunny
+        // shoulder brighter. Scale the final gain including flutter.
+        vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);
       }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
