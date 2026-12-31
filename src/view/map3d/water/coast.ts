@@ -186,6 +186,18 @@ export class CoastField {
             vec3 response = shoreThrough + shoreReturn / max(diffuseColor.rgb,vec3(.01));
             reflectedLight.directDiffuse *= response;
             reflectedLight.indirectDiffuse *= response;
+            #if NUM_HEMI_LIGHTS > 0
+              if (capeFilm > 0.) {
+                // The film reflects the live sky most strongly when viewed
+                // edge-on. Rough sand breaks up the film, limiting its
+                // mirror fraction even on a grazing view of the slope.
+                float grazing = 1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+                float g2 = grazing*grazing;
+                float mirror = capeFilm*(.02+.54*g2*g2*grazing);
+                reflectedLight.directDiffuse *= 1.-mirror;
+                reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse,hemisphereLights[0].skyColor,mirror);
+              }
+            #endif
           }
         `)
         .replace('#include <normal_fragment_begin>', `
@@ -216,6 +228,7 @@ const wetSand = /* glsl */ `
 bool shoreWet = false;
 vec3 shoreThrough = vec3(1.), shoreReturn = vec3(0.);
 float washOffset = 0.;
+float capeFilm = 0.;
 float beachBlend = 0.;
 vec2 beachGradient = vec2(0.);
 float coastPixel = length(fwidth(vGridW.xz));
@@ -335,6 +348,11 @@ if (vGridW.y < .09 && uLand.y > 0.) {
       float spume = smoothstep(.24,.78,meadowNoise(9.6*s+vec2(eddy,flow)));
       float foamEdge = max(rimFoam*(.27+.57*spume),branch*(.23+.67*spume));
       float film = max(smoothstep(-.27,.32,flow),slope)*apron*sandShare*uTideFlags.x;
+      // A straight beach drops to the waterline within half a cell.
+      // At a convex turn the distance field runs ahead of the actual
+      // descent. Only the part of this shoulder still carrying a film
+      // can catch sky light. Hand off to the water at the submerged toe.
+      capeFilm = film*uTideFlags.w*smoothstep(.10,.52,beach-.5*slope)*(1.-smoothstep(.78,1.,slope));
       float exposure = smoothstep(.08,.42,beach-tide)*smoothstep(.06,.65,film);
       foamEdge *= 1.-.48*exposure*(1.-spume);
       float turn = exposure;
