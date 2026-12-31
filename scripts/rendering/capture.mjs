@@ -194,11 +194,11 @@ for(const map of maps){
  // Archive warmup can use a smaller window. Resize the renderer and its
  // render targets before drawing, never stretch or resample a capture.
  if(warm)await page.evaluate(({width,height})=>liveScene().presenter.resize(width,height,1),targetSize)
- const snapshot=async count=>page.evaluate(async samples=>{
+ const snapshot=async (count,time=2)=>page.evaluate(async ({samples,time})=>{
  const s=liveScene(),r=s.renderer,g=r.getContext(),ext=g.getExtension('WEBGL_debug_renderer_info')
  const draw=()=>{s.renderFrame();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))}
  s.stopWater()
- s.streamTime.value=2
+ s.streamTime.value=time
  const t=performance.now()
  if(samples>1)draw()
  const firstDrawMs=performance.now()-t
@@ -214,9 +214,9 @@ for(const map of maps){
  calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles,memory:r.info.memory,
  renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL),width:g.drawingBufferWidth,height:g.drawingBufferHeight,
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
- },count)
+ },{samples:count,time})
  const data=await snapshot(views==='audit' && (view!=='medium'||mode!=='hq') ? 1 : Number(process.env.SAMPLES||3))
- if(views==='audit')data.inventory=await page.evaluate(async ({strict,strictNormals})=>{
+ const inventory=()=>page.evaluate(async ({strict,strictNormals})=>{
    const s=liveScene()
    const counts={}
    for(const o of store.getState().gridState.objects.values())counts[o.catalogId]=(counts[o.catalogId]??0)+1
@@ -255,6 +255,7 @@ for(const map of maps){
    }))
    return {counts,meshes,strict,strictNormals}
  },{strict:!!process.env.STRICT_CATALOG,strictNormals:process.env.STRICT_NORMALS==='1'})
+ if(views==='audit')data.inventory=await inventory()
  const compareControl=async(kind,reference)=>{
    for(const k of ['calls','triangles','matrix','projection']){
      if(JSON.stringify(reference[k])!==JSON.stringify(data[k]))throw Error(kind+' control changed '+k)
@@ -383,17 +384,42 @@ for(const map of maps){
  matrix=pose
  // Native HD review and a historical 720p measurement can share a loaded
  // map. Draw both buffers independently, never upscale the smaller frame.
- if(process.env.EXTRA_HD){
+ if(process.env.EXTRA_HD && (!process.env.EXTRA_HD_MODE||process.env.EXTRA_HD_MODE===mode)){
    if(metrics.width!==1280||metrics.height!==720||metrics.times.length!==1)throw Error('HD replay requires a 720p still')
    await page.evaluate(()=>liveScene().presenter.resize(1920,1080,1))
    const {png:image,...replay}=await snapshot(1)
    if(replay.width!==1920 || replay.height!==1080 || JSON.stringify([replay.matrix,replay.projection])!==pose)throw Error('HD camera mismatch')
+   if(views==='audit')replay.inventory=await inventory()
    const folder=process.env.EXTRA_HD
    mkdirSync(folder,{recursive:true})
    const archive=folder+'/'+map+'-'+view+'-'+mode
    saveFrame(archive+'.png',Buffer.from(image.split(',')[1],'base64'))
    writeFileSync(archive+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...replay},null,2))
    await page.evaluate(()=>liveScene().presenter.resize(1280,720,1))
+ }
+ // Keep animated controls separate from the static review. Record the
+ // full editor buffer and the live asset inventory at every fixed time.
+ if(process.env.SAMPLE_MOTION){
+   if(process.env.INTERLEAVE||process.env.EXTRA_HD||process.env.VIDEO_SECONDS)throw Error('Isolate motion samples')
+   const times=process.env.SAMPLE_MOTION.split(',').map(Number)
+   if(new Set(times).size!==times.length||times.some(t=>!Number.isFinite(t)||t<0))throw Error('Invalid timestamps')
+   const motion=enabled=>page.evaluate(async enabled=>{
+     const {setReducedMotion}=await import('/src/platform/channels/motion-state.ts')
+     setReducedMotion(!enabled)
+   },enabled)
+   await motion(true)
+   try{
+     for(const t of times){
+       const {png:image,...sample}=await snapshot(1,t)
+       if(sample.time!==t||JSON.stringify([sample.matrix,sample.projection])!==pose)throw Error('Motion sample drift')
+       sample.inventory=await inventory()
+       const folder=out+'/'+t
+       mkdirSync(folder,{recursive:true})
+       const archive=folder+'/'+map+'-'+view+'-'+mode
+       saveFrame(archive+'.png',Buffer.from(image.split(',')[1],'base64'))
+       writeFileSync(archive+'.json',JSON.stringify({sha,map,view,mode,motion:true,...sample},null,2))
+     }
+   }finally{await motion(false)}
  }
  if(process.env.PROBE_GROUPS==='1'){
    if(process.env.INTERLEAVE||process.env.VIDEO_SECONDS||mode!=='hq'||view!=='medium')throw Error('Isolate draw diagnostics')
