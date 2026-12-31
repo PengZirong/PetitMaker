@@ -63,6 +63,39 @@ const roundedNormal = /* glsl */ `
   #endif
 `;
 
+// The projected sun front is shared with buildings and foliage. Reuse the
+// original lawn sky sample to vary the partial cover at its edges. Transfer
+// that share of the old full-light filter to sunlight on exposed ground.
+// Inside a tree shadow the lawn keeps its previous diffuse sky response.
+const fieldCover = /* glsl */ `
+  vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
+  float skySignal = meadowNoise(skyUV);
+  float shadeCloud = smoothstep(.51,.86,skySignal);
+  float landingCover = 0.;
+  #if NUM_DIR_LIGHTS == 1
+    if (uSceneStyle.x > .5 && uSceneStyle.y < .5 && directionalLights[0].color.g > 2.20 &&
+        uLand.y > 0. && vViewPosition.z > 18.) {
+      // Fade the broad field in beyond close inspection distance, not
+      // by shifting its world-space coordinates as the camera moves.
+      float reach = smoothstep(18.,29.,vViewPosition.z);
+      float dry = 1.-smoothstep(.0,.25,vBank.y);
+      float sod = smoothstep(.0,.18,diffuseColor.g - max(diffuseColor.r,diffuseColor.b));
+      float opening = smoothstep(.08,.84,turfSun.z);
+      // The mineral face receives much of its light from the landing,
+      // including on sides that face away from the sun.
+      float ledge = .61*clamp(cutExposure,0.,1.);
+      float receptor = mix(ledge,opening,grassShare);
+      float fringe = smoothstep(-.81,1.19,turfSun.x + 1.35*(skySignal-.5));
+      float cover = reach*dry*sod*receptor*fringe;
+      // Credit the shadow that the common front already casts. The
+      // bounce comes from the unfiltered sun so has no such credit.
+      reflectedLight.directDiffuse *= 1.-.42*cover*(1.-.52*turfSun.y);
+      landingCover = .39*cover;
+      shadeCloud *= 1.-cover;
+    }
+  #endif
+`;
+
 // Keep the same tier pigment on the rounded crest, the vertical face and
 // the foot. Control the grazing sun separately on exposed side walls.
 const sideReturn = /* glsl */ `
@@ -101,6 +134,7 @@ const sideReturn = /* glsl */ `
     if (exposed > 0.) {
       vec3 groundLight = hemisphereLights[0].groundColor;
       vec3 sunBounce = directionalLights[0].color * groundLight * groundLight;
+      sunBounce *= 1.-landingCover;
       vec3 returnFlux = sunBounce;
       // A sunlit landing also reflects the sky onto the cut. Avoid
       // squaring that term through the warm lower hemisphere: doing so
@@ -139,7 +173,9 @@ export function bindGround(material: Material, shader: Parameters<Material['onBe
       #include <normal_fragment_begin>
       if (dot(vRoll,vRoll) > .5) normal = normalize(mat3(viewMatrix)*vRoll);
     `)
-    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + sideReturn);
+    // Without a shadow pass, keep the original sky filter intact.
+    .replace('#include <lights_fragment_begin>', 'vec3 turfSun = vec3(-3.,0.,0.);\n#include <lights_fragment_begin>')
+    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + fieldCover + sideReturn);
 }
 
 // vBank.x is the summit in world units, vBank.y runs from dry (0) to the waterline (1).

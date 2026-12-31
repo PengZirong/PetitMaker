@@ -62,8 +62,8 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
       '#include <common>\nuniform vec2 uSceneStyle;\nuniform float uSkyTime;\n#define CLOUD_TIME uSkyTime\n');
     if (surface === 'ground') {
       shader.fragmentShader = '#define HQ_TURF\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
-        vec2 skyUV = vGridW.xz * .065 + vec2(.009,.006) * uStreamTime;
-        float shadeCloud = smoothstep(.51,.86, meadowNoise(skyUV));
+        // bindGround has already assigned part of the existing cloud
+        // to direct light. Only the residual filters the combined light.
         // Skylight still reaches the blue channel under a passing cloud.
         outgoingLight *= 1. - vec3(.156,.129,.073) * shadeCloud;
         // Snow is a scene-wide switch. In daylight skip the normal

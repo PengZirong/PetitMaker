@@ -333,7 +333,7 @@ export class TerrainLayer3D {
       if (this.fallMat) {
         if (data === ground && slabSummit(geo)) this.slab.add(geo);
         mesh.renderOrder = 1;
-        trimTerrain(mesh);
+        trimTerrain(mesh, true);
       }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -361,7 +361,7 @@ export class TerrainLayer3D {
         const enabled = () => !!this.fallMat;
         drawLevelSheet(mesh, enabled);
         specializeFreshWater(mesh, enabled);
-        trimTerrain(mesh);
+        trimTerrain(mesh, true);
       }
       scene.add(mesh);
       entry.meshes.push(mesh);
