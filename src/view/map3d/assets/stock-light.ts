@@ -1,4 +1,5 @@
 import { catalogPaint } from '../draw/catalog-paint';
+import { daylightReturn } from '../lighting/daylight-return';
 import * as THREE from 'three';
 import { fitSpanFade } from '../draw/proximity-fade';
 
@@ -231,6 +232,9 @@ const garden = /* glsl */ `
     float foot = abs(across-7.)>6. ? 0. : .427;
     outgoingLight *= .61+.42*smoothstep(foot,foot+.15,p.y);
   }
+  // Raised timber sees the ground bounce. Keep the sunlit deck and
+  // the narrow post shadows across its boards on their original curve.
+  if (!deck) {${daylightReturn}}
 `;
 
 const programs = new Map([

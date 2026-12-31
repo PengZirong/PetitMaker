@@ -1,4 +1,5 @@
 import { catalogPaint, sameCatalogFaces } from '../draw/catalog-paint';
+import { daylightReturn } from '../lighting/daylight-return';
 import * as THREE from 'three';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { getSpec } from '../models/registry';
@@ -915,7 +916,7 @@ export class CatalogLighting {
           float exposure = min(1.,dot(outgoingLight,vec3(4.)));
           float rim = 1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
           ${surface.light}
-        }
+        }${family==='facade' || key==='m:furniture-food-stall' ? daylightReturn : ''}
         #include <opaque_fragment>
       `);
     };

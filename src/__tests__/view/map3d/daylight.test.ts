@@ -1,7 +1,8 @@
-import { PerspectiveCamera, Texture } from 'three';
-import { aimSky } from '../../../view/map3d/atmosphere/weather';
+import { Color, PerspectiveCamera, Texture } from 'three';
+import { aimSky, weather } from '../../../view/map3d/atmosphere/weather';
 
 import { it, expect } from 'vitest';
+import { daylightReturn } from '../../../view/map3d/lighting/daylight-return';
 import { hazeRange } from '../../../view/map3d/render-profiles/daylight';
 import { courtyardLens, riverLens, sceneLenses } from '../../../state/display/preview-camera';
 import { closestOrbitDistance } from '../../../view/map3d/camera/camera-pose';
@@ -84,4 +85,27 @@ it('keeps cloud silhouettes out of a downward coastal lens and clears the distan
   expect(hazeRange(16,37)[1]).toBeGreaterThan(hazeRange(16)[1]);
   expect(hazeRange(16,37)[0]).toBe(hazeRange(16)[0]);
   expect(hazeRange(100,37)).toEqual(hazeRange(100));
+});
+
+it('restricts the diffuse return to graded daylight with a directional light', () => {
+  expect(daylightReturn).toContain('#if defined(HQ_SUN) && NUM_DIR_LIGHTS > 0');
+  expect(daylightReturn).toContain('uSceneStyle.x > .5 && uSceneStyle.y < .5 && directionalLights[0].color.g');
+  const gate = /directionalLights\[0\]\.color\.g > ([.0-9]+)/.exec(daylightReturn)!;
+  // WebGLLights uploads directional radiance in linear space.
+  const active = Object.entries(weather).filter(([,preset]) =>
+    new Color(preset.sun).multiplyScalar(preset.energy).g > Number(gate[1]));
+  expect(active.map(([name])=>name)).toEqual(['day']);
+});
+
+it('scales all channels together only between the shadow toe and the bloom threshold', () => {
+  expect(daylightReturn).not.toMatch(/texture|discard|diffuseColor|opacity|vColor/);
+  expect(daylightReturn).toContain('4.*(sky/total)*(sun/total)');
+  expect(daylightReturn).toContain('outgoingLight *= 1.+gain*balance*mid;');
+  const gain = Number(/const float gain = ([.0-9]+)/.exec(daylightReturn)![1]);
+  const ceiling = Number(/1\.-smoothstep\(\.315,([.0-9]+),peak\)/.exec(daylightReturn)![1]);
+  expect(daylightReturn).toContain('smoothstep(.036,.125,dot(outgoingLight,lumaWeights))');
+  // The balance reaches one at equal radiance and falls to zero when
+  // either source is absent. Even the largest gain stays below bloom.
+  expect(gain).toBeGreaterThan(0);
+  expect(ceiling*(1+gain)).toBeLessThan(.69);
 });
