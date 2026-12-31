@@ -1,3 +1,4 @@
+import { bindSunTiles } from '../lighting/sun-tiles';
 import { catalogPaint } from '../draw/catalog-paint';
 import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
@@ -173,6 +174,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   const version = catalog ? 29 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
+    bindSunTiles(shader, renderer);
     base.call(mat, shader, renderer);
     if (kind === 'meadow') {
       // A subpixel blade can cover an MSAA sample while its centre lies

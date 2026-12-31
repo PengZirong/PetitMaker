@@ -4,6 +4,7 @@
  * draw straight to the canvas.
  */
 import { Backdrop } from '../atmosphere/backdrop';
+import { SunTiles } from '../lighting/sun-tiles';
 import { Finish } from '../postprocessing/finish';
 import type { RenderProfile } from '../../../state/display/render-profile';
 import * as THREE from 'three';
@@ -21,7 +22,14 @@ export class Presenter {
   private msaaTarget: THREE.WebGLRenderTarget | null = null;
   private finish?: Finish;
   private backdrop?: Backdrop;
-  setProfile(profile?: RenderProfile): void { this.finish?.configure(profile); }
+  private sunTiles?: SunTiles;
+  private preview = false;
+  invalidateSun(): void { this.sunTiles?.invalidate(); }
+  setProfile(profile?: RenderProfile): void {
+    this.preview = !!profile;
+    if (!profile) this.sunTiles?.rest();
+    this.finish?.configure(profile);
+  }
   private copyScene: THREE.Scene | null = null;
   private readonly copyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly disposables: { dispose(): void }[] = [];
@@ -74,8 +82,12 @@ export class Presenter {
   }
 
   /** Draws one frame: the scene into the MSAA target, then the resolved copy to the canvas. */
-  present(scene: THREE.Scene, camera: THREE.Camera): void {
+  present(scene: THREE.Scene, camera: THREE.Camera, sun: THREE.DirectionalLight): void {
     if (this.msaaTarget && this.copyScene && this.backdrop) {
+      if (this.preview && this.sunTiles) {
+        const { map, mapSize } = sun.shadow;
+        this.sunTiles.prepare(sun.castShadow && map?.width === mapSize.x && map.height === mapSize.y ? map : null);
+      }
       this.finish?.frame(camera, this.renderer.domElement);
       this.renderer.setRenderTarget(this.msaaTarget);
       this.backdrop.draw(this.renderer, scene, camera);
@@ -116,6 +128,7 @@ export class Presenter {
    *  screen they are hundreds of megabytes of graphics memory, held for a view nobody sees. The
    *  target itself stays, and the next frame drawn into it allocates them again. */
   rest(): void {
+    this.sunTiles?.rest();
     this.msaaTarget?.dispose();
     // A context that draws no further frame would hold the deletions, this one's and the caller's
     // before it, in its command queue until its next draw.
@@ -133,6 +146,7 @@ export class Presenter {
   /** Drops the shadow maps and the multisampled target for the lite profile. */
   enterLite(): void {
     this.renderer.shadowMap.enabled = false;
+    this.sunTiles?.rest();
     this.msaaTarget?.dispose();
     this.finish = undefined;
     this.msaaTarget = null;
@@ -164,6 +178,10 @@ export class Presenter {
     });
     const quadGeo = new THREE.PlaneGeometry(2, 2);
     const copyMat = new THREE.MeshBasicMaterial({ map: this.msaaTarget.texture, depthTest: false, depthWrite: false, toneMapped: false });
+    if (half) {
+      this.sunTiles = new SunTiles(this.renderer, quadGeo, this.copyCam);
+      this.disposables.push(this.sunTiles);
+    }
     this.backdrop = new Backdrop(quadGeo);
     this.disposables.push(this.backdrop);
     this.finish = new Finish(this.msaaTarget, copyMat);
