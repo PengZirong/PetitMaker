@@ -228,6 +228,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       if (previous.environment !== p.environment || previous.particles !== p.particles ||
         previous.fog !== p.fog || previous.sky !== p.sky || previous.ultra !== p.ultra) this.applySky();
       this.presenter.setProfile(p);
+      if (previous.remodel !== p.remodel) this.roads.setPreview(true, p.remodel);
       if (previous.trees !== p.trees || previous.remodel !== p.remodel || previous.bevel !== p.bevel) this.recastShadows();
       this.requestRender();
     }
@@ -292,7 +293,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       for (const restore of this.original.splice(0)) restore();
     }
     this.presenter.setProfile(enabled ? this.profile : undefined);
-    this.roads.setPreview(enabled);
+    this.roads.setPreview(enabled, this.profile.remodel);
     this.terrain.setPreview(enabled, this.streamTime);
     this.recastShadows();
     this.requestRender();

@@ -50,7 +50,7 @@ interface RoadSurfacesHost {
 // both paths, including a stand-in drawn before the polygon clipper is ready.
 const softened = new WeakMap<RoadMaterialSpec, RoadMaterialSpec>();
 
-export function previewRoadSurface(id: string, original: RoadMaterialSpec): RoadMaterialSpec {
+export function remodelRoadSurface(id: string, original: RoadMaterialSpec): RoadMaterialSpec {
   const finish = roadFinish(id, original.edge.pattern);
   if (!finish || original.layers.length || original.edgeJoints || original.mound) return original;
   let spec = softened.get(original);
@@ -92,20 +92,27 @@ export class RoadSurfaces3D {
   }
 
   private preview = false;
+  private remodel = false;
   private finishes = new Map<THREE.Material, ReturnType<typeof roadFinish>>();
 
   private readonly landingIds = new Set<string>();
 
   affectsLandings(change: { removed?: readonly string[]; added?: readonly PlacedObject[] }): boolean {
-    return this.preview && !!(change.removed?.some(id => this.landingIds.has(id)) || change.added?.some(hasLanding));
+    return this.remodel && !!(change.removed?.some(id => this.landingIds.has(id)) || change.added?.some(hasLanding));
   }
 
-  setPreview(enabled: boolean): void {
-    if (this.preview === enabled || this.host.paint) return;
+  setPreview(enabled: boolean, remodel = false): void {
+    const reshape = enabled && remodel;
+    if (this.host.paint || (this.preview === enabled && this.remodel === reshape)) return;
+    // A lighting comparison reuses the existing road geometry. Entering
+    // or leaving remodel also affects untextured stand-ins while the
+    // polygon clipper loads, before finishes have been registered.
+    const rebuild = this.remodel !== reshape && this.meshes.length > 0;
     this.preview = enabled;
-    if (this.finishes.size) this.host.rebuildOwed();
+    this.remodel = reshape;
+    if (rebuild) this.host.rebuildOwed();
     for (const mat of [this.material, ...this.tileMats.values()]) {
-      softenRoadEdge(mat, enabled, this.finishes.get(mat), this.host.clock);
+      softenRoadEdge(mat, enabled, this.finishes.get(mat), this.host.clock, this.remodel);
       mat.needsUpdate = true;
     }
   }
@@ -116,12 +123,12 @@ export class RoadSurfaces3D {
   rebuild(offsets?: ReadonlyMap<string, { dx: number; dz: number }>, state = this.host.state()): void {
     this.clear();
     this.landingIds.clear();
-    if (this.preview) for (const obj of state.objects.values()) {
+    if (this.remodel) for (const obj of state.objects.values()) {
       if (hasLanding(obj)) this.landingIds.add(obj.id);
     }
     const read = {
       roads: this.host.roads?.(state), frame: this.host.origin?.(),
-      surface: this.preview ? previewRoadSurface : undefined,
+      surface: this.remodel ? remodelRoadSurface : undefined,
     };
     for (const part of buildRoadTrimMeshes(state, this.host.hiddenLayers(), offsets, this.cache, read)) {
       const drawn = this.host.clip ? this.host.clip(part.mesh) : part.mesh;
@@ -184,7 +191,7 @@ export class RoadSurfaces3D {
     mat.color.setRGB(1, 1, 1);
     const finish = roadFinish(part.material, part.pattern);
     if (finish) this.finishes.set(mat, finish);
-    softenRoadEdge(mat, this.preview, finish, this.host.clock);
+    softenRoadEdge(mat, this.preview, finish, this.host.clock, this.remodel);
     if (canvas) {
       const tex = new THREE.CanvasTexture(canvas);
       if (part.pattern) roadMaterialTexture(part.pattern, () => {
