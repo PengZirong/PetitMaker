@@ -8,6 +8,9 @@ import assert from 'node:assert/strict'
 
 const end=Number(process.argv[2]||72)
 assert(Number.isInteger(end)&&end>=62)
+// A single round archive reuses the preceding archive for history.
+const single=process.argv.includes('--single')
+if(single)assert(end>=73)
 const files=new Set()
 const add=(path)=>{
   assert(existsSync(path),path)
@@ -18,9 +21,17 @@ const collect=(dir,filter)=>{
 }
 const base='artifacts/visual-regression'
 collect('artifacts/twelve',/\.json$/)
-collect('artifacts/catalog-audit',/^(?:catalog|dry-land-R\d+|seam-R\d+|banks-R\d+|water-R\d+|falls-R\d+)\.json$/)
+if(!single)collect('artifacts/catalog-audit',/^(?:catalog|dry-land-R\d+|seam-R\d+|banks-R\d+|water-R\d+|falls-R\d+)\.json$/)
 collect('artifacts/catalog-audit',new RegExp('-60-61-'+end+'[.]png$'))
-if(end>=63){
+if(single){
+  add('artifacts/catalog-audit/catalog.json')
+  for(const kind of ['dry-land','seam','banks','water','falls','details']){
+    add('artifacts/catalog-audit/'+kind+'-R'+end+'.json')
+  }
+  collect('artifacts/catalog-audit',new RegExp('-pair-'+end+'[.]png$'))
+  for(const n of [72,end])add('artifacts/catalog-audit/road-alpha-R'+n+'.json')
+  collect(join(base,'audit'+(end-1)),/\.json$/)
+}else if(end>=63){
   for(let n=63;n<=end;n++){
     add('artifacts/catalog-audit/details-R'+n+'.json')
     collect('artifacts/catalog-audit',new RegExp('-pair-'+n+'[.]png$'))
@@ -36,8 +47,8 @@ if(end>=63){
     for(const round of raw.rounds)add(join(base,'audit-pairs62-components','R'+round,key+'-medium-hq.json'))
   }
 }
-for(const n of [51,57])collect(join(base,'audit'+n),/\.json$/)
-for(let n=58;n<=end;n++){
+for(const n of single?[51]:[51,57])collect(join(base,'audit'+n),/\.json$/)
+for(let n=single?end:58;n<=end;n++){
   add('artifacts/PetitMaker-R'+n+'-review.json')
   const timing=n<=60?58:n===64?63:n===66?65:n===68?67:n===72?71:n
   const pairs=join(base,'audit-pairs'+timing)
@@ -49,6 +60,18 @@ for(let n=58;n<=end;n++){
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
+    if(n>=73){
+      const get=(round,mode)=>JSON.parse(readFileSync(join(pairs,'R'+round,key+'-medium-'+mode+'-roads.json')))
+      const source=get(n-1,'classic')
+      const preview=get(n,'hq')
+      const streams=r=>r.roads.map(x=>[x.id,x.sha256,x.footprint]).sort(([a],[b])=>a.localeCompare(b))
+      assert(preview.roads.every(r=>r.footprint?.attributes?.color))
+      assert.deepEqual(streams(preview),streams(source))
+      const alpha=JSON.parse(readFileSync('artifacts/catalog-audit/road-alpha-R'+n+'.json'))
+      const rows=alpha.rows.filter(r=>r.map===key)
+      assert(rows.length>0)
+      assert(rows.every(r=>key==='D'?r.batch==='no roads':r.changed===0&&r.classic>0&&r.hq===r.classic))
+    }
     const samples=raw.series[raw.rounds.indexOf(n)]
     const count=[63,65,67,71].includes(timing)?6:8
     assert.equal(samples.length,count)
@@ -74,6 +97,18 @@ for(let n=58;n<=end;n++){
       add(join(pairs,'R'+(timing-1),key+'-medium-classic-roads.json'))
     }
   }
+  if(n===73){
+    const proof='artifacts/catalog-audit/road-landings-R73.json'
+    add(proof)
+    for(const {lens,samples} of JSON.parse(readFileSync(proof))){
+      for(const {n,mode,hash} of samples){
+        const file=join(base,'audit'+n,lens+'-'+mode+'.png')
+        assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),hash)
+        add(file)
+      }
+    }
+  }
+  if(n>=73&&!single)add('artifacts/catalog-audit/road-alpha-R'+n+'.json')
   if(n===72){
     add('artifacts/catalog-audit/road-alpha-R72.json')
     add('artifacts/catalog-audit/crown-trial-R72.json')
@@ -162,7 +197,7 @@ for(let n=58;n<=end;n++){
   if(n>=65)add('artifacts/catalog-audit/tree-geometry-R'+n+'.json')
   collect(join(base,'audit'+n),/\.json$/)
 }
-const stem='artifacts/PetitMaker-R58-R'+end+'-data'
+const stem='artifacts/PetitMaker-'+(single?'':'R58-')+'R'+end+'-data'
 const entries=[...files].sort()
 writeFileSync(stem+'.sha256',entries.map(file=>createHash('sha256').update(readFileSync(file)).digest('hex')+'  '+file+'\n').join(''))
 // Build afresh to avoid stale entries if a source was removed on a rerun.

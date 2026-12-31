@@ -262,19 +262,27 @@ for(const key of selection){
           }
         }
       }
-      if(n===72){
-        const {rows,pixelsPerCell}=read(join(stage,'catalog-audit','road-alpha-R72'))
+      if(n>=72){
+        const {rows,pixelsPerCell}=read(join(stage,'catalog-audit','road-alpha-R'+n))
         const samples=rows.filter(row=>row.map===key)
         assert.equal(pixelsPerCell,32)
         assert.deepEqual(samples.map(x=>x.batch).sort(),hq.roads.length?['all',...key==='F'?hq.roads.map(x=>x.id):[]].sort():['no roads'])
         audit.roadAlpha=samples
         if(hq.roads.length){
+          const control=n>=73?read(join(stage,'catalog-audit','road-alpha-R72')).rows:[]
           for(const row of samples){
+            if(n>=73){
+              const ref=control.find(r=>r.map===key&&r.batch===row.batch)
+              assert.equal(row.classic,ref.classic)
+              assert(row.classic>0&&row.pixels>row.classic)
+              assert.equal(row.hq,row.classic)
+              assert.equal(row.changed+row.maxDelta,0,key+' coverage')
+            }
             assert.equal(row.changed,row.lost+row.gained)
             assert(row.pixels>=row.changed&&row.maxDelta<=255)
           }
           paintNote+='<details open><summary>道路透明度复查 · '+samples.find(r=>r.batch==='all').changed+' 个采样点不同</summary>'+
-            '<p>按每格 32 像素分别俯视 Classic 与高清的整幅道路，保留实际贴图和混合，关闭抗锯齿，排除场景遮挡。all 为合并结果，各材质另测时可能重叠。非零覆盖数包含半透明边缘。此项差异仍未解决。</p>'+
+            '<p>按每格 32 像素分别俯视 Classic 与高清的整幅道路，保留实际贴图和混合，关闭抗锯齿，排除场景遮挡。all 为合并结果，各材质另测时可能重叠。非零覆盖数包含半透明边缘。'+(n===72?'此项差异仍未解决。':'已与 R72 的 Classic 非零覆盖数交叉核对。')+'</p>'+
             '<div class="scroll"><table><thead><tr><th>批次</th><th>非零覆盖数</th><th>透明度值变化</th><th>Alpha 降低</th><th>Alpha 增加</th><th>最大级差</th></tr></thead><tbody>'+
             samples.map(x=>line([esc(x.batch),x.classic+' → '+x.hq,x.changed,x.lost,x.gained,x.maxDelta])).join('')+'</tbody></table></div></details>'
         }
@@ -287,6 +295,12 @@ for(const key of selection){
           assert.deepEqual(a.world,b.world)
           for(const x of [a,b])assert(x.area>0&&x.weighted>0&&x.weighted<=x.area+1e-6)
           const fields=Object.keys(a.attributes).filter(k=>a.attributes[k]!==b.attributes[k])
+          if(n>=73){
+            assert.deepEqual(b,a,key+' '+r.id+' changed geometry')
+            const own=read(join(root,'audit'+n,key+'-medium-classic-roads'))
+            const preview=read(join(root,'audit'+n,key+'-medium-hq-roads'))
+            for(const capture of [own,preview])assert.deepEqual(capture.roads.find(x=>x.id===r.id).footprint,a)
+          }
           changes.push({id:r.id,fields,triangles:[c.triangles,r.triangles],weighted:[a.weighted,b.weighted]})
         }
         audit.roadGeometry=changes
@@ -299,7 +313,7 @@ for(const key of selection){
       audit.roads={...result,solid,flags:[...flags],batches:hq.roads,classic:classic.roads}
       paintNote+='<p>道路层独立检查　中景原画与采样参数检查 '+ids(hq).length+' 批，额外实体 '+solid+' 个三角形。'+
         (result.errors.length?'需复查 '+result.errors.map(esc).join(' · ')+'。':'未发现贴图、采样、着色或额外实体异常。')+
-        '此项允许高清轮廓和边缘覆盖率变化。</p><p>另查物件实例矩阵，差异 '+result.changedTransforms.length+' 组。扩展材质与世界变换检查有 '+
+        (n>=73?'另查原始轮廓和边缘覆盖率。':'此项允许高清轮廓和边缘覆盖率变化。')+'</p><p>另查物件实例矩阵，差异 '+result.changedTransforms.length+' 组。扩展材质与世界变换检查有 '+
         result.changedSurfaces.length+' 组差异'+(flags.size?'，涉及 '+[...flags].map(esc).join('、'):'')+'。</p>'
     }
     perf={a,b,classic:raw.classic,resources:raw.resources,versions:raw.rounds,medians:raw.medians,previousTimes:raw.series[i-1],delta:100*(b/a-1),...summary(raw.series[i]),wins:raw.comparisons[i-1].wins}
