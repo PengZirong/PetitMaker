@@ -39,7 +39,32 @@ const crownInputs = /* glsl */ `
   centroid varying vec3 vPlanes;
   centroid varying vec3 vTreeLight;
 `;
-const relief = /* glsl */ `
+// Where both channel selectors are identically zero the original
+// lighting needs only 12 centroid-interpolated scalars instead of 14.
+// Keep all three rest-space projections, the wood mask and sky fraction.
+const broadleafInputs = /* glsl */ `
+  centroid varying vec4 vBranch;
+  centroid varying vec4 vRelief;
+  centroid varying vec4 vCrown;
+`;
+function broadleafOnly(geometry: THREE.BufferGeometry): boolean {
+  const paint = geometry.getAttribute('aLeafPaint'), light = geometry.getAttribute('aTreeLight');
+  if (!paint || !light || !paint.count || paint.count !== light.count) return false;
+  for (let i = 0; i < paint.count; i++) {
+    // The vertex shader takes max(0, family). A negative value still
+    // controls the orchard or ginkgo projection in the vertex stage.
+    if (!(paint.getY(i) <= 0) || light.getY(i) !== 0) return false;
+  }
+  return true;
+}
+
+const relief = (broadleaf: boolean) => /* glsl */ `
+  ${broadleaf ? /* glsl */ `
+  vec3 vPlanes = vRelief.xyz;
+  float vFoliage = vRelief.w;
+  vec3 vLeafPaint = vec3(vCrown.x,0.,vCrown.y);
+  vec3 vTreeLight = vec3(vCrown.z,0.,vCrown.w);
+  ` : ''}
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
   vec3 branch = vBranch.xyz;
   if (vTreeLight.z > .5) {
@@ -52,12 +77,14 @@ const relief = /* glsl */ `
   vec4 shade = texture2D(uLeafPaint,branch.zy) * weights.x
     + texture2D(uLeafPaint,branch.xz) * weights.y
     + texture2D(uLeafPaint,branch.xy) * weights.z;
-  float paintLight = mix(mix(shade.r,shade.a,vLeafPaint.y),shade.g,vTreeLight.y) * 1.91;
   float shelter = vTreeLight.x;
+  ${broadleaf ? 'float paintLight = shade.r * 1.91;' : /* glsl */ `
+  float paintLight = mix(mix(shade.r,shade.a,vLeafPaint.y),shade.g,vTreeLight.y) * 1.91;
   // The lower conifer tiers face away from the sky. Lift exposed
   // shoots within them without lifting the entire shadow or the tip.
   float spray = vLeafPaint.y * (1.-smoothstep(.64,.98,shelter));
   paintLight += spray * (.065+.51*(paintLight-1.));
+  `}
   // Sunlight through short gaps follows the same moving normals as
   // the branch. Preserve the original albedo and the snow response.
   paintLight *= 1.+vLeafPaint.x;
@@ -117,15 +144,18 @@ const meadowLight = /* glsl */ `
 `;
 
 function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs, fade?: ProximityFade,
-  kind: 'catalog' | 'remodel' | 'meadow' = 'remodel') {
-  const catalog = kind === 'catalog';
+  kind: 'catalog' | 'broadleaf' | 'remodel' | 'meadow' = 'remodel') {
+  const broadleaf = kind === 'broadleaf';
+  const catalog = kind === 'catalog' || broadleaf;
+  const streams = broadleaf ? broadleafInputs : (catalog ? crownInputs : '') +
+    'centroid varying vec3 vLeafPaint;\ncentroid varying float vFoliage;';
   // A catalogue tree can surround a lens or a pick ray. PCF also
   // derives the caster side from this material, even with custom depth.
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: catalog });
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v23-' + Number(!!fade) + '-' + kind;
+  mat.customProgramCacheKey = () => 'vegetation-v24-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
@@ -136,16 +166,16 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     shader.uniforms.uSnowDust = snow;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\n' + crownInputs : ''}
+      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;' : ''}
+      ${streams}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
-      centroid varying vec3 vLeafPaint;
       uniform float uPlantTime;
       uniform float uWind;
       uniform vec3 uMeadowFocus;
-      centroid varying float vFoliage;
     `).replace('#include <beginnormal_vertex>', /* glsl */ `
       #include <beginnormal_vertex>
+      ${broadleaf ? 'vec3 vTreeLight, vLeafPaint, vPlanes; float vFoliage;' : ''}
       vec2 plant = instanceMatrix[3].xz;
       float variant = fract(sin(dot(plant, vec2(78.233, 12.9898))) * 4375.545);
       vLeafPaint = aLeafPaint + vec3(variant, .57 * variant, 0.0);
@@ -220,6 +250,10 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       // Projected area of the sky hemisphere at this bough. Interpolate
       // one scalar with the existing rest-space relief coordinates.
       vBranch.w = .5+.5*aCrownAxis.y;
+      ${broadleaf ? /* glsl */ `
+      vRelief = vec4(vPlanes,vFoliage);
+      vCrown = vec4(vLeafPaint.xz,vTreeLight.xz);
+      ` : ''}
       ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
         // Use one hue across neighbouring flowers. The palette is tied
@@ -262,17 +296,15 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      centroid varying float vFoliage;
-      ${catalog ? crownInputs : ''}
+      ${streams}
       uniform float uSnowDust;
-      centroid varying vec3 vLeafPaint;
       uniform sampler2D uLeafPaint;
     `).replace('#include <color_fragment>', /* glsl */ `
       #include <color_fragment>
       ${kind === 'remodel' ? barkChip : ''}
     `).replace('#include <opaque_fragment>', /* glsl */ `
       ${kind === 'meadow' ? meadowLight : /* glsl */ `
-      ${catalog ? relief : /* glsl */ `
+      ${catalog ? relief(broadleaf) : /* glsl */ `
       const float transmission = 1.;
       float paintLight = texture2D(uLeafPaint,vLeafPaint.xy).r * 1.86;
       if (vLeafPaint.z < -.31 && vLeafPaint.z > -.43) {
@@ -281,7 +313,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         outgoingLight += vec3(.039,.021,.005)*smoothstep(1.17,1.53,paintLight);
       }
       `}
-      float bloom = ${catalog ? 'vTreeLight.y' : 'step(.5, -vLeafPaint.z)'};
+      ${broadleaf ? 'const float bloom = 0.;' : `float bloom = ${catalog ? 'vTreeLight.y' : 'step(.5, -vLeafPaint.z)'};`}
       float leaf = max(0.0,vLeafPaint.z);
       float reliefWeight = leaf;
       if (uSnowDust > 0.) {
@@ -290,7 +322,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         leaf *= 1.0 - uSnowDust * powdered;
       }
       outgoingLight *= mix(1.0, paintLight, reliefWeight);
-      outgoingLight += .084 * bloom * diffuseColor.rgb * transmission;
+      ${broadleaf ? '' : 'outgoingLight += .084 * bloom * diffuseColor.rgb * transmission;'}
       ${rimLight}
       ${catalog ? 'rim *= 1.-.32*tissue;' : ''}
       #if NUM_DIR_LIGHTS > 0
@@ -299,11 +331,11 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
         vec3 sunDir = directionalLights[0].direction;
         float through = smoothstep(-.05,.79,-dot(normal,sunDir));
         vec3 transmitted = diffuseColor.rgb * directLight.color * transmission;
-        outgoingLight += bloom * transmitted * (.023 + .114 * through) * vec3(1.,.752,.58);
+        ${broadleaf ? '' : 'outgoingLight += bloom * transmitted * (.023 + .114 * through) * vec3(1.,.752,.58);'}
         float forward = smoothstep(-.55,.8,-dot(eyeDir,sunDir));
         // The stock blossom surface carries the leaf motion mask too.
         // Do not add a second full warm lobe below a pink flower.
-        ${catalog ? 'transmitted *= 1.-.74*bloom;' : ''}
+        ${kind === 'catalog' ? 'transmitted *= 1.-.74*bloom;' : ''}
         // Reuse the shadowed sun in Lambert's final directional pass.
         // Sky fill remains cool below the overlapping lips of the crown.
         outgoingLight += leaf * (reflectedLight.indirectDiffuse * vec3(-.19,.02,.26)
@@ -526,7 +558,9 @@ export class VegetationLayer {
     restorePasses: () => void;
   }>();
   private versions = new WeakMap<THREE.InstancedMesh, number>();
-  private catalog = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  private catalog = new Map<THREE.BufferGeometry, {geometry: THREE.BufferGeometry; broadleaf: boolean}>();
+  private broadleafMat: THREE.MeshLambertMaterial;
+  private broadleafSolid: THREE.MeshLambertMaterial;
   private catalogMat: THREE.MeshLambertMaterial;
   private catalogSolid: THREE.MeshLambertMaterial;
   private remodel = false;
@@ -541,7 +575,10 @@ export class VegetationLayer {
     this.mat = foliageMaterial(inputs, fade);
     this.solid = foliageMaterial(inputs);
     inputs.paint = this.relief;
+    // Preserve the original material ordering of fading vs solid groups.
+    this.broadleafMat = foliageMaterial(inputs, fade, 'broadleaf');
     this.catalogMat = foliageMaterial(inputs, fade, 'catalog');
+    this.broadleafSolid = foliageMaterial(inputs, undefined, 'broadleaf');
     this.catalogSolid = foliageMaterial(inputs, undefined, 'catalog');
   }
 
@@ -565,6 +602,7 @@ export class VegetationLayer {
       for (const [key, group] of groups) {
         if (!key.startsWith('m:tree-') || !group.mesh.count) continue;
         let geometry: THREE.BufferGeometry;
+        let broadleaf = false;
         if (this.remodel) {
           const id = key.slice(2);
           const level = this.range.forGroup(group, options.camera, detail);
@@ -588,9 +626,14 @@ export class VegetationLayer {
             if (bound) this.releaseCatalogTree(group);
             continue;
           }
-          const cached = this.catalog.get(group.geo);
-          geometry = cached ?? catalogTree(group.geo, key.slice(2));
-          if (!cached) this.catalog.set(group.geo, geometry);
+          let cached = this.catalog.get(group.geo);
+          if (!cached) {
+            const tree = catalogTree(group.geo, key.slice(2));
+            cached = { geometry: tree, broadleaf: broadleafOnly(tree) };
+            this.catalog.set(group.geo, cached);
+          }
+          geometry = cached.geometry;
+          broadleaf = cached.broadleaf;
         }
         const previous = this.originals.get(group);
         if (previous?.mesh !== group.mesh) {
@@ -608,9 +651,10 @@ export class VegetationLayer {
           group.mesh.geometry = geometry;
           group.boundsStale = true;
         }
-        group.mesh.material = camera && this.fadeRange.clear(group.mesh, camera, this.fade.uniforms.uFadeRange.value.y)
-          ? (this.remodel ? this.solid : this.catalogSolid)
-          : (this.remodel ? this.mat : this.catalogMat);
+        const solid = camera && this.fadeRange.clear(group.mesh, camera, this.fade.uniforms.uFadeRange.value.y);
+        if (this.remodel) group.mesh.material = solid ? this.solid : this.mat;
+        else if (broadleaf) group.mesh.material = solid ? this.broadleafSolid : this.broadleafMat;
+        else group.mesh.material = solid ? this.catalogSolid : this.catalogMat;
       }
       for (const [group, original] of this.originals) {
         if (groups.get(group.mesh.name) !== group) {
@@ -632,7 +676,8 @@ export class VegetationLayer {
   }
 
   private ownsCatalogMaterial(mesh: THREE.InstancedMesh): boolean {
-    return mesh.material === this.catalogMat || mesh.material === this.catalogSolid;
+    return mesh.material === this.catalogMat || mesh.material === this.catalogSolid ||
+      mesh.material === this.broadleafMat || mesh.material === this.broadleafSolid;
   }
 
   private releaseCatalogTree(group: InstanceGroup): void {
@@ -640,7 +685,7 @@ export class VegetationLayer {
     restorePasses();
     // A new mesh or a live material override belongs to the editor.
     if (this.ownsCatalogMaterial(mesh)) mesh.material = material;
-    if (mesh.geometry === this.catalog.get(group.geo)) {
+    if (mesh.geometry === this.catalog.get(group.geo)?.geometry) {
       mesh.geometry = group.geo;
       group.boundsStale = true;
     }
@@ -670,8 +715,10 @@ export class VegetationLayer {
     this.meadow = undefined;
     for (const geo of this.cache.values()) geo?.dispose();
     this.cache.clear();
-    for (const geo of this.catalog.values()) geo.dispose();
+    for (const {geometry} of this.catalog.values()) geometry.dispose();
     this.catalog.clear();
+    this.broadleafMat.dispose();
+    this.broadleafSolid.dispose();
     this.catalogMat.dispose();
     this.catalogSolid.dispose();
     this.meadowMat.dispose();

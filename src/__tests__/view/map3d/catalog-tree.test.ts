@@ -310,6 +310,65 @@ it.each(['full','lite'] as const)('applies the %s shadow mask only where the act
   stock.dispose();
 });
 
+it('specialises only zero flower and needle masks in both solid and fading catalogue passes', async () => {
+  const ids = ['tree-ginkgo','tree-apple','tree-fir','tree-peach','tree-plum'];
+  await loadModels(ids);
+  const stock = stockTreeMaterial(), fade = createProximityFade();
+  const layer = new VegetationLayer(new THREE.Scene(),fade,{value:0});
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.z = 60;
+  const groups = new Map(ids.map(id => {
+    const geo = modelGeometry(id)!.clone();
+    ensureFadeRadius(geo);
+    // A single blossom at the end of an otherwise eligible model must
+    // retain the full path, independent of its name or the current view.
+    const color = geo.getAttribute('color');
+    if (id === 'tree-plum') color.setXYZ(color.count-1,.84,.12,.53);
+    const mesh = new THREE.InstancedMesh(geo,stock,1);
+    mesh.name = 'm:'+id;
+    mesh.setMatrixAt(0,new THREE.Matrix4());
+    const group = {geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false};
+    return [mesh.name,group] as const;
+  }));
+  const keys = new Set<string>();
+  const update = (atLens: boolean) => {
+    if (atLens) fade.atLens(.95,3);
+    else fade.byObject();
+    layer.update(makeState(),groups,new THREE.Vector3(),12,{camera,trees:true,wind:true,grass:false,snow:atLens});
+    for (const {mesh} of groups.values()) {
+      const compact = mesh.name === 'm:tree-ginkgo' || mesh.name === 'm:tree-apple';
+      const shader = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+      keys.add(mesh.material.customProgramCacheKey());
+      expect(mesh.material.side).toBe(stock.side);
+      expect(mesh.material.flatShading).toBe(stock.flatShading);
+      expect(shader.uniforms.uSnowDust!.value).toBe(Number(atLens));
+      expect(shader.fragmentShader.includes('fadeDither')).toBe(atLens);
+      expect(shader.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
+      expect(shader.fragmentShader.includes('float spray')).toBe(!compact);
+      expect(shader.fragmentShader.includes('bloom * transmitted')).toBe(!compact);
+      if (!compact) continue;
+      expect(shader.vertexShader).toContain('vRelief = vec4(vPlanes,vFoliage)');
+      expect(shader.vertexShader).toContain('vCrown = vec4(vLeafPaint.xz,vTreeLight.xz)');
+      expect(shader.fragmentShader).toContain('float paintLight = shade.r * 1.91');
+      expect(shader.fragmentShader).toContain('float grainLight = shade.b');
+      expect(shader.fragmentShader).not.toMatch(/shade\.[ag]|centroid varying vec3 vLeafPaint/);
+    }
+  };
+  update(false);
+  update(true);
+  update(false);
+  expect(keys.size).toBe(4);
+  layer.dispose();
+  for (const {geo,mesh} of groups.values()) {
+    expect(mesh.material).toBe(stock);
+    expect(mesh.geometry).toBe(geo);
+    mesh.dispose();
+    geo.dispose();
+  }
+  stock.dispose();
+});
+
 it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
   await loadModels(['tree-fir']);
   const geo = modelGeometry('tree-fir')!;
