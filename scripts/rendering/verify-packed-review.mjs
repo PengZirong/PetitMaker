@@ -617,6 +617,172 @@ async function checkTerrace(){
   return {walls,weather:weather.map(w=>w.total),market,canopy,history,mutations}
 }
 
+// The visual checks below use archived PNG bytes, not the JPEGs shown
+// in the HD gallery or the labels in the HTML.
+// Recheck the two cost experiments separately from the production series.
+async function checkRenderingTrials(){
+  const base='trials81/probes/',prefix='artifacts/visual-regression/'
+  const experiments={}
+  for(const [arm,revision,targets,keys] of [
+    ['cost','321806e9','DFKL','DKL'],['perf','7b215584','CFGIK','CFK']
+  ]){
+    const path=base+arm+'/',results=vis(path+'results')
+    assert.equal(results.map(r=>r.png[0]).join(''),targets)
+    const timed=[]
+    for(const row of results){
+      const key=row.png[0],name=key+'-medium-hq'
+      assert.equal(row.png,name+'.png')
+      const paths=['audit80/'+name,path+name]
+      const shots=paths.map(vis)
+      assert.deepEqual(row.versions,shots.map(s=>s.sha))
+      assert.deepEqual(row.versions.map(s=>s.slice(0,8)),['fe2bc041',revision])
+      assert.deepEqual(row.hashes,paths.map(s=>digests.get(prefix+s+'.png')))
+      assert.equal(row.hashes[0],row.hashes[1])
+      for(const field of ['map','time','objects','matrix','projection','triangles','renderer','width','height']){
+        assert.deepEqual(shots[0][field],shots[1][field],key+' '+field)
+      }
+      assert.equal(row.triangles,shots[1].triangles)
+      assert.equal(row.changes,shots[1].calls-shots[0].calls)
+      assert.equal(row.changes,arm==='perf'?({C:4,F:3,K:4}[key]??0):0)
+      const j=keys.indexOf(key)
+      if(j<0)continue
+      const p=vis(path+key),bindings=vis(path+key+'-bindings')
+      assert.equal(p.key,key)
+      assert.deepEqual(p.sha,row.versions)
+      assert.deepEqual(p.calls,shots.map(s=>s.calls))
+      assert.deepEqual(p.triangles,shots.map(s=>s.triangles))
+      assert.deepEqual(p.rounds,[80,81])
+      assert.deepEqual(p.launch,p.rounds)
+      assert.deepEqual(p.order,Array.from({length:8},(_,i)=>(i+j)%2?[81,80]:[80,81]).flat())
+      assert.deepEqual(p.materials,bindings.materials)
+      for(const i of [0,1]){
+        assert.deepEqual(p.materials[i].changes,[])
+        assert.deepEqual(bindings.hq[i].bindings,bindings.stockPaint)
+        const w=p.work[i]
+        assert.deepEqual(w,bindings.hq[i].work)
+        assert(w.identical&&w.calls===p.calls[i]&&w.draws===w.calls+1)
+        assert.equal(p.intervals[i].length,8)
+        for(const [q,v] of p.intervals[i].entries())assert(Math.abs(v.submitMs+v.readMs-p.series[i][q])<1e-6)
+      }
+      const median=values=>{
+        assert(values.length===8&&values.every(x=>Number.isFinite(x)&&x>0))
+        const sorted=values.slice().sort((a,b)=>a-b)
+        return (sorted[3]+sorted[4])/2
+      }
+      assert.deepEqual(p.medians,p.series.map(median))
+      assert.equal(p.classic.median,median(p.classic.times))
+      const wins=p.series[1].filter((t,i)=>t<p.series[0][i]).length
+      const changePct=100*(p.medians[1]/p.medians[0]-1)
+      assert.deepEqual(p.comparisons,[{from:80,to:81,wins,changePct}])
+      timed.push({key,classic:p.classic.median,medians:p.medians,wins,changePct,calls:p.calls})
+    }
+    assert.equal(timed.map(t=>t.key).join(''),keys)
+    experiments[arm]=timed
+  }
+  const modulePath=prefix+base+'perf/verify.mjs'
+  assert.equal(digests.get(modulePath),'6f7a4e4c2273e9f4b08b419efd94adb61c04dd797ca8105f9f689a7695936766')
+  const {pathToFileURL}=await import('node:url')
+  const {verify}=await import(pathToFileURL(join(root,modulePath)))
+  const replay=base+'perf/replay/',shot=replay+'C-medium-hq'
+  const moving=verify(join(root,prefix+shot))
+  assert.deepEqual(moving,vis(replay+'summary'))
+  assert.equal(moving.sha,vis(base+'perf/C-medium-hq').sha)
+  assert.equal(digests.get(prefix+shot+'.png'),digests.get(prefix+'audit80/C-medium-hq.png'))
+  return {...experiments,moving}
+}
+
+function checkBanksAndCrowns(){
+  const dir='trials81/',base=dir+'probes/'
+  const controls=vis(dir+'effects')
+  const versions=vis('audit-board81/D').evidence[0].versions
+  assert.deepEqual(controls.rows.map(r=>r.lens),['D-player','D-medium','D-medium','L-medium','K-focus',
+    'K-focus','H-focus','J-focus','C-player','G-focus','G-focus','H-focus','H-focus','I-focus'])
+  const history={}
+  for(const key of 'ABCDEFGHIJKL'){
+    const current=surfaces(81,key,versions[1].slice(0,8))
+    assert.deepEqual(current,surfaces(80,key,'fe2bc041'),key+' vs R80')
+    history[key]=current
+  }
+  const trialSHA={salt:'d198bc92',mist:'83251a5c',depth:'66d0e8e3',petals:'4220bacd'}
+  const crops=[]
+  const r3=x=>Math.round(x*1000)/1000
+  for(const {lens,kind,arm,frames,box} of controls.rows){
+    const [x,y,X,Y]=box
+    assert(x>0&&x<X&&X<1280&&y>=0&&y<Y&&Y<=720)
+    assert.deepEqual(frames.map(f=>f.sha.slice(0,8)),['e2a582f6','fe2bc041',trialSHA[arm],versions[1].slice(0,8)])
+    const expected=['audit51/'+lens+'-classic','audit80/'+lens+'-hq',base+arm+'/'+lens+'-hq','audit81/'+lens+'-hq']
+    assert.deepEqual(frames.map(f=>f.stem),expected)
+    const ref=vis(expected[1]), prior=rgba('artifacts/visual-regression/'+expected[1])
+    for(const f of frames){
+      const name='artifacts/visual-regression/'+f.stem
+      const actual=vis(f.stem)
+      assert.equal(actual.sha,f.sha)
+      for(const field of ['time','matrix','projection','objects','renderer','width','height'])assert.deepEqual(actual[field],ref[field])
+      assert.equal(digests.get(name+'.png'),f.hash)
+      const image=rgba(name)
+      compare(prior,image,{box,count:f.changed})
+      let count=0,sum=0,sumSquares=0,jump=0,maxStep=0,white=0,high=0,dark=0,peak=0,dip=0
+      const runs=[0,0],longest=[0,0]
+      const lum=(a,k)=>.299*a[k]+.587*a[k+1]+.114*a[k+2]
+      for(let i=x;i<X;i++){
+        let top=0
+        for(let j=y;j<Y;j++){
+          const k=offset(i,j),v=lum(image,k),right=lum(image,k+4),left=lum(image,k-4)
+          count++
+          sum+=v
+          sumSquares+=v*v
+          jump+=Math.abs(right-v)
+          top=Math.max(top,v)
+          maxStep=Math.max(maxStep,Math.abs(right-v))
+          peak=Math.max(peak,Math.abs(v-lum(prior,k)))
+          dip=Math.max(dip,(left+right)/2-v)
+          high+=Number(Math.max(image[k],image[k+1],image[k+2])>=254)
+          white+=Number(Math.min(image[k],image[k+1],image[k+2])>=240)
+          dark+=Number(v<24)
+        }
+        for(const [idx,level] of [209,193].entries()){
+          runs[idx]=top>level?runs[idx]+1:0
+          longest[idx]=Math.max(longest[idx],runs[idx])
+        }
+      }
+      const mean=sum/count
+      assert.deepEqual([count,high,white,dark,r3(peak),r3(mean),r3(Math.sqrt(Math.max(0,sumSquares/count-mean*mean))),
+        r3(jump/count),r3(maxStep),r3(dip),...longest],
+      [f.count,f.high,f.white,f.dark,f.peak,f.mean,f.sd,f.step,f.maxStep,f.dip,f.longest,f.longest2],lens)
+    }
+    const [,before,trial,after]=frames
+    if(kind==='dry'||kind==='road')assert.equal(trial.changed,0)
+    if(kind==='wave')assert(trial.longest<before.longest&&trial.longest2>=.95*before.longest2)
+    const metric={wave:'longest',dry:'changed',road:'changed',seam:'step',petals:'white',crown:'mean'}[kind]
+    crops.push({lens,arm,box,metric,values:[before,trial,after].map(f=>f[metric])})
+  }
+  const weather=vis(base+'weather/stats')
+  assert.deepEqual(weather.map(w=>w.mode),['night','sunset','snow','ungraded','hq'])
+  for(const row of weather){
+    const {mode,hashes,total}=row
+    const stems=[80,81].map(r=>base+'weather/'+r+'/J-focus-'+mode)
+    for(const [i,stem] of stems.entries()){
+      const f=vis(stem),ref=vis('audit'+(80+i)+'/J-focus-hq')
+      for(const field of ['matrix','projection','sha','time','objects'])assert.deepEqual(f[field],ref[field])
+      assert.equal(f.profile.grade,mode!=='ungraded')
+      assert.equal(f.profile.environment,['ungraded','hq'].includes(mode)?'day':mode)
+      assert.equal(digests.get('artifacts/visual-regression/'+stem+'.png'),hashes[i])
+      if(mode==='hq')assert.equal(hashes[i],digests.get('artifacts/visual-regression/audit'+(80+i)+'/J-focus-hq.png'))
+    }
+    const [a,b]=stems.map(s=>rgba('artifacts/visual-regression/'+s))
+    compare(a,b,{box:[0,0,1280,720],count:total})
+    if(['night','sunset','snow'].includes(mode))assert.equal(total,0,mode)
+    for(const [field,box] of Object.entries({
+      cross:[120,424,950,489],junction:[480,535,715,687],garden:[360,606,791,677],
+      sign:[490,292,550,311],door:[880,105,998,166],counter:[884,308,944,353]
+    })){
+      assert.equal(row[field],0,mode+' '+field)
+      compare(a,b,{box,count:row[field]})
+    }
+  }
+  return {crops,history,weather:weather.map(w=>w.total)}
+}
+
 const report=read('PetitMaker-R'+n+'-review')
 const weights=[15,20,15,15,15,8,5,4,3]
 assert.deepEqual(report.weights,weights)
@@ -643,6 +809,16 @@ for(const row of report.list){
   const board=vis('audit-board'+n+'/'+key)
   const versions=board.evidence[0].versions
   assert.equal(board.evidence.length,'ABCD'.includes(key)?2:3)
+  if(n===81){
+    const clips=[80,81].map(r=>vis('audit'+r+'/'+key+'-medium-hq-video'))
+    assert.deepEqual(clips.map(c=>c.sha),versions)
+    const [a,b]=clips.map(({sha,...clip})=>clip)
+    assert.deepEqual(a,b)
+    assert.deepEqual([a.map,a.mode,a.view,a.sweep,a.fps,a.seconds,a.width,a.height],[key,'hq','medium',8,4,2,768,432])
+    assert.deepEqual(a.frames.map(f=>f.t),Array.from({length:8},(_,i)=>i/4))
+    assert.equal(row.movieHashes.length,2)
+    for(const hash of row.movieHashes)assert.match(hash,/^[0-9a-f]{64}$/)
+  }
   for(const {view} of board.evidence){
     const shot=(id,mode)=>vis('audit'+id+'/'+key+'-'+view+'-'+mode)
     const source=shot(51,'classic')
@@ -657,6 +833,16 @@ for(const row of report.list){
     assert.equal(hq.lite,false)
     assert.equal(hq.profile.remodel,false)
     assert.equal(hq.sha,versions[1])
+    if(n===81){
+      const ctrl=hq.coastSlab
+      assert.deepEqual([ctrl.changed,ctrl.maxError,ctrl.pixels],[0,0,1280*720])
+      assert.equal(typeof ctrl.enabled,'boolean')
+      assert(ctrl.draws>=0&&ctrl.triangles>=0&&ctrl.batches>=ctrl.draws)
+      if('DFKL'.includes(key)&&view==='medium'){
+        assert.equal(ctrl.enabled,key!=='F')
+        assert.equal(ctrl.draws,({D:11,F:19,K:10,L:11})[key])
+      }
+    }
     views++
   }
   if(n>=77)checkSources(row,versions[1])
@@ -718,4 +904,5 @@ assert.equal(views,32)
 console.log(JSON.stringify({files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
   mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
   samples:n>=78?checkSamples():undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,
-  terrace:n===80?await checkTerrace():undefined,results},null,2))
+  terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():undefined,
+  trials:n===81?await checkRenderingTrials():undefined,results},null,2))
