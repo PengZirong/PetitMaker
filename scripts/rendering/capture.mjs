@@ -60,6 +60,9 @@ const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
 mkdirSync(out,{recursive:true})
 // A video pass can be restricted to one view in a longer stills run.
+const inspectSource=process.env.CHECK_SOURCE==='1'?(await import('./audit-source-surfaces.mjs')).default:null
+if(inspectSource && (views!=='medium'||process.env.MODES!=='classic,hq'||process.env.INTERLEAVE||process.env.VIDEO_SECONDS))
+ throw Error('Use an isolated medium classic,hq replay for source surfaces')
 const browser = await chromium.launch({executablePath: process.env.CHROME || '/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 try {
 const targetSize={width:Number(process.env.WIDTH||1920),height:Number(process.env.HEIGHT||1080)}
@@ -112,6 +115,7 @@ await page.evaluate(async quality=>{
 
 },process.env.QUALITY||'full')
 for(const map of maps){
+ if(inspectSource)await page.evaluate(()=>store.getState().setHighQualityPreview(false))
  const start=Date.now()
  if(map!=='0')await page.evaluate(async ({raw,park})=>{
  const {parseSave}=await import('/src/io/save/parse.ts')
@@ -161,6 +165,12 @@ for(const map of maps){
    if(!liveScene().calibrate(view==='river'?riverLens:courtyardLens))throw Error('Calibration rejected')
  },view)
  let matrix
+ const surfaces=[]
+ if(inspectSource){
+   await page.waitForFunction(()=>!liveScene().original.length)
+   await page.evaluate(()=>{const s=liveScene();s.stopWater();s.streamTime.value=2;s.renderFrame()})
+   surfaces.push(await page.evaluate(inspectSource,{phase:'baseline'}))
+ }
  const modes=views==='study' ? (view==='player'?'hq': view==='entry'?'hq,sunset':'classic,hq,sunset') : process.env.TOUR?({A:'hq',B:'sunset',D:'night',F:'hq'}[map]||'snow'):(process.env.MODES||'classic,hq')
  for(const mode of modes.split(',')){
  if(mode==='classic' && process.env.CLASSIC_VIEW && process.env.CLASSIC_VIEW!==view)continue
@@ -255,7 +265,8 @@ for(const map of maps){
    }))
    return {counts,meshes,strict,strictNormals}
  },{strict:!!process.env.STRICT_CATALOG,strictNormals:process.env.STRICT_NORMALS==='1'})
- if(views==='audit')data.inventory=await inventory()
+ if(views==='audit'||inspectSource)data.inventory=await inventory()
+ if(inspectSource)surfaces.push(await page.evaluate(inspectSource,{phase:mode}))
  const compareControl=async(kind,reference)=>{
    for(const k of ['calls','triangles','matrix','projection']){
      if(JSON.stringify(reference[k])!==JSON.stringify(data[k]))throw Error(kind+' control changed '+k)
@@ -522,6 +533,17 @@ for(const map of maps){
      request=await exchange({stock,bindings:request.bindings?await bindings():undefined})
    }
    if(request!=='next')throw Error('Unexpected controller message')
+ }
+ if(inspectSource&&mode==='hq'){
+   await page.evaluate(()=>store.getState().setHighQualityPreview(false))
+   await page.waitForFunction(()=>!liveScene().original.length)
+   const {png:archive,...restored}=await snapshot(1)
+   if(JSON.stringify([restored.matrix,restored.projection])!==pose)throw Error('Classic restore pose')
+   surfaces.push(await page.evaluate(inspectSource,{phase:'restored'}))
+   const before=readFileSync(out+'/'+map+'-medium-classic.png')
+   const identical=before.equals(Buffer.from(archive.split(',')[1],'base64'))
+   writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))
+   console.log('SOURCES',map,identical,surfaces.map(s=>[s.phase,s.errors.length,s.review.length]))
  }
  if(errors.length)throw Error(errors.join('\n'))
  }
