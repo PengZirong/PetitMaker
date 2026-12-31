@@ -97,8 +97,72 @@ for(let n=single?end:58;n<=end;n++){
       add(join(pairs,'R'+(timing-1),key+'-medium-classic-roads.json'))
     }
   }
-  if(n===73){
-    const proof='artifacts/catalog-audit/road-landings-R73.json'
+  if(n>=74){
+    const manifest='artifacts/catalog-audit/native-R'+n+'.json'
+    add(manifest)
+    const frames=JSON.parse(readFileSync(manifest))
+    assert.equal(frames.length,96)
+    const page=readFileSync('artifacts/PetitMaker-R'+n+'-HD.html','utf8')
+    const embedded=new Map()
+    for(const [,id,jpeg] of page.matchAll(/"([0-9a-f]{64})":"data:image\/jpeg;base64,([A-Za-z0-9+/=]+)"/g)){
+      embedded.set(id,createHash('sha256').update(Buffer.from(jpeg,'base64')).digest('hex'))
+    }
+    const seen=new Set()
+    for(const f of frames){
+      assert([51,n-1,n].includes(f.round))
+      assert.deepEqual([f.mode,f.width,f.height],[f.round===51?'classic':'hq',1920,1080])
+      const id=f.map+'-'+f.view+'-'+f.mode
+      const orig=JSON.parse(readFileSync(join(base,'audit'+f.round,id+'.json')))
+      for(const k of ['sha','matrix','projection','renderer','time'])assert.deepEqual(f[k],orig[k])
+      for(const [src,encoded] of [[f.digest,f.jpeg],[f.player,f.playerJpeg]]){
+        assert(embedded.has(src))
+        assert.equal(embedded.get(src),encoded)
+      }
+      seen.add(f.round+'-'+id)
+    }
+    assert.equal(seen.size,96)
+  }
+  if(n===74){
+    for(const key of 'ABKCG'){
+      const name=key+'-medium-hq'
+      const path=join(base,'trials74','draw',name)
+      const orig=JSON.parse(readFileSync(join(base,'audit74',name+'.json')))
+      const frame=JSON.parse(readFileSync(path+'.json'))
+      for(const k of ['sha','view','map','mode','profile','time','renderer','projection','matrix','lite','width','height','calls','triangles']){
+        assert.deepEqual(frame[k],orig[k])
+      }
+      const trial=JSON.parse(readFileSync(path+'-groups.json'))
+      assert.equal(trial.sha,orig.sha)
+      assert.equal(trial.rows.length,36)
+      for(const group of ['full','land','trees','otherModels','roads','contacts']){
+        const s=trial.rows.filter(r=>r.omit===group)
+        assert.equal(s.length,6)
+        for(const r of s)assert.equal(r.calls+r.skipped,orig.calls)
+        const times=s.map(r=>r.ms).sort((a,b)=>a-b)
+        assert.equal(trial.medians[group],(times[2]+times[3])/2)
+      }
+      add(path+'.json')
+      add(path+'-groups.json')
+      add(path+'.png')
+    }
+    for(const run of ['depth','light']){
+      const dir=join(base,'trials74',run)
+      const result=JSON.parse(readFileSync(join(dir,'results.json')))
+      assert.deepEqual(result.rows.map(r=>r.key),['C','G'])
+      for(const rev of result.revisions.slice(1))add(join(dir,rev+'.patch'))
+      for(const {key,shots} of result.rows){
+        for(const mode of ['classic','hq']){
+          for(const [i,shot] of shots[mode].entries()){
+            const file=join(dir,'audit'+(73+i),key+'-medium-'+mode+'.png')
+            assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),shot.hash)
+          }
+        }
+      }
+      collect(dir,/\.(?:png|json|patch)$/)
+    }
+  }
+  if(n>=73){
+    const proof='artifacts/catalog-audit/road-landings-R'+n+'.json'
     add(proof)
     for(const {lens,samples} of JSON.parse(readFileSync(proof))){
       for(const {n,mode,hash} of samples){
