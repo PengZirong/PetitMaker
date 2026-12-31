@@ -42,6 +42,7 @@ import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
 import { fenceJoins } from '../../../state/objects/fence-joins';
 import { islandBounds } from '../camera/controls';
 import { SceneCamera, maxHeight } from '../camera/scene-camera';
+import { subjectLens, subjectVisible } from '../camera/subject-lens';
 import { streetLens } from '../camera/street-lens';
 import { SceneViews } from '../camera/scene-views';
 import type { SceneView } from '../../../state/display/scene-view';
@@ -614,6 +615,47 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Takes `other`'s camera exactly: a scene of the same template drawn in its place keeps the view. */
   adoptCamera(other: MapRenderer3D): void {
     this.cam.adopt(other.cam);
+  }
+
+  /** Frame a selected object or the visible mesh at screen centre. Read its actual geometry,
+   * not the placement footprint, which need not include the eaves or the crown. */
+  subjectLens(selected?: string): PreviewCamera | null {
+    if (this.sceneViews?.owns()) return null;
+    const rect = viewportRect(this.renderer.domElement);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    if (selected === undefined) this.camera.updateMatrixWorld();
+    const id = selected ?? this.pickObjectAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    if (!id) return null;
+    const box = new THREE.Box3(), part = new THREE.Box3(), transform = new THREE.Matrix4();
+    for (const { group, slot } of this.instances.drawn(id)) {
+      // Hidden elevations keep a canonical transform, but the drawn matrix has zero scale.
+      group.mesh.getMatrixAt(slot, transform);
+      if (!transform.determinant()) continue;
+      transform.premultiply(group.mesh.matrixWorld);
+      if (!group.geo.boundingBox) group.geo.computeBoundingBox();
+      box.union(part.copy(group.geo.boundingBox!).applyMatrix4(transform));
+    }
+    if (box.isEmpty()) return null;
+    const { eye, target } = this.cam.pose();
+    const yaw = Math.atan2(eye.x - target.x, eye.z - target.z) * 180 / Math.PI;
+    const state = this.meshState(), ray = new THREE.Raycaster();
+    const height = (x: number, z: number) => surfaceHeightAt(state, x, z);
+    return subjectLens(box, this.camera.aspect, yaw, height, (eye, aim) => {
+      if (this.walk.world().roofed(eye.x, eye.z, eye.y - .2)) return false;
+      ray.ray.origin.copy(eye);
+      return subjectVisible(box, aim, point => {
+        const dir = ray.ray.direction.subVectors(point, eye);
+        ray.far = dir.length();
+        dir.normalize();
+        const hit = this.instances.pick(ray);
+        if (hit && hit.id !== id) return 'blocked';
+        const end = hit?.dist ?? ray.far;
+        for (let d = 0; d < end; d += .2) {
+          if (eye.y + dir.y * d <= height(eye.x + dir.x * d, eye.z + dir.z * d)) return 'blocked';
+        }
+        return hit ? 'subject' : 'open';
+      });
+    });
   }
 
   /** A one-shot query against this map's current geometry. No per-frame camera work. */

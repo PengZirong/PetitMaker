@@ -1,10 +1,18 @@
+import type { WorldPoint } from './view-camera';
 export { default as districtLenses } from './district-lenses.json';
 import lenses from './scene-lenses.json';
 
+export interface PreviewCamera {
+  fov: number;
+  pitch: number;
+  distance: number;
+  azimuth?: number;
+  /** An explicit orbit point for subject framing. Normal presets keep the ground under the focus. */
+  pivot?: WorldPoint;
+}
+
 /** Pinhole calibration for a level square of known side in cells. The lens points at
  * its centre, near and far edges horizontal. Pixel measurements use the uncropped frame. */
-export interface PreviewCamera { fov: number; pitch: number; distance: number; azimuth?: number }
-
 export function fitSquare(side: number, near: number, far: number, rise: number, height: number): PreviewCamera | null {
   if (![side, near, far, rise, height].every(v => Number.isFinite(v) && v > 0) || near <= far || rise > height) return null;
   // Projected row widths are focal * side / (distance +/- half depth).

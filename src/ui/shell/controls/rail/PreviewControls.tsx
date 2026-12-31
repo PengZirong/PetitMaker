@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
 import { detailLenses, districtLenses, sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
-import { calibrate3D, fitDetail3D, streetLens3D } from '../../../../view/map3d/scene/renderer-registry';
+import { calibrate3D, fitDetail3D, streetLens3D, subjectLens3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
 
@@ -54,12 +54,12 @@ export function PreviewControls({ free }: { free: boolean }) {
   const [heading, setHeading] = useState(true);
   const [status, setStatus] = useState('');
   const title = zh ? '相机标定' : 'Calibrate camera';
-  const apply = (lens: PreviewCamera | null, street = false) => {
+  const apply = (lens: PreviewCamera | null, showBearing = false) => {
     if (!calibrate3D(lens)) {
       setStatus(zh ? '请等待自由相机就绪，或检查距离与还原状态。' : 'Check free camera, distance or saved pose.');
     } else setStatus(lens
       ? 'FOV ' + lens.fov.toFixed(1) + '° · ' + (zh ? '俯角 ' : 'Pitch ') + lens.pitch.toFixed(1) + '° · ' + lens.distance.toFixed(1) + (zh ? ' 格' : ' cells')
-        + (street && lens.azimuth !== undefined ? (zh ? ' · 方位 ' : ' · Bearing ') + lens.azimuth.toFixed(1) + '°' : '')
+        + (showBearing && lens.azimuth !== undefined ? (zh ? ' · 方位 ' : ' · Bearing ') + lens.azimuth.toFixed(1) + '°' : '')
       : zh ? '已还原镜头' : 'Camera restored');
   };
   return (
@@ -108,6 +108,14 @@ export function PreviewControls({ free }: { free: boolean }) {
             if (lens) apply(lens, true);
             else setStatus(zh ? '未找到通畅视线，请稍微转向或平移后重试。' : 'No clear view. Turn or pan slightly and try again.');
           }}>{zh ? '街巷视角' : 'Street view'}</button>
+        <button type="button" data-testid="preview-subject" style={{ ...button, background: '#f5eacb' }}
+          title={zh ? '选中一件物品，或把主体对准画面中心。' : 'Select one object or centre it in the frame.'}
+          onClick={() => {
+            const lens = subjectLens3D();
+            if (lens) apply(lens, true);
+            else setStatus(zh ? '请选择一件较高的物品，或将它对准画心后转向重试。'
+              : 'Select a taller object, or centre it and try another bearing.');
+          }}>{zh ? '主体特写' : 'Frame object'}</button>
         <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
         <div role="status" style={{ fontSize: 12, marginBlock: 5 }}>{status}</div>
         <details>

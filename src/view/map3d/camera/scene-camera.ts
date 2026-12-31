@@ -245,12 +245,16 @@ export class SceneCamera {
     this.host.requestRender();
   }
 
-  private beforeCalibration?: { fov: number; position: THREE.Vector3; target: THREE.Vector3 };
+  private beforeCalibration?: {
+    fov: number; position: THREE.Vector3; target: THREE.Vector3;
+    framed: boolean; lift: { phi: number; radius: number };
+  };
 
   /** Calibration is independent of shading. By default preserve azimuth and aim at the terrain under the pivot.
    * Keep Fit and dolly limits consistent with the changed vertical field of view. */
   calibrate(lens: PreviewCamera | null): boolean {
     if (lens?.azimuth !== undefined && !Number.isFinite(lens.azimuth)) return false;
+    if (lens?.pivot && ![lens.pivot.x, lens.pivot.y, lens.pivot.z].every(Number.isFinite)) return false;
     if (!lens && !this.beforeCalibration) return false;
     this.landIntro();
     const { camera, controls } = this;
@@ -261,13 +265,17 @@ export class SceneCamera {
       offset.phi = Math.PI / 2 - lens.pitch * Math.PI / 180;
       if (lens.azimuth !== undefined) offset.theta = lens.azimuth * Math.PI / 180;
       offset.radius = lens.distance;
-      target.y = this.host.groundAt(target.x, target.z);
+      if (lens.pivot) target.set(lens.pivot.x, lens.pivot.y, lens.pivot.z);
+      else target.y = this.host.groundAt(target.x, target.z);
       position.setFromSpherical(offset).add(target);
     } else {
       position.copy(this.beforeCalibration!.position);
       target.copy(this.beforeCalibration!.target);
     }
-    const prior = { fov: camera.fov, position: camera.position.clone(), target: controls.target.clone() };
+    const prior = {
+      fov: camera.fov, position: camera.position.clone(), target: controls.target.clone(),
+      framed: this.framed, lift: { ...this.lift },
+    };
     const changeLens = (value: number): void => {
       camera.fov = value;
       camera.updateProjectionMatrix();
@@ -286,11 +294,13 @@ export class SceneCamera {
       controls.update();
       return false;
     }
+    // Restore the free camera's intended tilt as well as its visible pose. A camera lifted
+    // above a cliff must still relax to that tilt when the user pans away after restoring.
+    this.framed = lens ? false : this.beforeCalibration!.framed;
+    this.lift = lens ? { phi: 0, radius: 0 } : this.beforeCalibration!.lift;
     this.beforeCalibration = lens ? this.beforeCalibration ?? prior : undefined;
-    this.framed = false;
     this.camTween = null;
     this.cancelGlides();
-    this.lift = { phi: 0, radius: 0 };
     controls.target.copy(target);
     camera.position.copy(position);
     controls.update();

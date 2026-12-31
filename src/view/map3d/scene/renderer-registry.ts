@@ -8,6 +8,7 @@
  * pose is reported while it waits, so a save made before the map's next scene stands still carries it.
  */
 import type { GridState } from '../../../core/model/types';
+import { singleSelection } from '../../../state/selection/selection';
 import { useEditorStore } from '../../../state/store';
 import type { PreviewCamera } from '../../../state/display/preview-camera';
 import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
@@ -63,6 +64,11 @@ export function set3DCamera(angle: CameraAngle): void {
   if (s) { s.applyCameraAngle(angle); return; }
   const state = useEditorStore.getState().gridState;
   if (state) parkCamera(state, 'view3d', angle);
+}
+
+export function subjectLens3D(): PreviewCamera | null {
+  const selected = singleSelection(useEditorStore.getState().selection);
+  return liveMatchingScene()?.subjectLens(selected?.kind === 'object' ? selected.id : undefined) ?? null;
 }
 
 export function streetLens3D(): PreviewCamera | null {
