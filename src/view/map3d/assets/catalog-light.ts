@@ -276,6 +276,8 @@ interface Home {
   rise: number;
   // Half width, front wall Z, underside of the projecting roof.
   shell: [number,number,number];
+  // Planar wall behind the nested arches, where present.
+  frontWall?: number;
   door: number;
   frame: number;
   // Circular trim recessed into the door around the original glazing.
@@ -299,15 +301,15 @@ interface Home {
   courses?: [number,number][];
 }
 
-const round = {shell:[1.4,-.75,2.27],door:102,frame:101,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
-const hood = {shell:[1.33,-.67,1.47],panes:[64,6],caps:[28,29,42],shingles:[[30,41],[43,53]]} satisfies Partial<Home>;
-const clay = {shell:[1.44,-.66,1.13],door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]],
+const round = {shell:[1.4,-.75,2.27],frontWall:2,door:102,frame:101,step:112,panes:[104,19],shingles:[[31,100]]} satisfies Partial<Home>;
+const hood = {shell:[1.33,-.67,1.47],frontWall:3,panes:[64,6],caps:[28,29,42],shingles:[[30,41],[43,53]]} satisfies Partial<Home>;
+const clay = {shell:[1.44,-.66,1.13],frontWall:0,door:132,frame:106,step:107,stack:[1.16,.86,.43,2.70],shingles:[[5,79]],
   courses:[[11,50],[17,56],[24,63],[30,67],[37,71],[43,75]]} satisfies Partial<Home>;
 const homes = new Map<string,Home>([
   ['m:building-myhouse',{count:148,rise:3.69077,shell:[2.37,-.93,2.02],door:18,frame:17,step:26,
     panes:[20,66],lamp:{fixture:30,faces:[0,31,145,147],posts:[11,14],wings:[71,107]},
     stack:[1.62,.50,.47,3.27],shingles:[[39,64],[77,94],[113,130]]}],
-  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],door:9,frame:8,port:10,step:17,
+  ['m:building-pine-cabin',{count:101,rise:3.27494,shell:[1.70,-.66,1.84],frontWall:0,door:9,frame:8,port:10,step:17,
     panes:[11,25],shingles:[[38,72]]}],
   ['m:building-peach-cabin',{...round,count:129,rise:3.60999,stack:[1.28,1.14,.34,3.01]}],
   ['m:building-starbay-cabin',{...round,count:122,rise:3.659,stack:[1.28,1.14,.34,3.12]}],
@@ -371,6 +373,11 @@ function homeLighting(key: string, profile: Home) {
     courses[i]!.set(offsets[left+1]!,offsets[right+1]!,tile.pos[1],1/tile.size[1]);
   });
   const lit = new THREE.Vector4(0,0,0,0), caps = new THREE.Vector4(0,0,0,0);
+  const wall = new THREE.Vector3();
+  if (profile.frontWall!==undefined) {
+    const i = profile.frontWall, part = spec.parts[i]!;
+    wall.set(offsets[i]!,offsets[i+1]!,part.pos[1]+part.size[1]);
+  }
   const porch = new THREE.Vector4(count,count,count,count);
   const post = new THREE.Vector4(), wing = new THREE.Vector2();
   if (profile.lamp) {
@@ -391,8 +398,8 @@ function homeLighting(key: string, profile: Home) {
     const height = span(profile.lamp.posts,0);
     if (height) post.set(Math.abs(shaft.pos[0]),height.x,2/shaft.size[0],height.y);
     if (profile.lamp.wings) {
-      const wall = span(profile.lamp.wings,2);
-      if (wall) wing.copy(wall);
+      const ledge = span(profile.lamp.wings,2);
+      if (ledge) wing.copy(ledge);
     }
   }
   if (profile.caps) {
@@ -421,6 +428,7 @@ function homeLighting(key: string, profile: Home) {
       Math.max(0,front(door)-front(frame)),archRise>0 ? door.size[0]*.5/archRise : 1)},
     uFrameFaces:{value:new THREE.Vector4(offsets[profile.frame]!,offsets[profile.frame+1]!,frame.size[0]*.5,frame.size[1])},
     uLampFaces:{value:lit},
+    uFrontWall:{value:wall},
     uPorchStarts:{value:porch},
     uPostBounds:{value:post},
     uWingBounds:{value:wing},
@@ -453,6 +461,13 @@ const roofVertex = /* glsl */ `
     if (id>=uDoorFaces.x && id<uDoorFaces.y) {
       vRoofReturn.x = -1.;
       vPaneLocal = uDoorFaces.zw;
+    }
+    // Some front walls are extruded all the way to the rear of the
+    // building. Only the front fan is touched by the arched trim.
+    if (id>=uFrontWall.x && id<uFrontWall.y && abs(normal.z)>.99 &&
+        abs(position.z*uHomeShell.w-uHomeShell.y)<.002) {
+      vRoofReturn = vec2(.0625,uFrontWall.z);
+      vPaneLocal = vec2(uFrameFaces.z,uFrameFaces.w-uFrameFaces.z);
     }
     // Only the two porticoes have these paired boxes. Reuse pane
     // coordinates on disjoint faces without changing the geometry.
@@ -614,6 +629,15 @@ const facade = /* glsl */ `
     float spread = foot*open*(1.-.73*side);
     outgoingLight *= (.55+.43*open)*(.74+.26*foot)*(1.-.22*side);
     outgoingLight += reflectedLight.indirectDiffuse*(.28+.88*spread)*(1.-.42*rise);
+  } else if (vRoofReturn.x>.03 && vRoofReturn.x<.1) {
+    // The same wall extends beyond both jambs. Follow the exterior
+    // arch continuously instead of ending the porch return in a box.
+    float gap = length(vec2(x,max(0.,p.y-vPaneLocal.y)))-vPaneLocal.x;
+    float joint = 1.-smoothstep(.0,.19+aa,gap);
+    float upper = smoothstep(uHomeShell.z-.18,vRoofReturn.y,p.y);
+    float landing = smoothstep(.12,.55,p.y)*(1.-upper);
+    outgoingLight *= (1.-.31*upper)*(1.-.36*joint);
+    outgoingLight += reflectedLight.indirectDiffuse*(.15+.66*landing)*(1.-.72*joint);
   } else if (vRoofReturn.x>.1) {
     // Across the full arch, X measures inset in model units and Y
     // measures progress from the outer rim to the recessed door leaf.
@@ -973,6 +997,7 @@ export class CatalogLighting {
           + 'uniform float uPaneStarts[9];\nuniform vec4 uPaneRects[9],uTileCourses[6];\n'
           + 'uniform vec4 uDoorFaces,uLampFaces,uCapFaces,uFrameFaces;\n'
           + 'uniform vec4 uPorchStarts,uPostBounds;\nuniform vec2 uWingBounds;\n'
+          + 'uniform vec3 uFrontWall;\n'
           + shader.vertexShader.replace('vCatalogLocal = position;', 'vCatalogLocal = position;\n{'+roofVertex+'}');
         shader.fragmentShader = homeUniforms+shader.fragmentShader;
       }

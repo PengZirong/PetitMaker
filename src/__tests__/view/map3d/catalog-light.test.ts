@@ -333,6 +333,33 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(u.uSkyTime).toBe(time);
     expect(u.uFadeMode).toBe(fade.uniforms.uFadeMode);
     const scale = (u.uHomeShell!.value as THREE.Vector4).w;
+    const face = u.uFrontWall!.value as THREE.Vector3;
+    const wallZ = (u.uHomeShell!.value as THREE.Vector4).y;
+    if (['myhouse','wave-cabin','fluorite-cabin'].includes(name)) {
+      expect(face.lengthSq(),id).toBe(0);
+    } else {
+      const normal = geo.getAttribute('normal');
+      let front = 0, otherFaces = 0, top = 0;
+      for (let i=face.x; i<face.y; i+=3) {
+        let selected = 0;
+        for (let j=i; j<i+3; j++) {
+          if (Math.abs(normal.getZ(j))>.99 && Math.abs(position.getZ(j)*scale-wallZ)<.002) {
+            selected++;
+            top = Math.max(top,position.getY(j)*scale);
+          }
+        }
+        // No triangle may interpolate a surface code across a corner.
+        if (selected===0) otherFaces++;
+        else {
+          expect(selected,id).toBe(3);
+          front++;
+        }
+      }
+      expect(front,id).toBeGreaterThan(2);
+      expect(otherFaces,id).toBeGreaterThan(2);
+      expect(top,id).toBeCloseTo(face.z,3);
+      expect(top,id).toBeGreaterThan((u.uHomeShell!.value as THREE.Vector4).z);
+    }
     expect(geo.boundingBox!.min.y).toBeCloseTo(0,4);
     expect(geo.boundingBox!.max.y*scale).toBeCloseTo(model.heightInLayers!,3);
     const step = model.parts[stepIndex]!;
@@ -468,6 +495,8 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(roof).toContain('uHomePanes');
     expect(roof).toContain('arch.x -= uHomeDoor.x;');
     expect(roof).toContain('vPaneLocal = uDoorFaces.zw;');
+    expect(roof).toContain('abs(position.z*uHomeShell.w-uHomeShell.y)<.002');
+    expect(light).toContain('max(0.,p.y-vPaneLocal.y)');
     expect(light).toContain('length(vec2(x,max(0.,uHomeDoor.z-h*vPaneLocal.y)))');
     expect(light).toContain('outgoingLight *= aperture;');
     expect(roof).toContain('vPaneLocal = vec2(inner*(uFrameFaces.z-radius),inner);');
