@@ -81,3 +81,57 @@ it('keeps wind, leaning rock and wash displacements outside the rigid cull', () 
   }
   texture.dispose();
 });
+
+it('compacts interleaved terrain only for the colour pass, preserving clipped triangles, shadows and ray tests', () => {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([
+    -7,0,0, 7,0,0, 0,10,0, // all vertices outside, but no common rejecting plane
+    5,0,0, 6,0,0, 5,1,0,   // entirely to the right
+    0,-1,0, 1,-1,0, 0,0,0,
+  ],3));
+  const indices = Array.from({length:128},()=>[0,1,2,3,4,5,6,7,8]).flat();
+  geo.setIndex(indices);
+  const original = geo.index!, source = original.array;
+  const material = new THREE.MeshLambertMaterial();
+  const mesh = new THREE.Mesh(geo,material), camera = new THREE.PerspectiveCamera(65,1,.1,80);
+  camera.position.z = 6;
+  camera.updateMatrixWorld();
+  const renderer = {} as THREE.WebGLRenderer, scene = new THREE.Scene(), group = new THREE.Group();
+  const shadow = mesh.onBeforeShadow, restore = trimTerrain(mesh,true);
+  function render(compact: boolean, mat: THREE.Material = material) {
+    mesh.onBeforeRender(renderer,scene,camera,geo,mat,group);
+    expect(geo.index).toBe(original);
+    expect(geo.index!.array.byteLength).toBe(source.byteLength);
+    if (compact) {
+      expect(geo.drawRange).toEqual({start:0,count:128*6});
+      expect([...geo.index!.array.slice(0,128*6)]).toEqual(Array.from({length:128},()=>[0,1,2,6,7,8]).flat());
+    } else expect(geo.index!.array).toBe(source);
+    mesh.onAfterRender(renderer,scene,camera,geo,mat,group);
+    expect(geo.drawRange).toEqual({start:0,count:Infinity});
+    expect(geo.index!.array).toBe(source);
+    expect([...source]).toEqual(indices);
+  }
+  render(true);
+  const version = original.version;
+  render(true);
+  expect(original.version).toBe(version);
+  mesh.onBeforeShadow(renderer,scene,camera,new THREE.OrthographicCamera(),geo,material,group);
+  expect(original.array).toBe(source);
+  expect(original.version).toBe(version+1);
+  render(true);
+  expect(original.version).toBe(version+2);
+  const override = new THREE.MeshBasicMaterial();
+  render(false,override);
+  expect(original.version).toBe(version+3);
+  render(true);
+  const ray = new THREE.Raycaster(new THREE.Vector3(5.25,.25,6),new THREE.Vector3(0,0,-1));
+  expect(ray.intersectObject(mesh).filter(hit => hit.face?.a === 3)).toHaveLength(128);
+  camera.position.z = 20;
+  camera.updateMatrixWorld();
+  render(false);
+  restore();
+  expect(mesh.onBeforeShadow).toBe(shadow);
+  geo.dispose();
+  material.dispose();
+  override.dispose();
+});
