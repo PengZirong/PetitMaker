@@ -1,3 +1,4 @@
+import { bindSunTiles } from '../lighting/sun-tiles';
 import type { Material } from 'three';
 import type { RoadMaterialPattern } from '../../../config/catalog/road-material';
 
@@ -54,7 +55,8 @@ const catalogEdge = (finish: Finish) => /* glsl */ `
  * keeps its authored alpha. Only the optional remodel perturbs coverage. */
 export function softenRoadEdge(material: Material, preview = false, stock?: Finish, clock = { value: 0 }, remodel = false): void {
   const finish = remodel ? stock : undefined;
-  material.onBeforeCompile = (shader) => {
+  material.onBeforeCompile = (shader, renderer) => {
+    bindSunTiles(shader, renderer, preview);
     // Three reuses a material's latest uniform table when it returns
     // to a cached program. Keep the same clock through Classic even
     // though only the preview shader declares and reads this uniform.

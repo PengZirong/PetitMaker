@@ -1,3 +1,4 @@
+import { bindSunTiles } from '../lighting/sun-tiles';
 import { acquireLattice, valueNoise } from './noise-lattice';
 import { bindWater } from '../water/material';
 import { bindGround, ground } from './ground-material';
@@ -53,6 +54,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
   const originalKey = mat.customProgramCacheKey();
   mat.customProgramCacheKey = () => originalKey + '|meadow-v3-' + surface;
   mat.onBeforeCompile = (shader, renderer) => {
+    if (surface !== 'fall') bindSunTiles(shader, renderer);
     compile.call(mat, shader, renderer);
     shader.uniforms.uSceneStyle = sceneStyle(time);
     shader.uniforms.uSkyTime = time;
