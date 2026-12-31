@@ -94,7 +94,16 @@ export class Presenter {
       this.frameCalls = this.renderer.info.render.calls;
       this.frameTriangles = this.renderer.info.render.triangles;
       this.renderer.setRenderTarget(null);
-      this.renderer.render(this.copyScene, this.copyCam);
+      // The private opaque plane covers the entire canvas, never samples
+      // destination colour or depth, and has no discard. Only skip the
+      // canvas clear, never the MSAA scene or a shadow or selection pass.
+      const clear = this.renderer.autoClear;
+      if (this.preview) this.renderer.autoClear = false;
+      try {
+        this.renderer.render(this.copyScene, this.copyCam);
+      } finally {
+        this.renderer.autoClear = clear;
+      }
     } else {
       this.renderer.render(scene, camera);
       this.frameCalls = this.renderer.info.render.calls;

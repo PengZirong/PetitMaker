@@ -351,3 +351,49 @@ it('keeps tent, fire and display contacts in the existing unpickable batch', () 
   mat.dispose();
   geo.dispose();
 });
+
+it('skips only the final HQ canvas clear and restores the setting after a failed copy', () => {
+  const scene = new THREE.Scene(), copyScene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(), sun = new THREE.DirectionalLight();
+  const msaaTarget = {};
+  const passes: [string,boolean][] = [];
+  let fail = false, target: object | null = null;
+  const renderer = {
+    autoClear: true,
+    info: { render: { calls: 10, triangles: 12 } },
+    setRenderTarget(next: object | null) { target = next; },
+    render(input: THREE.Scene) {
+      expect(target).toBeNull();
+      passes.push([input === copyScene ? 'copy' : 'lite', renderer.autoClear]);
+      if (fail) throw new Error('copy interrupted');
+    },
+  };
+  const backdrop = { draw() {
+    expect(target).toBe(msaaTarget);
+    passes.push(['scene',renderer.autoClear]);
+  } };
+  const scope = { renderer, msaaTarget, copyScene, backdrop, preview: true };
+  const draw = () => Presenter.prototype.present.call(scope as unknown as Presenter,scene,camera,sun);
+  draw();
+  expect(renderer.autoClear).toBe(true);
+  scope.preview = false;
+  draw();
+  scope.preview = true;
+  renderer.autoClear = false;
+  draw();
+  expect(renderer.autoClear).toBe(false);
+  renderer.autoClear = true;
+  fail = true;
+  expect(draw).toThrow('copy interrupted');
+  expect(renderer.autoClear).toBe(true);
+  const lite = { renderer, preview: true } as unknown as Presenter;
+  fail = false;
+  Presenter.prototype.present.call(lite, scene, camera, sun);
+  expect(passes).toEqual([
+    ['scene',true],['copy',false],
+    ['scene',true],['copy',true],
+    ['scene',false],['copy',false],
+    ['scene',true],['copy',false],
+    ['lite',true],
+  ]);
+});
