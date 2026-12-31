@@ -92,6 +92,16 @@ function softenLambert(): void {
             float pierAir = smoothstep(-.42,.63,hazeHeight);
             fogFactor -= (.65+.32*pierAir)*fogFactor*(1.-fogFactor);
           #endif
+          #if NUM_DIR_LIGHTS > 0
+            // In daylight the first rows of distant roofs and trees lose
+            // contrast well before the horizon. Clear part of this veil
+            // after the local height, pier and spray terms. At both ends
+            // the response has unit slope, with no change to the fog tint.
+            if (directionalLights[0].color.g > 2.20) {
+              float clearAir = max(0.,fogFactor-.10)*(1.-fogFactor);
+              fogFactor -= 3.*clearAir*clearAir;
+            }
+          #endif
         }
       #endif
     `);
