@@ -527,10 +527,32 @@ if (uWaterFlags.x > .5) {
   pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky*light;
   outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
   float layers = 1.65*path + 3.2*recess + 5.*foam;
-  if (lip > .74) {
-    float turn = smoothstep(.82+.09*grad.y,1.,lip);
+  // Looking downstream, a ray through the headwater can miss the bed
+  // before reaching the lip. On a recessed ledge both the water depth
+  // and the run from the previous vertex are .75 cells, so the projected
+  // gap in lip coordinates is the outgoing slope of the viewing ray.
+  // Bound the estimate at grazing angles and preserve opposed currents.
+  float carry = 0.;
+  if (lip > .32 && speed > .37) {
+    float gap = clamp(-dot(eye.xz,vFlow)/max(.25,abs(eye.y)),0.,.52);
+    carry = smoothstep(.37,.66,speed)*smoothstep(.02,.22,gap)
+          * smoothstep(.58-.5*gap,1.-gap,lip);
+  }
+  if (lip > .74 || carry > 0.) {
+    float turn = max(smoothstep(.82+.09*grad.y,1.,lip),carry);
+    #ifdef USE_SHADOWMAP
+      #if NUM_DIR_LIGHTS > 0
+        // The exposed crown sees direct sun even when the pool is in
+        // the bank's shadow. Match its skyward Lambert term in the spray.
+        vec3 crownSun = diffuseColor.rgb*directionalLights[0].color*RECIPROCAL_PI;
+        litWater += carry*(crownSun-reflectedLight.directDiffuse);
+        light = max(litWater.r,max(litWater.g,litWater.b));
+      #endif
+    #endif
     outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),turn);
     layers = mix(layers,14.,turn);
+    // The short second path through spray attenuates the bed silhouette.
+    layers += waterOpacity*carry*(12.+6.*swell)*(1.+waterOpacity*layers);
   } else if (vLip*uWaterFlags.z > .5) {
     // Opposed falls can drain a single raised row. Its flow vectors
     // cancel, but oblique rays still traverse spray at the far lip.
