@@ -22,10 +22,13 @@ const direction = readFileSync('src/view/map3d/render-profiles/daylight.ts', 'ut
 const coords = readFileSync('src/view/map3d/geometry/coords.ts', 'utf8')
 const recess = coords.match(/export const WATER_RECESS\s*=\s*(\d+\.\d+);/)?.[1]
 assert(recess, 'Expected the shared water recess in world coordinates')
+const slab = coords.match(/export const GROUND_SLAB_Y\s*=\s*(\d+\.\d+);/)?.[1]
+assert(slab, 'Expected the shared slab height in world coordinates')
 function block(name) {
   const code = current.split('const ' + name + ' = /* glsl */ `')[1].split('\n`;')[0]
   const glsl = code.replaceAll("${daylight.direction.join(',')}", direction)
     .replaceAll('${WATER_RECESS}', recess)
+    .replaceAll('${GROUND_SLAB_Y}', slab)
   assert(!glsl.includes('${'), 'Unresolved shader expression in ' + name)
   return glsl
 }
