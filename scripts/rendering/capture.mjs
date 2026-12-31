@@ -284,27 +284,79 @@ for(const map of maps){
    console.log(kind.toUpperCase(),map,view,data[kind])
    if(changed)saveFrame(out+'/'+map+'-'+view+'-'+(kind==='inland'?'coast':kind)+'-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
  }
- // Compare a second rendering with the complete coast hook put back
- // on every inland batch. This draw is outside all benchmark intervals.
- if(process.env.CHECK_INLAND==='1'&&mode==='hq'){
+ // Optional separate full-program comparison, keeping inland assignments
+ // intact. Count the actual colour submissions after clipping and trimming.
+ const slabControl=process.env.CHECK_COAST_SLAB==='1'
+ const inlandControl=process.env.CHECK_INLAND==='1'
+ if((slabControl||inlandControl)&&mode==='hq'){
    if(process.env.INTERLEAVE)throw Error('Separate pixel verification from timing')
-   const reference=await page.evaluate(()=>{
-     const s=liveScene(),layer=s.terrain
+   const result=await page.evaluate(({slabControl,inlandControl})=>{
+     const s=liveScene(),layer=s.terrain,r=s.renderer
      if(!layer?.inland||!layer.coast)throw Error('No inland material')
-     const selected=[]
+     const inland=[],coast=layer.opaqueMat,defs=coast.defines
+     const enabled=!!defs?.HQ_COAST_SLAB
+     let receivers=0
      for(const chunk of layer.chunks.values())for(const mesh of chunk.meshes){
-       if(mesh.material===layer.inland)selected.push(mesh)
+       if(mesh.material===layer.inland)inland.push(mesh)
+       if(mesh.material===coast)receivers++
      }
-     const gl=s.renderer.getContext()
+     const gl=r.getContext(),direct=r.renderBufferDirect
      if(gl.isContextLost()||s.streamTime.value!==2)throw Error('Invalid terrain verification state')
-     try{
-       for(const mesh of selected)mesh.material=layer.opaqueMat
+     const frame=chunks=>{
        s.renderFrame()
-       return {chunks:selected.length,png:s.renderer.domElement.toDataURL(),calls:s.presenter.frameCalls,
+       return {chunks,png:r.domElement.toDataURL(),calls:s.presenter.frameCalls,
          triangles:s.presenter.frameTriangles,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements}
-     }finally{for(const mesh of selected)mesh.material=layer.inland}
-   })
-   await compareControl('inland',reference)
+     }
+     const result={}
+     function measured(active){
+       const sequence=[]
+       r.renderBufferDirect=function(camera,world,g,mat,obj,group){
+         if(camera!==s.camera||mat!==coast)return direct.call(this,camera,world,g,mat,obj,group)
+         const {calls,triangles}=r.info.render
+         const value=direct.call(this,camera,world,g,mat,obj,group)
+         if(r.info.render.calls!==calls){
+           const key=r.properties.get(mat).currentProgram.cacheKey
+           if(key.split(',').includes('HQ_COAST_SLAB')!==active)throw Error('Unexpected coastal program')
+           sequence.push([obj.id,g.drawRange.start,r.info.render.triangles-triangles])
+         }
+         return value
+       }
+       try{return {...frame(receivers),sequence}}
+       finally{r.renderBufferDirect=direct}
+     }
+     try{
+       // A CHECK_INLAND frame can temporarily move an elevated receiver
+       // into the coastal program, violating the slab-only precondition.
+       if(enabled){
+         coast.defines={...defs}
+         delete coast.defines.HQ_COAST_SLAB
+         coast.needsUpdate=true
+       }
+       if(slabControl)result.slab=measured(false)
+       if(inlandControl){
+         for(const mesh of inland)mesh.material=coast
+         result.inland=frame(inland.length)
+       }
+     }finally{
+       for(const mesh of inland)mesh.material=layer.inland
+       if(enabled){coast.defines=defs;coast.needsUpdate=true}
+     }
+     if(slabControl){
+       const restored=measured(enabled)
+       if(JSON.stringify(restored.sequence)!==JSON.stringify(result.slab.sequence))throw Error('Coastal submission order changed')
+       result.restored=restored.png
+       result.enabled=enabled
+     }
+     return result
+   },{slabControl,inlandControl})
+   if(slabControl){
+     if(result.restored!==data.png)throw Error('Coastal program failed to restore the original frame')
+     await compareControl('coastSlab',result.slab)
+     const rows=result.slab.sequence
+     Object.assign(data.coastSlab,{enabled:result.enabled,draws:rows.length,triangles:rows.reduce((n,row)=>n+row[2],0)})
+     console.log('COAST_PROGRAM',map,view,JSON.stringify(data.coastSlab))
+   }
+   if(inlandControl)await compareControl('inland',result.inland)
  }
  const {png,...metrics}=data
  if(process.env.SHELF_CONTROL==='1'){
