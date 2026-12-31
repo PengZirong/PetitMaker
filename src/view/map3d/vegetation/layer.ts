@@ -557,7 +557,7 @@ function stockTreeSurface(m: THREE.Material | THREE.Material[]): boolean {
     m.shadowSide === null && m.vertexColors && m.opacity === 1 && !m.transparent && !m.alphaTest &&
     m.color.r === 1 && m.color.g === 1 && m.color.b === 1 &&
     !m.map && !m.alphaMap && !m.normalMap && !m.bumpMap && !m.displacementMap &&
-    !m.emissiveMap && !m.lightMap && !m.aoMap && !m.envMap &&
+    !m.emissiveMap && !m.lightMap && !m.aoMap && !m.specularMap && !m.envMap &&
     !m.emissive.r && !m.emissive.g && !m.emissive.b;
 }
 

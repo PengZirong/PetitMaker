@@ -71,6 +71,15 @@ it('leaves custom tree surfaces alone, including a live replacement or an edited
     expect(mesh.onBeforeRender).toBe(before);
     expect(mesh.customDepthMaterial).toBeUndefined();
   };
+  // One slot at a time: an envMap would mask a missed specularMap guard.
+  const texture = new THREE.Texture();
+  for (const slot of ['map','lightMap','aoMap','emissiveMap','bumpMap','normalMap',
+    'displacementMap','specularMap','alphaMap','envMap'] as const) {
+    custom[slot] = texture;
+    unchanged(custom);
+    expect(mesh.material[slot],slot).toBe(texture);
+    custom[slot] = null;
+  }
   custom.side = THREE.FrontSide;
   unchanged(custom);
   custom.side = THREE.DoubleSide;
@@ -83,9 +92,19 @@ it('leaves custom tree surfaces alone, including a live replacement or an edited
   unchanged(custom);
   mesh.material = stock;
   update();
+  // Editing the source while its canopy is active must also release the
+  // derived geometry and shadow pass. Removing the map restores stock HQ.
+  stock.specularMap = texture;
+  unchanged(stock);
+  expect(mesh.material.specularMap).toBe(texture);
+  stock.specularMap = null;
+  update();
+  expect(mesh.geometry.hasAttribute('aCrownAxis')).toBe(true);
+  expect(mesh.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
   stock.flatShading = false;
   unchanged(stock);
   layer.dispose();
+  texture.dispose();
   mesh.dispose();
   stock.dispose();
   custom.dispose();
