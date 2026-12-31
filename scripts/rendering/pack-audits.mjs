@@ -93,7 +93,7 @@ for(let n=single?end:58;n<=end;n++){
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
-    if(n===76||n===77){
+    if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
       assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2,key+' reverse run')
@@ -161,7 +161,7 @@ for(let n=single?end:58;n<=end;n++){
     }
     assert.equal(seen.size,96)
   }
-  if(n===76||n===77){
+  if(n>=76){
     const dir=join(base,'trials'+n)
     const load=p=>JSON.parse(readFileSync(p+'.json'))
     const verify=(file,digest)=>{
@@ -217,7 +217,7 @@ for(let n=single?end:58;n<=end;n++){
       assert.deepEqual(surfaces.flatMap(s=>s.review).sort(),row.resolved.map(r=>r.note).sort())
       for(const s of surfaces)assert.deepEqual(s.errors,[])
     }
-    if(n===77){
+    if(n>=77){
       const margin=load(join(dir,'source','margin'))
       assert.deepEqual(margin.palette,{grass:'#b1e291',sand:'#ffe793',rim:'#f7c68c',floor:'#3f9ec9'})
       assert.deepEqual(margin.results.map(r=>r.key),summary.map(r=>r.key))
@@ -241,7 +241,7 @@ for(let n=single?end:58;n<=end;n++){
         seen.add(id)
         assert.equal(shots.length,3)
         for(const [i,shot] of shots.entries()){
-          const path=join(base,'audit'+[51,76,77][i],id+'-'+(i?'hq':'classic'))
+          const path=join(base,'audit'+[51,n-1,n][i],id+'-'+(i?'hq':'classic'))
           assert.equal(shot.sha,load(path).sha)
           if(region)verify(path+'.png',shot.hash)
         }
@@ -249,6 +249,43 @@ for(let n=single?end:58;n<=end;n++){
       }
       assert.equal(seen.size,32)
       assert.equal(shore.filter(r=>r.region).length,4)
+    }
+    if(n===78){
+      const controls=join(dir,'controls.bundle')
+      const heads=execFileSync('git',['bundle','list-heads',controls],{encoding:'utf8'})
+      assert.deepEqual(heads.trimEnd().split('\n').map(line=>line.slice(0,8)).sort(),['b39d1495','b65adda4'])
+      add(controls)
+      const blades=load(join(dir,'blades'))
+      assert.deepEqual(blades.sets.map(set=>set.height),[720,1080])
+      for(const set of blades.sets){
+        assert.equal(set.rows.length,32)
+        assert.equal(set.pairs.classic.changed+set.pairs.classic.alpha,0)
+        for(const {lens,layers} of set.rows){
+          assert.equal(layers.classic51.pngSha256,layers.classic78.pngSha256,lens)
+          for(const [id,layer] of Object.entries(layers)){
+            assert.equal(layer.sha,blades.versions[id.slice(-2)])
+            if(set.height===720&&['F-medium','J-focus','E-focus'].includes(lens)&&id!=='classic78'){
+              const stem=join(base,'audit'+id.slice(-2),lens+'-'+id.slice(0,-2))
+              verify(stem+'.png',layer.pngSha256)
+            }
+          }
+        }
+      }
+      const samples=load(join(dir,'facades'))
+      for(const shot of samples.shots)verify(shot.path+'.png',shot.hash)
+      const trial=join(dir,'solar')
+      const cfg=load(join(trial,'config'))
+      verify(join(trial,'ab.mjs'),cfg.scriptHash)
+      for(const key of cfg.maps){
+        const run=load(join(trial,key))
+        for(const mode of ['classic','hq']){
+          verify(join(base,'audit77',key+'-medium-'+mode+'.png'),run.hashes[mode])
+        }
+      }
+      add(join(trial,'frames.ndjson'))
+      add(join(dir,'blade','F-medium-hq.png'))
+    }
+    if(n===77){
       const trial=join(dir,'offset')
       const results=load(join(trial,'results'))
       const textures=load(join(trial,'offsets'))
@@ -269,7 +306,7 @@ for(let n=single?end:58;n<=end;n++){
         assert(shots.every(x=>x.hash===shots[0].hash&&x.changed===0))
         verify(join(base,'audit76',key+'-medium-hq.png'),shots[0].hash)
       }
-    }else{
+    }else if(n===76){
       for(const name of ['edge','fog']){
         const trial=join(dir,name)
         const results=load(join(trial,'results'))
@@ -518,7 +555,7 @@ for(let n=single?end:58;n<=end;n++){
   collect(join(base,'audit'+n),/\.json$/)
 }
 const stem='artifacts/PetitMaker-'+(single?'':'R58-')+'R'+end+'-data'
-if(single&&end===77){
+if(single&&end>=77){
   const tool=stem+'-verify.mjs'
   writeFileSync(tool,readFileSync(new URL('./verify-packed-review.mjs',import.meta.url)))
   add(tool)

@@ -97,6 +97,131 @@ function checkSources(row,sha){
   assets.cells+=margin.total
 }
 
+// Cross-check independent 720p and native 1080p comparisons. The HD
+// manifest uses R51 for Classic and the current captures for HQ.
+function checkSamples(){
+  const report=vis('trials78/blades')
+  const hd=read('catalog-audit/native-R78')
+  const hashes=read('catalog-audit/capture-hashes-R78')
+  assert.deepEqual(report.sets.map(r=>r.height),[720,1080])
+  const totals=[]
+  for(const set of report.sets){
+    const seen=new Set()
+    const total={height:set.height,pixels:0,changed:0,newNear:0,removedNear:0}
+    for(const r of set.rows){
+      assert(!seen.has(r.lens))
+      seen.add(r.lens)
+      assert.equal(r.classic.alpha+r.classic.changed,0)
+      assert.equal(r.layers.classic51.pngSha256,r.layers.classic78.pngSha256)
+      for(const [label,layer] of Object.entries(r.layers)){
+        const round=Number(label.slice(-2)),mode=label.slice(0,-2)
+        const name=r.lens+'-'+mode
+        if(set.height===720){
+          const h=hashes.find(x=>x.name===name+'.png')
+          assert.equal(layer.pngSha256,round===51?h.original.digest:round===77?h.previous:h.current)
+        }else if(label!=='classic78'){
+          const h=hd.find(x=>x.round===round&&x.map+'-'+x.view+'-'+x.mode===name)
+          assert.equal(layer.pngSha256,h.digest)
+        }
+        assert.equal(layer.sha,report.versions[round])
+      }
+      assert.equal(r.hq.pixels,set.height*set.width)
+      for(const k of ['pixels','changed','newNear','removedNear'])total[k]+=r.hq[k]
+      assert.equal(r.hq.newNear-r.hq.removedNear,r.layers.hq78.near-r.layers.hq77.near)
+    }
+    assert.equal(seen.size,32)
+    for(const k of ['pixels','changed','newNear','removedNear'])assert.equal(total[k],set.pairs.hq[k])
+    totals.push(total)
+  }
+  const light=vis('trials78/facades')
+  assert.equal(light.shots.length,9)
+  for(const s of light.shots)assert.equal(digests.get(s.path+'.png'),s.hash)
+  assert.equal(light.samples.length,21)
+  assert(light.samples.filter(x=>x.control).every(x=>x.controlDelta===0&&x.rolledBack===x.different))
+  return totals
+}
+
+// Compare the actual lifecycle of the derived shadow target, including
+// allocations after a Classic round trip. A texture allocation on first
+// reuse is a real cost and stays visible in the original discrepancy log.
+function checkFrozenSun(){
+  const path='trials78/solar/'
+  const cfg=vis(path+'config')
+  assert.deepEqual(cfg.versions.map(v=>v.rev.slice(0,8)),['4659796f','b39d1495'])
+  assert.deepEqual([cfg.maps,cfg.pairs],['HC',8])
+  const prefix='artifacts/visual-regression/'+path
+  assert.equal(cfg.scriptHash,digests.get(prefix+'ab.mjs'))
+  assert(digests.has(prefix+'frames.ndjson'))
+  const raw=readFileSync(join(root,prefix+'frames.ndjson'),'utf8').trimEnd().split('\n').map(x=>JSON.parse(x))
+  assert.equal(raw.length,124)
+  const outputs=[]
+  const timed=['classic','bake','reuse',...Array.from({length:8},(_,j)=>'steady'+j),'recast','reuse2','steadyAfter','restore','backBake','backReuse','backStable','classicEnd']
+  const observed=timed.filter(s=>!/^steady[1-9]/.test(s))
+  for(const [offset,key] of [...cfg.maps].entries()){
+    const run=vis(path+key)
+    const frames=raw.filter(f=>f.map===key)
+    assert.deepEqual(frames,run.rows)
+    assert.equal(frames.length,(timed.length+observed.length)*2)
+    const differences=[]
+    for(const [a,seq] of [timed,observed].entries()){
+      const rows=frames.filter(f=>f.audit===Boolean(a))
+      for(const [j,phase] of seq.entries()){
+        const pair=rows.slice(2*j,2*j+2)
+        assert.deepEqual(pair.map(x=>x.i),(offset+j+a)%2?[1,0]:[0,1])
+        const classic=['classic','restore','classicEnd'].includes(phase)
+        const dirty=['bake','recast','backBake'].includes(phase)
+        const derived=['reuse','reuse2','backReuse'].includes(phase)
+        const mode=classic?'classic':'hq'
+        const shot='audit77/'+key+'-medium-'+mode
+        const stock=vis(shot)
+        const ms=[]
+        for(const f of pair){
+          assert.equal(f.phase,phase)
+          assert.equal(f.sha,cfg.versions[f.i].rev)
+          assert.equal(f.pngHash,digests.get('artifacts/visual-regression/'+shot+'.png'))
+          for(const field of ['matrix','projection','calls','triangles'])assert.deepEqual(f[field],stock[field])
+          assert.deepEqual([f.after.time,f.after.active,f.after.ready,f.after.dirty],[2,!classic,!!f.i&&!classic&&!dirty,false])
+          if(classic)assert.equal(f.after.derived,null)
+          if(!a){
+            assert(f.ms>0&&Math.abs(f.ms-f.submitMs-f.readMs)<1e-6)
+            ms[f.i]=f.ms
+            continue
+          }
+          const w=f.work
+          assert.deepEqual(w.errors,[])
+          assert.equal(w.draws.decode,Number(!!f.i&&derived))
+          assert.equal(w.decodeStatus.length,w.draws.decode)
+          assert(w.decodeStatus.every(t=>t.ok&&t.width===2048&&t.height===2048))
+          if(!classic)assert.equal(w.draws.shadow>0,dirty)
+          if(!classic&&!dirty&&!derived)assert.deepEqual([w.uploads,w.textureWrites,w.storage.length],[0,0,0])
+        }
+        if(!a)assert.deepEqual(ms,run.phases[phase])
+        else{
+          const [base,next]=pair.slice().sort((x,y)=>x.i-y.i)
+          for(const prop of ['uploads','uploadBytes','blits'])assert.deepEqual(base.work[prop],next.work[prop])
+          if(base.work.textureWrites!==next.work.textureWrites){
+            assert(['reuse','backReuse'].includes(phase))
+            assert.equal(next.work.textureWrites,base.work.textureWrites+1)
+            differences.push(key+' '+phase+' textureWrites')
+          }
+        }
+      }
+    }
+    assert.deepEqual(run.issues,differences)
+    const steady=[0,1].map(i=>Array.from({length:8},(_,j)=>run.phases['steady'+j][i]))
+    assert.deepEqual(steady,run.stable)
+    const medians=steady.map(xs=>{const v=xs.slice().sort((a,b)=>a-b);return (v[3]+v[4])/2})
+    assert.deepEqual(medians,run.medians)
+    const sum=phases=>[0,1].map(i=>phases.reduce((t,p)=>t+run.phases[p][i],0))
+    assert.deepEqual(sum(timed.slice(1,11)),run.firstSessionMs)
+    assert.deepEqual(sum(timed.slice(11,14)),run.recastCycleMs)
+    assert.equal(steady[1].filter((v,i)=>v<steady[0][i]).length,run.wins)
+    assert.equal(100*(medians[1]/medians[0]-1),run.deltaPct)
+    outputs.push({key,medians,delta:run.deltaPct,wins:run.wins,firstSession:run.firstSessionMs,recast:run.recastCycleMs,differences})
+  }
+  return outputs
+}
+
 const report=read('PetitMaker-R'+n+'-review')
 const weights=[15,20,15,15,15,8,5,4,3]
 assert.deepEqual(report.weights,weights)
@@ -139,7 +264,7 @@ for(const row of report.list){
     assert.equal(hq.sha,versions[1])
     views++
   }
-  if(n===77)checkSources(row,versions[1])
+  if(n>=77)checkSources(row,versions[1])
   const pairs='audit-pairs'+n
   const raw=vis(pairs+'/'+key)
   function measure(data,count,reverse){
@@ -192,5 +317,6 @@ for(const row of report.list){
   results.push({key,score,classic:raw.classic.median,previous:a,current:b,delta,faster,repeat})
 }
 assert.equal(views,32)
-console.log(JSON.stringify({files:digests.size,round:n,assets:n===77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
-  mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,results},null,2))
+console.log(JSON.stringify({files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
+  mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
+  samples:n===78?checkSamples():undefined,solar:n===78?checkFrozenSun():undefined,results},null,2))

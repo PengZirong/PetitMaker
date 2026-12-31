@@ -431,7 +431,7 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
-  if(n===76||n===77){
+  if(n>=76){
     if(perf){
       const timed=read(timing)
       const rows=timed.intervals.map((parts,i)=>{
@@ -445,7 +445,7 @@ for(const key of selection){
       })
       audit.intervals=timed.intervals
       audit.work=timed.work
-      if(n===77){
+      if(n>=77){
         const byOrder=(run,label)=>{
           const [before,after]=run.series
           assert.equal(run.order.length,2*before.length)
@@ -464,8 +464,8 @@ for(const key of selection){
         const groupRows=audit.order.map(({label,pairs,median,oldFirst,newFirst})=>
           line([label,pairs,...[median,oldFirst,newFirst].map(v=>(v>0?'+':'')+v.toFixed(2)+'%')]))
         paintNote+='<details><summary>先画哪一版会影响判断吗</summary>'+
-          '<p>每对分别计算 R77 相对 R76 的耗时变化，再取中位数。总表先取两版各自的中位数再计算变化，两种算法的结果可能不同。按顺序拆开后只有 4 或 6 对，供辨别波动。</p>'+
-          '<div class="scroll"><table><thead><tr><th>批次</th><th>对数</th><th>全部</th><th>先画 R76</th><th>先画 R77</th></tr></thead><tbody>'+
+          '<p>每对分别计算 R'+n+' 相对 R'+(n-1)+' 的耗时变化，再取中位数。总表先取两版各自的中位数再计算变化，两种算法的结果可能不同。按顺序拆开后只有 4 或 6 对，供辨别波动。</p>'+
+          '<div class="scroll"><table><thead><tr><th>批次</th><th>对数</th><th>全部</th><th>先画 R'+(n-1)+'</th><th>先画 R'+n+'</th></tr></thead><tbody>'+
           groupRows.join('')+'</tbody></table></div></details>'
       }
       const counts=timed.work.map((w,i)=>{
@@ -502,7 +502,7 @@ for(const key of selection){
       paintNote+='<h3>亮色区域</h3><p>上行显示红通道达到 254 或 255 的占比，下行显示亮度标准差（0.2126 R + 0.7152 G + 0.0722 B）。两项均不直接计分。</p>'+
         '<div class="scroll"><table><thead><tr><th>样区</th><th>Classic</th><th>R74</th><th>R'+(n-1)+'</th><th>R'+n+'</th></tr></thead><tbody>'+tab+'</tbody></table></div>'
     }
-    if(n===77){
+    if(n>=77){
       const margin=read(join(dir,'source','margin')).results.find(r=>r.key===key)
       assert.equal(margin.capture,ground.capture)
       assert.deepEqual(margin.coverage,{...ground.omitted,flat:ground.checked.grass+ground.checked.sand})
@@ -519,10 +519,27 @@ for(const key of selection){
       audit.shore=shore
       const tab=shore.map(({id,all,region})=>line([id,all.rgb,all.strong,all.peak,
         region?region.name+' '+region.rgb+' / '+region.pixels:'—'])).join('')
-      paintNote+='<details open><summary>同机位像素变化 · R76 与 R77</summary>'+
+      paintNote+='<details open><summary>同机位像素变化 · R'+(n-1)+' 与 R'+n+'</summary>'+
         '<p>逐像素比较 1280 × 720 原图。像素数用于检查变化范围，不直接计分。最后一列为指定区域内不同像素数与总数。</p>'+
         '<div class="scroll"><table><thead><tr><th>画面</th><th>RGB 有变化</th><th>通道差超过 6</th><th>最大差值</th><th>局部检查</th></tr></thead><tbody>'+
         tab+'</tbody></table></div></details>'
+    }
+    if(n===78){
+      const detail=read(join(dir,'blades'))
+      const rows=detail.sets.flatMap(set=>set.rows.filter(r=>r.lens.startsWith(key+'-')).map(row=>{
+        const {lens,layers,hq,classic}=row
+        assert.equal(classic.changed+classic.alpha,0)
+        assert.equal(layers.hq78.sha,inputs.sha)
+        if(set.height===720)assert.equal(hq.changed,audit.shore.find(r=>r.id===lens).all.rgb)
+        return {height:set.height,lens,near:[layers.hq77.near,layers.hq78.near],changed:hq.changed,
+          added:hq.newNear,removed:hq.removedNear,peak:hq.peak}
+      }))
+      assert.equal(rows.length,2*evidence.length)
+      audit.blades=rows
+      paintNote+='<details><summary>两种分辨率的细边与近黑点</summary>'+
+        '<p>近黑指三个通道都不超过 5。新增和消失按同坐标追踪，变化数也包含建筑受光。两种分辨率的 Classic 均与 R51 逐像素一致。</p>'+
+        '<div class="scroll"><table><thead><tr><th>机位</th><th>高度</th><th>R77 近黑</th><th>R78 近黑</th><th>新增</th><th>消失</th><th>RGB 有变化</th></tr></thead><tbody>'+
+        rows.map(r=>line([r.lens,r.height,...r.near,r.added,r.removed,r.changed])).join('')+'</tbody></table></div></details>'
     }
     if(n===77&&'HECBG'.includes(key)){
       const trial=read(join(dir,'offset','results')).find(r=>r.key===key)
