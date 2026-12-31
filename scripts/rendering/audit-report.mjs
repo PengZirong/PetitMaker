@@ -444,6 +444,13 @@ for(const key of selection){
         return line(['R'+timed.rounds[i],mid('submitMs'),mid('readMs')])
       })
       audit.intervals=timed.intervals
+      audit.work=timed.work
+      const counts=timed.work.map((w,i)=>{
+        assert.equal(w.calls,timed.calls[i])
+        assert.equal(w.triangles,timed.triangles[i])
+        return line(['R'+timed.rounds[i],w.draws,w.shadowDraws,w.blits.length,w.uploads,w.allocations,w.textureWrites,w.identical?'相同':'有差异'])
+      })
+      paintNote+='<details><summary>计时后复查一帧的 WebGL 调用</summary><p>固定时钟和机位，每版额外绘制一帧。绘制总数含最终输出，与常规场景绘制统计分开。逐字节比较该帧与计时前的 PNG。</p><div class="scroll"><table><thead><tr><th>版本</th><th>绘制</th><th>太阳阴影</th><th>缓冲区拷贝</th><th>局部上传</th><th>整块上传</th><th>纹理写入</th><th>PNG</th></tr></thead><tbody>'+counts.join('')+'</tbody></table></div></details>'
       paintNote+='<details><summary>指令提交与剩余同步耗时</summary><p>中位毫秒。提交阶段可能包含驱动等待，读回阶段包含尚未完成的工作。两个中位数不能直接相加，也不能据此推算硬件 GPU 耗时。</p><table><thead><tr><th>版本</th><th>绘制提交</th><th>同步读回</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></details>'
     }
     const dir=join(root,'trials76')

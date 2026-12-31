@@ -109,7 +109,7 @@ try{
       wins:series[index+1].filter((v,i)=>v<series[index][i]).length,
     }))
     const inspect=n>=58
-    const hq=inspect?await Promise.all(clients.map(c=>exchange(c,'bindings'))):[]
+    const hq=inspect?await Promise.all(clients.map(c=>exchange(c,n===76?'bindings-work':'bindings'))):[]
     const {stock,bindings:stockPaint}=await exchange(clients[0],{classic:count,bindings:inspect})
     let materials
     if(inspect){
@@ -135,6 +135,7 @@ try{
     assert(stock.times.every(t=>Number.isFinite(t)&&t>0))
     const classic={...stock,median:median(stock.times),sha:frames[0].sha}
     const record={key,rounds,launch:launch.map(([i])=>rounds[i]),order,series,intervals,medians,comparisons,classic,materials,
+      work:hq.map(x=>x.work),
       resources:frames.map(({memory,loadMs,switchMs})=>({memory,loadMs,switchMs})),
       sha:frames.map(f=>f.sha),calls:frames.map(f=>f.calls),triangles:frames.map(f=>f.triangles)}
     writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))

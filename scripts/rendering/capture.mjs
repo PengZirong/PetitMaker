@@ -514,7 +514,7 @@ for(const map of maps){
        return [key,{paints,colors:tint?Array.from(tint.array.subarray(0,mesh.count*tint.itemSize)):null}]
      }))
    })
-   if(request==='bindings'){
+   if(request==='bindings'||request==='bindings-work'){
      const meadow=await page.evaluate(()=>{
        const s=liveScene()
        if(!s.vegetation)throw Error('No vegetation layer in full profile')
@@ -523,7 +523,13 @@ for(const map of maps){
          [kind,{placed:b.count,visible:b.mesh.count}]))
      })
      if(process.env.CHECK_ROADS==='1')await checkRoads(mode)
-     request=await exchange({bindings:await bindings(),meadow})
+     let work
+     if(request==='bindings-work'){
+       const {default:inspectWork}=await import('./audit-work.mjs')
+       const {png:check,...events}=await page.evaluate(inspectWork)
+       work={...events,identical:check===png}
+     }
+     request=await exchange({bindings:await bindings(),meadow,work})
    }
    if(request?.classic){
      // Reuse the first editor after the interleaved HQ draws. Switching,
