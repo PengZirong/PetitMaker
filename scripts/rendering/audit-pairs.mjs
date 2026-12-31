@@ -94,12 +94,14 @@ try{
       assert.equal(f.calls,shot.calls,key+' calls')
     }
     for(const frame of frames.slice(1))assert.deepEqual({...frames[0].profile,remodel:false},frame.profile)
-    const series=rounds.map(()=>[]),order=[]
+    const series=rounds.map(()=>[]),intervals=rounds.map(()=>[]),order=[]
     for(let i=0;i<count;i++)for(const slot of orders[(i+j+Number(reverse))%orders.length]){
-      const {ms}=await exchange(clients[slot],'draw')
+      const {ms,submitMs,readMs}=await exchange(clients[slot],'draw')
       assert(Number.isFinite(ms)&&ms>0)
       order.push(rounds[slot])
+      assert(submitMs>=0&&readMs>=0&&Math.abs(ms-submitMs-readMs)<1e-6)
       series[slot].push(ms)
+      intervals[slot].push({submitMs,readMs})
     }
     const medians=series.map(median)
     const comparisons=rounds.slice(1).map((version,index)=>({
@@ -132,7 +134,7 @@ try{
     assert.equal(stock.times.length,count)
     assert(stock.times.every(t=>Number.isFinite(t)&&t>0))
     const classic={...stock,median:median(stock.times),sha:frames[0].sha}
-    const record={key,rounds,launch:launch.map(([i])=>rounds[i]),order,series,medians,comparisons,classic,materials,
+    const record={key,rounds,launch:launch.map(([i])=>rounds[i]),order,series,intervals,medians,comparisons,classic,materials,
       resources:frames.map(({memory,loadMs,switchMs})=>({memory,loadMs,switchMs})),
       sha:frames.map(f=>f.sha),calls:frames.map(f=>f.calls),triangles:frames.map(f=>f.triangles)}
     writeFileSync(join(root,key+'.json'),JSON.stringify(record,null,2))

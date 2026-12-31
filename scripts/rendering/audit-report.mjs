@@ -432,6 +432,20 @@ for(const key of selection){
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
   if(n===76){
+    if(perf){
+      const timed=read(timing)
+      const rows=timed.intervals.map((parts,i)=>{
+        assert.equal(parts.length,timed.series[i].length)
+        for(const [j,{submitMs,readMs}] of parts.entries())assert(Math.abs(timed.series[i][j]-submitMs-readMs)<1e-6)
+        const mid=k=>{
+          const xs=parts.map(p=>p[k]).sort((a,b)=>a-b)
+          return ((xs[xs.length/2-1]+xs[xs.length/2])/2).toFixed(2)
+        }
+        return line(['R'+timed.rounds[i],mid('submitMs'),mid('readMs')])
+      })
+      audit.intervals=timed.intervals
+      paintNote+='<details><summary>指令提交与剩余同步耗时</summary><p>中位毫秒。提交阶段可能包含驱动等待，读回阶段包含尚未完成的工作。两个中位数不能直接相加，也不能据此推算硬件 GPU 耗时。</p><table><thead><tr><th>版本</th><th>绘制提交</th><th>同步读回</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></details>'
+    }
     const dir=join(root,'trials76')
     const inputs=read(join(dir,'source','summary')).find(s=>s.key===key)
     assert.equal(inputs.sha,evidence[0].versions[1])

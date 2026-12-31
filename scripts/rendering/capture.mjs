@@ -479,15 +479,20 @@ for(const map of maps){
    }
    let request=await exchange({ready:map})
    while(request==='draw'){
-     const ms=await page.evaluate(()=>{
+     const sample=await page.evaluate(()=>{
        const s=liveScene(),g=s.renderer.getContext()
        if(g.isContextLost()||s.streamTime.value!==2||s.lite)throw Error('Invalid timing state')
        const start=performance.now()
        s.renderFrame()
+       // Submission may itself block on the driver. The second interval
+       // is the remaining time through readback, not a GPU timer.
+       const submitted=performance.now()
        g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4))
-       return performance.now()-start
+       const end=performance.now()
+       if(g.isContextLost())throw Error('Context lost during readback')
+       return {ms:end-start,submitMs:submitted-start,readMs:end-submitted}
      })
-     request=await exchange({ms})
+     request=await exchange(sample)
    }
    // Read the live material bindings only after the last timed draw. A
    // matching vertex stream cannot detect an unexpected texture or tint.
