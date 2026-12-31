@@ -683,10 +683,46 @@ async function checkTerrace(){
 // The visual checks below use archived PNG bytes, not the JPEGs shown
 // in the HD gallery or the labels in the HTML.
 // Recheck the two cost experiments separately from the production series.
+// The display image starts at the top left. Native GL readback starts at
+// the bottom left. Reverse the scan lines, retaining the PNG alpha values.
+function verifyTiles(path,key,shot){
+  const {tiles,released,sha,map}=vis(path+key+'-tiles')
+  assert.deepEqual([map,sha,tiles.phase,tiles.errors],[key,shot.sha,'hq',[]])
+  assert.deepEqual(released,{phase:'restored',errors:[],detached:true,deleted:true,released:true})
+  const {source:a,target:b,depth:d,stages}=tiles
+  assert.notEqual(a.uuid,b.uuid)
+  assert.deepEqual([a.format,a.type,a.width,a.height,b.format,b.type,b.width,b.height],
+    [1023,1009,2048,2048,1023,1015,1026,1026])
+  assert.equal(d.lanes,4*b.width*b.height)
+  assert.equal(d.outside,0)
+  assert(d.tolerance===2**-22 && d.maxAbs>=0 && d.maxAbs<=d.tolerance && d.maximum>d.minimum)
+  const raw=rgba('artifacts/visual-regression/'+path+key+'-medium-hq')
+  const digest=createHash('sha256')
+  for(let y=719;y>=0;y--)digest.update(raw.subarray(offset(0,y),offset(1280,y)))
+  assert.equal(digest.digest('hex'),stages[0].rgba)
+  assert.deepEqual(stages.map(s=>s.name),['stable','rebake','reuse'])
+  assert.match(stages[0].shadow,/^[a-f0-9]{64}$/)
+  assert.match(stages[0].tiles,/^[a-f0-9]{64}$/)
+  for(const [i,s] of stages.entries()){
+    const enabled=i!==1
+    assert.deepEqual([s.ready,s.casters>0,s.decodes,s.tiles],[enabled,!enabled,+(i===2),enabled?stages[0].tiles:null])
+    assert.deepEqual([s.triangles,s.calls,s.ordered.length],[shot.triangles,shot.calls,shot.calls])
+    for(const k of ['rgba','shadow','ordered','receivers','linked'])assert.deepEqual(s[k],stages[0][k])
+    assert(s.receivers>0 && s.receivers<=s.linked)
+    assert.equal(s.programs.reduce((x,p)=>x+p.draws,0),s.linked)
+    assert.equal(s.programs.reduce((x,p)=>x+p.receivers,0),s.receivers)
+    for(const p of s.programs)assert.deepEqual([p.active,p.bound,p.source],[enabled,enabled,true])
+  }
+  return {key,receivers:stages[0].receivers,depth:d.maxAbs,values:d.lanes,bytes:4*d.lanes}
+}
+
 async function checkRenderingTrials(){
   const base='trials'+n+'/probes/',prefix='artifacts/visual-regression/'
   const experiments={}
-  const cases=n===83?[
+  const cases=n===84?[
+    ['edge','0247363c','LKCFD','LKCD'],['shade','6d746027','DCH','DCH'],
+    ['depth','f45cfc99','EJCDK','ECD'],['fallsc','54581e02','K','K']
+  ]:n===83?[
     ['bough','11cd0e2c','CGJ','CGJ'],['cost','e3d750c8','KHAD','KHAD']
   ]:n===81?[
     ['cost','321806e9','DFKL','DKL'],['perf','7b215584','CFGIK','CFK']
@@ -701,11 +737,27 @@ async function checkRenderingTrials(){
       const paths=['audit'+(n-1)+'/'+name,path+name]
       const shots=paths.map(vis)
       assert.deepEqual(row.versions,shots.map(s=>s.sha))
-      assert.deepEqual(row.versions.map(s=>s.slice(0,8)),[n===81?'fe2bc041':n===82?'36febe64':'886ac645',revision])
+      assert.deepEqual(row.versions.map(s=>s.slice(0,8)),[n===81?'fe2bc041':n===82?'36febe64':n===83?'886ac645':'dea2e756',revision])
       assert.deepEqual(row.hashes,paths.map(s=>digests.get(prefix+s+'.png')))
-      if(['eaves','shoal','bough'].includes(arm))assert.notEqual(row.hashes[0],row.hashes[1])
-      else assert.equal(row.hashes[0],row.hashes[1])
-      for(const field of ['map','time','objects','matrix','projection','triangles','renderer','width','height']){
+      if(['eaves','shoal','bough','fallsc'].includes(arm))assert.notEqual(row.hashes[0],row.hashes[1])
+      else if(arm!=='depth')assert.equal(row.hashes[0],row.hashes[1])
+      if(n===84){
+        for(const field of ['view','mode','trees','lite','profile','replacements'])assert.deepEqual(shots[0][field],shots[1][field])
+        assert.deepEqual(shots[1].replacements,[])
+        if(arm==='edge'||arm==='shade'){
+          const check=surfaces(84,key,revision,vis(path+key+'-sources'))
+          assert.deepEqual(check,surfaces(83,key,'dea2e756'))
+        }
+        if(arm==='shade')(experiments.tiles??=[]).push(verifyTiles(path,key,shots[1]))
+      }
+      if(arm==='edge'){
+        const guess=shots[0].edgeStudy
+        const sum=guess.rejected.reduce((t,r)=>t+r.triangles,0)
+        assert.equal(guess.predictedSavedTriangles,sum)
+        assert.equal(guess.groups.reduce((t,r)=>t+r.trianglesPerInstance*r.delta,0),sum)
+        assert.equal(shots[0].triangles-shots[1].triangles,sum)
+      }else assert.equal(shots[0].triangles,shots[1].triangles)
+      for(const field of ['map','time','objects','matrix','projection','renderer','width','height']){
         assert.deepEqual(shots[0][field],shots[1][field],key+' '+field)
       }
       assert.equal(row.triangles,shots[1].triangles)
@@ -1061,6 +1113,117 @@ function checkLeafWater(){
   return {history,crops,weather,doorLight}
 }
 
+// Capture the preselected roof, hillside and foreground samples as measured
+// values rather than judging image quality by the number of changed pixels.
+function daylightRegions(versions){
+  const regions={
+    'E-medium':{houseLeft:[381,104,487,190],houseRight:[518,128,624,202],rearTurf:[654,98,828,157],
+      step:[575,248,644,324],bridge:[643,373,828,442],nearRoof:[907,532,1068,606]},
+    'E-focus':{grass:[526,19,722,69],step:[535,283,637,442],path:[443,494,803,557]},
+    'E-side':{turf:[344,46,665,99],entrance:[792,439,970,541]},
+    'C-medium':{pink:[436,109,590,173],shade:[657,186,706,226],foreground:[752,432,927,543],path:[611,525,689,562]},
+    'D-medium':{pier:[800,46,1109,144],crest:[422,198,619,245],umbrella:[120,385,251,498],tree:[753,378,824,422]},
+    'J-focus':{door:[880,105,998,166],sign:[490,292,550,311],counter:[884,308,944,353],
+      garden:[360,606,791,677],cross:[120,424,950,489],junction:[480,535,715,687]},
+    'K-focus':{lip:[777,260,786,273],line:[782,275,784,285],bridge:[607,586,765,638]}
+  }
+  const rows=[]
+  for(const [lens,boxes] of Object.entries(regions)){
+    const paths=['audit83','trials84/probes/depth','audit84'].map(d=>d+'/'+lens+'-hq')
+    const frames=paths.map(vis),data=paths.map(p=>rgba('artifacts/visual-regression/'+p))
+    assert.deepEqual([frames[0].sha,frames[2].sha],versions)
+    assert.equal(frames[1].sha.slice(0,8),'f45cfc99')
+    for(const f of frames){
+      assert.deepEqual(f.replacements,[])
+      for(const field of ['time','profile','matrix','projection','objects','renderer','map','view','trees']){
+        assert.notEqual(f[field],undefined)
+        assert.deepEqual(f[field],frames[0][field])
+      }
+    }
+    for(const [label,box] of Object.entries(boxes)){
+      const [left,top,right,bottom]=box,count=(right-left)*(bottom-top)
+      const values=data.map(buf=>{
+        let sum=0,total=0,changed=0
+        for(let y=top;y<bottom;y++)for(let i=offset(left,y);i<offset(right,y);i+=4){
+          if(buf.readUIntBE(i,3)!==data[0].readUIntBE(i,3))changed++
+          const v=.299*buf[i]+.587*buf[i+1]+.114*buf[i+2]
+          sum+=v
+          total+=v*v
+        }
+        const mean=sum/count
+        return {changed,mean:+mean.toFixed(3),sd:+Math.sqrt(Math.max(0,total/count-mean*mean)).toFixed(3)}
+      })
+      if(lens==='J-focus' && label!=='door')assert(values.every(v=>!v.changed))
+      rows.push({lens,label,box,values})
+    }
+  }
+  return rows
+}
+
+// Confirm the three isolated cascade trials and recompute every spatial
+// measurement independently, directly from the captured RGBA scans.
+function checkStreams(){
+  const base='trials84/probes/',prefix='artifacts/visual-regression/'
+  const history={},doorLight=[],crops=[],data=vis('trials84/effects')
+  const versions=vis('audit-board84/K').evidence[0].versions
+  assert.equal(versions[0].slice(0,8),'dea2e756')
+  for(const key of 'ABCDEFGHIJKL'){
+    const current=surfaces(84,key,versions[1].slice(0,8))
+    assert.deepEqual(current,surfaces(83,key,'dea2e756'),key+' vs R83')
+    history[key]=current
+  }
+  const dirs=['audit51/','audit83/',base+'falls/',base+'fallsb/',base+'fallsc/','audit84/']
+  const areas=[
+    ['focus','lip',777,260,786,273],['focus','line',782,275,783,285],
+    ['focus','area',778,274,790,285],['focus','foam',775,285,791,310],
+    ['focus','upper',580,113,815,141],['focus','bridge',607,586,765,638],
+    ['medium','area',840,315,851,329],['side','area',920,330,935,349],
+    ['focus','transition',777,265,790,275]
+  ]
+  assert.deepEqual([data.round,data.rows.length],[84,areas.length])
+  const cache=new Map()
+  const round=v=>Math.round(1000*v)/1000
+  for(const [j,[view,kind,...box]] of areas.entries()){
+    const lens='K-'+view,row=data.rows[j]
+    const paths=dirs.map((dir,i)=>dir+lens+(i?'-hq':'-classic'))
+    assert.deepEqual([row.lens,row.kind,row.box,row.frames.map(f=>f.stem)],[lens,kind,box,paths])
+    if(!cache.has(lens))cache.set(lens,paths.map(path=>rgba(prefix+path)))
+    const shots=paths.map(vis),frames=cache.get(lens)
+    assert.deepEqual(shots.map(s=>s.sha.slice(0,8)),['e2a582f6','dea2e756','952322bb','ef661343','54581e02',versions[1].slice(0,8)])
+    assert.deepEqual([shots[1].sha,shots[5].sha],versions)
+    for(const [i,shot] of shots.entries()){
+      const raw=frames[i],f=row.frames[i]
+      assert.equal(digests.get(prefix+f.stem+'.png'),f.hash)
+      assert.equal(f.sha,shot.sha)
+      assert.deepEqual(shot.replacements,[])
+      for(const key of ['map','view','matrix','projection','renderer','time','width','height','objects','trees','lite',
+        ...(i?['profile']:[]),...(i>1&&i<5?['calls','triangles']:[])]){
+        assert.notEqual(shot[key],undefined)
+        assert.deepEqual(shot[key],shots[1][key],lens+' '+key)
+      }
+      compare(frames[1],raw,{box,count:f.changed})
+      if(['upper','bridge'].includes(kind)&&i>=2&&i<=4)assert.equal(f.changed,0)
+      const [l,t,r,b]=box,rows=[]
+      let peak=-1,position,total=0
+      const light=k=>raw[k]*.299+raw[k+1]*.587+raw[k+2]*.114
+      for(let y=t;y<b;y++){
+        let sum=0
+        for(let x=l;x<r;x++){
+          const step=Math.abs(light(offset(x+1,y))-light(offset(x,y)))
+          if(step>peak){peak=step;position=[x,y]}
+          total+=step
+          sum+=step
+        }
+        rows.push(round(sum/(r-l)))
+      }
+      assert.deepEqual([f.mean,f.max,f.position,f.rows],[round(total/((b-t)*(r-l))),round(peak),position,rows])
+    }
+    crops.push({lens,kind,box,label:row.label,values:row.frames.map(f=>[f.mean,f.max,f.changed])})
+  }
+  const weather=checkMarketWeather(base,doorLight)
+  return {history,crops,weather,doorLight,depth:daylightRegions(versions)}
+}
+
 const report=read('PetitMaker-R'+n+'-review')
 const weights=[15,20,15,15,15,8,5,4,3]
 assert.deepEqual(report.weights,weights)
@@ -1172,7 +1335,7 @@ for(const row of report.list){
   // with the order reversed regardless of the first R81 timing.
   // Repeat the four R81 maps with mixed timing evidence, plus the slower wet sand control.
   // R83 also repeats the six regressions seen in both orders at R82 plus the other three scenes in the two trials.
-  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))
+  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84
   assert.equal(existsSync(join(root,'artifacts/visual-regression/'+extra+'.json')),retry)
   let repeat=null
   if(retry){
@@ -1187,5 +1350,5 @@ if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+
 console.log(JSON.stringify({challenges:n>=82?challenges:undefined,files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
   mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
   samples:n>=78?checkSamples(report):undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,
-  terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():n===82?checkCoastAndPorches():n===83?checkLeafWater():undefined,
-  trials:(n===81||n===82||n===83)?await checkRenderingTrials():undefined,results},null,2))
+  terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():n===82?checkCoastAndPorches():n===83?checkLeafWater():n===84?checkStreams():undefined,
+  trials:(n===81||n===82||n===83||n===84)?await checkRenderingTrials():undefined,results},null,2))

@@ -60,6 +60,8 @@ const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
 mkdirSync(out,{recursive:true})
 // A video pass can be restricted to one view in a longer stills run.
+const auditTiles=process.env.CHECK_SUN_TILES==='1'?(await import('./audit-sun-tiles.mjs')).default:null
+if(auditTiles && process.env.CHECK_SOURCE!=='1')throw Error('Run shadow verification in the separate source pass')
 const inspectSource=process.env.CHECK_SOURCE==='1'?(await import('./audit-source-surfaces.mjs')).default:null
 if(inspectSource && (views!=='medium'||process.env.MODES!=='classic,hq'||process.env.INTERLEAVE||process.env.VIDEO_SECONDS))
  throw Error('Use an isolated medium classic,hq replay for source surfaces')
@@ -617,11 +619,17 @@ for(const map of maps){
    if(request!=='next')throw Error('Unexpected controller message')
  }
  if(inspectSource&&mode==='hq'){
+   const tiles=auditTiles?await page.evaluate(auditTiles,{phase:'hq'}):null
    await page.evaluate(()=>store.getState().setHighQualityPreview(false))
    await page.waitForFunction(()=>!liveScene().original.length)
    const {png:archive,...restored}=await snapshot(1)
    if(JSON.stringify([restored.matrix,restored.projection])!==pose)throw Error('Classic restore pose')
    surfaces.push(await page.evaluate(inspectSource,{phase:'restored'}))
+   if(auditTiles){
+     const released=await page.evaluate(auditTiles,{phase:'restored'})
+     writeFileSync(out+'/'+map+'-tiles.json',JSON.stringify({sha,map,tiles,released}))
+     console.log('SUN_TILES',map,tiles.errors,released.errors)
+   }
    const before=readFileSync(out+'/'+map+'-medium-classic.png')
    const identical=before.equals(Buffer.from(archive.split(',')[1],'base64'))
    writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))

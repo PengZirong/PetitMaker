@@ -96,7 +96,7 @@ for(let n=single?end:58;n<=end;n++){
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key)),key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84,key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -268,22 +268,32 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n===81||n===82||n===83){
+    if(n===81||n===82||n===83||n===84){
       const trial=join(dir,'probes')
       for(const key of 'ABCDEFGHIJKL')add(join(base,'trials'+(n-1),'source',key+'-sources.json'))
       const heads=execFileSync('git',['bundle','list-heads',join(trial,'candidates.bundle')],{encoding:'utf8'})
       assert.deepEqual(heads.trim().split('\n').map(s=>s.slice(0,8)).sort(),
+        n===84 ? ['0247363c','54581e02','6d746027','952322bb','ef661343','f45cfc99'] :
         n===83 ? ['11cd0e2c','e3d750c8'] :
         n===82 ? ['9539e18f','a9689328','bf99595a'] : ['321806e9','4220bacd','66d0e8e3','7b215584','83251a5c','d198bc92'])
       add('artifacts/PetitMaker-R'+n+'-effects.html')
       // Include every control, even when the crop comparison uses a
       // different camera or the batch classifier left the scene untouched.
       if(n===83)collect(join(trial,'control'),/\.json$/)
-      const arms=n===83?['bough','cost']:n===81?['cost','perf']:['shoal','eaves','fast']
+      const arms=n===84?['edge','shade','depth','fallsc']:n===83?['bough','cost']:n===81?['cost','perf']:['shoal','eaves','fast']
       for(const arm of arms){
         for(const {png,hashes} of load(join(trial,arm,'results'))){
           verify(join(base,'audit'+(n-1),png),hashes[0])
           verify(join(trial,arm,png),hashes[1])
+        }
+      }
+      if(n===84){
+        for(const lens of ['E-medium','E-focus','E-side','C-medium','D-medium','J-focus','K-focus']){
+          for(const dir of ['audit83','trials84/probes/depth','audit84']){
+            const stem=join(base,dir,lens+'-hq')
+            add(stem+'.png')
+            add(stem+'.json')
+          }
         }
       }
       // Bind the separate video players to their frame logs and actual MP4s.
