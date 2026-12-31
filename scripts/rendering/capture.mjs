@@ -565,6 +565,10 @@ for(const map of maps){
      })
      request=await exchange(sample)
    }
+   if(request?.pan){
+     const {default:samplePan}=await import('./audit-pan.mjs')
+     while(request?.pan)request=await exchange(await page.evaluate(samplePan,request.pan))
+   }
    // Read the live material bindings only after the last timed draw. A
    // matching vertex stream cannot detect an unexpected texture or tint.
    const bindings=()=>page.evaluate(()=>{

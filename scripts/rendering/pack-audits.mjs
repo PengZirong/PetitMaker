@@ -92,11 +92,12 @@ for(let n=single?end:58;n<=end;n++){
     add(join(base,'audit-board'+n,key+'.json'))
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
+    if(n===85)add(join(pairs,key+'-pan.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84,key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n===85,key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -268,11 +269,21 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n===81||n===82||n===83||n===84){
+    if(n>=81&&n<=85){
       const trial=join(dir,'probes')
       for(const key of 'ABCDEFGHIJKL')add(join(base,'trials'+(n-1),'source',key+'-sources.json'))
       const heads=execFileSync('git',['bundle','list-heads',join(trial,'candidates.bundle')],{encoding:'utf8'})
-      assert.deepEqual(heads.trim().split('\n').map(s=>s.slice(0,8)).sort(),
+      const commits=new Set(heads.trim().split('\n').map(s=>s.split(' ')[0]))
+      if(n===85){
+        // Keep unselected probes and independent controls, including evidence
+        // outside the selected crops and any unsampled views.
+        assert(commits.size>0)
+        for(const entry of readdirSync(dir,{recursive:true,withFileTypes:true})){
+          if(entry.isDirectory())continue
+          assert(entry.isFile(),entry.name+' unexpected trial link or device')
+          add(join(entry.parentPath,entry.name))
+        }
+      }else assert.deepEqual(heads.trim().split('\n').map(s=>s.slice(0,8)).sort(),
         n===84 ? ['0247363c','54581e02','6d746027','952322bb','ef661343','f45cfc99'] :
         n===83 ? ['11cd0e2c','e3d750c8'] :
         n===82 ? ['9539e18f','a9689328','bf99595a'] : ['321806e9','4220bacd','66d0e8e3','7b215584','83251a5c','d198bc92'])
@@ -280,8 +291,22 @@ for(let n=single?end:58;n<=end;n++){
       // Include every control, even when the crop comparison uses a
       // different camera or the batch classifier left the scene untouched.
       if(n===83)collect(join(trial,'control'),/\.json$/)
-      const arms=n===84?['edge','shade','depth','fallsc']:n===83?['bough','cost']:n===81?['cost','perf']:['shoal','eaves','fast']
+      const arms=n===85?readdirSync(trial).filter(arm=>{
+        const f=join(trial,arm,'results')
+        if(!existsSync(f+'.json'))return false
+        const rows=load(f)
+        return Array.isArray(rows)&&rows.some(r=>r.png&&r.versions&&Array.isArray(r.hashes))
+      }):n===84?['edge','shade','depth','fallsc']:n===83?['bough','cost']:n===81?['cost','perf']:['shoal','eaves','fast']
       for(const arm of arms){
+        if(n===85){
+          const folder=join(trial,arm)
+          for(const file of readdirSync(folder)){
+            if(!/^[A-L]-(medium|focus|side|player)-hq[.]png$/.test(file))continue
+            const probe=load(join(folder,file.slice(0,-4)))
+            assert(commits.has(probe.sha),file+' candidate revision')
+            add(join(base,'audit84',file))
+          }
+        }
         for(const {png,hashes} of load(join(trial,arm,'results'))){
           verify(join(base,'audit'+(n-1),png),hashes[0])
           verify(join(trial,arm,png),hashes[1])
@@ -317,6 +342,8 @@ for(let n=single?end:58;n<=end;n++){
           add(stem+'.json')
         }
       }
+      if(n===85)add(join(base,'audit84','D-player-hq.png'))
+      if(n===85)for(const r of [84,85])add(join(base,'audit'+r,'J-focus-hq.png'))
       for(const {mode,hashes} of load(join(trial,'weather','stats'))){
         for(const [i,version] of [n-1,n].entries()){
           verify(join(trial,'weather',String(version),'J-focus-'+mode+'.png'),hashes[i])

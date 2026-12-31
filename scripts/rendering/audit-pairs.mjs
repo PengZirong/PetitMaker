@@ -119,6 +119,24 @@ try{
       from:rounds[index],to:version,changePct:100*(medians[index+1]/medians[index]-1),
       wins:series[index+1].filter((v,i)=>v<series[index][i]).length,
     }))
+    if(process.env.CHECK_PAN==='1'){
+      assert.equal(rounds.length,2)
+      const framesByVersion=[[],[]],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
+      const sequence=[]
+      for(const [i,pan] of steps.entries()){
+        for(const slot of orders[(i+offset)%2]){
+          sequence.push(rounds[slot])
+          const sample=await exchange(clients[slot],{pan})
+          assert.equal(sample.dx,pan)
+          assert(sample.ms>0&&Math.abs(sample.ms-sample.submitMs-sample.readMs)<1e-6)
+          framesByVersion[slot].push(sample)
+        }
+        const [a,b]=framesByVersion.map(values=>values[i])
+        for(const field of ['matrix','projection','calls'])assert.deepEqual(a[field],b[field])
+      }
+      // Preserve any differences for review, including failed candidate images.
+      writeFileSync(join(root,key+'-pan.json'),JSON.stringify({key,rounds,sha:frames.map(f=>f.sha),steps,sequence,framesByVersion},null,2))
+    }
     const inspect=n>=58
     const hq=inspect?await Promise.all(clients.map(c=>exchange(c,n>=76?'bindings-work':'bindings'))):[]
     const {stock,bindings:stockPaint}=await exchange(clients[0],{classic:count,bindings:inspect})
