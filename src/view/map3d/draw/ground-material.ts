@@ -85,7 +85,8 @@ const sideReturn = /* glsl */ `
     float exposed = wall*(1.-grassShare);
     if (exposed > 0.) {
       vec3 groundLight = hemisphereLights[0].groundColor;
-      vec3 returnFlux = directionalLights[0].color * groundLight * groundLight;
+      vec3 sunBounce = directionalLights[0].color * groundLight * groundLight;
+      vec3 returnFlux = sunBounce;
       // A sunlit landing also reflects the sky onto the cut. Avoid
       // squaring that term through the warm lower hemisphere: doing so
       // suppresses almost all the blue in the pale sediment seam.
@@ -95,6 +96,16 @@ const sideReturn = /* glsl */ `
       float daylight = (1.-uSceneStyle.y)*smoothstep(.66,2.28,directionalLights[0].color.g);
       returnFlux *= altitude*(1.44-.39*sideSun + daylight*(.75-.14*sideSun));
       returnFlux += (.079 + .415*altitude*daylight)*hemisphereLights[0].skyColor;
+      // On a dry cut, separate the sky radiance missing from the
+      // landing bounce from the warm light reflected by the ground.
+      // Move part of the broad sky fill into those two lobes. Both
+      // still come from the live lights, before the tier pigment.
+      if (cutExposure > 0. && uSceneStyle.x > .5 && directionalLights[0].color.g > 2.20) {
+        vec3 skyLight = hemisphereLights[0].skyColor;
+        vec3 openSky = max(vec3(0.),skyLight-1.15*directionalLights[0].color*groundLight);
+        returnFlux += altitude*daylight*(.42*sunBounce + 1.05*openSky - .27*skyLight);
+        returnFlux *= mix(1.,cutExposure,daylight);
+      }
       reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux * (landGain*exposed);
     }
   }
