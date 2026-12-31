@@ -93,7 +93,12 @@ for(let n=single?end:58;n<=end;n++){
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
     if(n===85||n===86)add(join(pairs,key+'-pan.json'))
-    if(n===86)add(join(pairs,key+'-settle.json'))
+    if(n===86){
+      add(join(pairs,key+'-settle.json'))
+      for(const path of [pairs,retry])for(const rev of [85,86]){
+        add(join(path,'R'+rev,key+'-medium-hq.json'))
+      }
+    }
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
     if(n>=76){
       checkPairWork(raw,raw,8)

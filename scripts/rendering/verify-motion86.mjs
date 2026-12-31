@@ -98,7 +98,24 @@ export function checkMotion86({vis,rgba},options={}){
     const wins=raw.series[1].filter((x,i)=>x<raw.series[0][i]).length
     const changePct=100*(medians[1]/medians[0]-1)
     assert.deepEqual(raw.comparisons,[{from:85,to:86,changePct,wins}])
-    return {classic:raw.classic.median,medians,wins,changePct,calls:raw.calls}
+    const result={classic:raw.classic.median,medians,wins,changePct,calls:raw.calls}
+    if(!trial){
+      // Retain both orders separately. With 8 or 12 observations both
+      // nearest-rank percentiles are maxima, not robust tail estimates.
+      assert.equal(raw.resources.length,2)
+      result.profiles=ids.map((id,i)=>{
+        const record=lookup(path+'R'+id+'/'+key+'-medium-hq')
+        fields(record,frames[i],[...fixedShots,'sha'],key+' timing capture R'+id)
+        const {memory,loadMs,switchMs,triangles}=record
+        assert.deepEqual(raw.resources[i],{memory,loadMs,switchMs})
+        assert(int(loadMs)&&int(switchMs)&&int(memory.geometries,1)&&int(memory.textures,1))
+        const sorted=raw.series[i].slice().sort((a,b)=>a-b)
+        return {id,memory,loadMs,switchMs,triangles,count,
+          fps:1000*count/sorted.reduce((a,b)=>a+b,0),
+          p95:sorted[Math.ceil(.95*count)-1],p99:sorted[Math.ceil(.99*count)-1]}
+      })
+    }
+    return result
   }
   function groupStats(group){
     return {ms:sum(group,f=>f.ms),writes:sum(group,f=>f.writes),bytes:sum(group,f=>f.indexBytes)}
