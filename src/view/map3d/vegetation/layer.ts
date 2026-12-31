@@ -66,7 +66,7 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   ${broadleaf ? /* glsl */ `
   vec3 vPlanes = vRelief.xyz;
   float vFoliage = vRelief.w;
-  vec3 vLeafPaint = vec3(vCrown.x,0.,vCrown.y);
+  vec3 vLeafPaint = vec3(vCrown.x,0.,abs(vCrown.y));
   vec3 vTreeLight = vec3(vCrown.z,0.,vCrown.w);
   ` : ''}
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
@@ -133,6 +133,14 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   float underside = (1.-smoothstep(.225,.71,skyFraction)) * vLeafPaint.z;
   float openings = .68+.32*smoothstep(.42,1.26,paintLight);
   float transmission = mix(1.,(.26+.32*shelter)*openings,underside);
+  ${broadleaf ? /* glsl */ `
+  // The filtered red channel tends towards .535 at distance. Sharpen
+  // the exposed lip against its fold, attenuating transmission only
+  // inside creases. Fruit and bark have zero weight.
+  float foldGain = max(0.,-vCrown.y) * clamp(1.35*(shade.r-.535),-.23,.085);
+  paintLight *= 1.+foldGain;
+  transmission *= 1.+min(0.,foldGain);
+  ` : ''}
 `;
 
 const snowDeposit = /* glsl */ `
@@ -171,7 +179,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 33 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 34 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -280,7 +288,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           // upper and lower fans in opposite directions about 73% of the
           // tree height (aFlex = .092 * heightFraction²), even in still air.
           vec2 tilt = .24*opening;
-          site.y += dot(position.xz,tilt);
+          // The light tile puts its projecting lip at positive V. Hang
+          // that lip below the fold on both vertical projections. The
+          // upward XZ projection and all three sample scales stay intact.
+          site.y = -(site.y + dot(position.xz,tilt));
           site.xz -= tilt*(10.*aFlex-.49);
           // Prefer the projection facing the bough. At sloping edges
           // three unrelated folds otherwise average to a smooth patch.
@@ -307,8 +318,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           // Taper out by 85% of rest height even in still air.
           float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));
           if (aLeafPaint.y < -1.5) {
-            // Orchard shoulders share the existing gap response.
-            overhang = lowLeaf*(1.-.28*gap);
+            // The inverted folds reveal more of the lower orchard shelf.
+            // Temper that bounce underneath the next lobe, tapering to
+            // zero at the crown. Keep the sky-facing gaps in the same place.
+            overhang = lowLeaf*(1.-.28*gap)*(1.+.20*(1.-tier));
           } else {
             // Fans already have a shaded lip. Cast the upper fan onto
             // the exposed shelf beneath it, fading on the underside.
@@ -358,6 +371,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
       vCrown = vec4(vLeafPaint.xz,vTreeLight.xz);
+      // Only the ginkgo and orchard families hang their folds downward.
+      // Family is constant per mesh and weather is uniform, so the sign
+      // cannot cancel across a face. Keep the original weight in abs(y).
+      if (aLeafPaint.y < -.5 && uCrownSun.y > 0. && uSnowDust == 0.) vCrown.y = -vCrown.y;
       ` : ''}
       ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {

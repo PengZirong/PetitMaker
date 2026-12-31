@@ -4,6 +4,7 @@ import { makeState } from '../../_support/map-state';
 import { defaultProfile, readProfile } from '../../../state/display/render-profile';
 import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 import { modelGeometry } from '../../../view/map3d/models/build-model';
+import { crownLight, leafPaint } from '../../../view/map3d/vegetation/leaves';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
 import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
 import { createProximityFade, ensureFadeRadius } from '../../../view/map3d/draw/proximity-fade';
@@ -350,17 +351,19 @@ it('shades the lower ginkgo fans without changing the crown top, wood, motion or
   generic.dispose();
 });
 
-it('separates leaf projections without pulling fruit or wood into a tilted triangle', async () => {
+it.each(['full','lite'] as const)('separates %s leaf projections without pulling fruit or wood into a tilted triangle', async quality => {
   const ids = ['tree-ginkgo','tree-apple','tree-mango','tree-plum'];
   await loadModels(ids);
   for (const id of ids) {
-    const tree = catalogTree(modelGeometry(id)!,id);
+    const tree = catalogTree(modelGeometry(id,quality)!,id);
     const paint = tree.getAttribute('aLeafPaint'), color = tree.getAttribute('color');
     const light = tree.getAttribute('aTreeLight'), axis = tree.getAttribute('aCrownAxis');
     const flex = tree.getAttribute('aFlex');
     const pigments = new Set<number>(), pigment = new THREE.Color();
+    const families = new Set<number>();
     let improved = 0, mixed = 0, lower = 0, upper = 0, minWeight = Infinity;
     for (let i = 0; i < paint.count; i++) {
+      families.add(paint.getY(i));
       // A mixed triangle could interpolate a fruit or trunk UV into
       // the daylight tilt even if the vertex selector excluded it.
       const leaf = paint.getZ(i) > 0 && light.getY(i) === 0 &&
@@ -380,6 +383,8 @@ it('separates leaf projections without pulling fruit or wood into a tilted trian
       lower = Math.min(lower,offset);
       upper = Math.max(upper,offset);
     }
+    // All corners select the same sign for the interpolated weight.
+    expect(families).toEqual(new Set([id === 'tree-ginkgo' ? -1 : -2]));
     // Only the three authored greens (or the three ginkgo golds).
     // No #e3af42 mango skin even though it matches the warm leaf test.
     expect(pigments).toEqual(new Set(id === 'tree-ginkgo'
@@ -494,6 +499,26 @@ it('returns indirect light only to shaded lower fir sprays using their filtered 
   expect(outside).toBe(0);
 });
 
+it('deepens the original broadleaf creases while keeping the average mip response neutral', () => {
+  const paint = leafPaint(), tile = crownLight(paint);
+  const data = tile.image.data as Uint8Array;
+  let sum = 0, lit = 0, low = 1, high = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]! / 255;
+    const gain = THREE.MathUtils.clamp(1.35*(r-.535),-.23,.085);
+    sum += r;
+    lit += r*(1+gain);
+    low = Math.min(low,1+gain);
+    high = Math.max(high,1+gain);
+  }
+  expect(low).toBeCloseTo(.77);
+  expect(high).toBeCloseTo(1.085);
+  expect(4*sum/data.length).toBeCloseTo(.535,2);
+  expect(Math.abs(lit/sum-1)).toBeLessThan(.001);
+  tile.dispose();
+  paint.dispose();
+});
+
 it('specialises only zero flower and needle masks in both solid and fading catalogue passes', async () => {
   const ids = ['tree-ginkgo','tree-apple','tree-fir','tree-peach','tree-plum'];
   await loadModels(ids);
@@ -532,7 +557,14 @@ it('specialises only zero flower and needle masks in both solid and fading catal
       expect(shader.fragmentShader.includes('float spray')).toBe(!compact);
       expect(shader.fragmentShader.includes('float coolNeedles')).toBe(!compact);
       expect(shader.fragmentShader.includes('bloom * transmitted')).toBe(!compact);
+      expect(shader.fragmentShader.includes('float foldGain')).toBe(compact);
       if (!compact) continue;
+      expect(shader.vertexShader).toContain(
+        'if (aLeafPaint.y < -.5 && uCrownSun.y > 0. && uSnowDust == 0.) vCrown.y = -vCrown.y;');
+      expect(shader.fragmentShader).toContain('vec3 vLeafPaint = vec3(vCrown.x,0.,abs(vCrown.y));');
+      expect(shader.fragmentShader).toContain('max(0.,-vCrown.y) * clamp(1.35*(shade.r-.535),-.23,.085)');
+      expect(shader.fragmentShader).toContain('paintLight *= 1.+foldGain;');
+      expect(shader.fragmentShader).toContain('transmission *= 1.+min(0.,foldGain);');
       expect(shader.vertexShader).toContain('vRelief = vec4(vPlanes,vFoliage)');
       expect(shader.vertexShader).toContain('vCrown = vec4(vLeafPaint.xz,vTreeLight.xz)');
       expect(shader.fragmentShader).toContain('float paintLight = shade.r * 1.91');
@@ -578,6 +610,7 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
       vertex.indexOf('vBranch.xyz = site'));
     expect(projection).toContain('uCrownSun.y > 0. && uSnowDust == 0. && vLeafPaint.z > 0. && vTreeLight.y == 0.');
     expect(projection.indexOf('vec2 tilt = .24*opening')).toBeGreaterThan(projection.indexOf('vLeafPaint.z = 0.;'));
+    expect(projection).toContain('site.y = -(site.y + dot(position.xz,tilt));');
     expect(projection).toContain('site.xz -= tilt*(10.*aFlex-.49)');
     expect(projection.match(/vPlanes \*= vPlanes;/g)).toHaveLength(2);
     expect(projection).not.toMatch(/transformed|uPlantTime|viewMatrix|objectNormal/);
@@ -595,7 +628,7 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(projection.slice(dry,overlap)).toContain(
       'float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));');
     expect(projection.slice(overlap)).toMatch(
-      /overhang = lowLeaf\*\(1\.-\.28\*gap\);\s*} else {/);
+      /overhang = lowLeaf\*\(1\.-\.28\*gap\)\*\(1\.\+\.20\*\(1\.-tier\)\);\s*} else {/);
     expect(projection.slice(overlap)).toMatch(
       /overhang = lowLeaf\*\(\.5-gapLight\)\*\(1\.-\.70\*shelter\);\s*}\s*vTreeLight\.x \*= 1\.-\.45\*overhang;/);
     expect(vertex).toContain('vBranch.w *= 1.-.44*overhang;');
