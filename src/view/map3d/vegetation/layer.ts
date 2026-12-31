@@ -175,7 +175,7 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
       // A subpixel blade can cover an MSAA sample while its centre lies
       // outside the triangle. Extrapolating the root-to-tip colour there
       // can turn it negative. Interpolate within the covered area instead.
-      const covered = (glsl: string) => glsl.replaceAll('varying vec', 'centroid varying vec');
+      const covered = (glsl: string) => glsl.replace(/varying vec/g, 'centroid varying vec');
       shader.vertexShader = shader.vertexShader.replace('#include <color_pars_vertex>',
         covered(THREE.ShaderChunk.color_pars_vertex));
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_pars_fragment>',
