@@ -20,7 +20,16 @@ for(const mode of ['night','sunset','snow','ungraded','hq']){
  const [a,b]=meta
  assert.deepEqual([a.mode,a.map,a.view,a.width,a.height],[mode,'J','focus',1280,720])
  assert.deepEqual(meta.map(m=>m.sha),revisions)
- for(const k of ['matrix','projection','renderer','time','mode','width','height','objects','profile','calls','triangles'])assert.deepEqual(a[k],b[k])
+ for(const k of ['matrix','projection','renderer','time','mode','width','height','objects','profile','calls'])assert.deepEqual(a[k],b[k])
+ if(last===84){
+   const ref=JSON.parse(readFileSync('artifacts/visual-regression/audit83/J-focus-hq.json'))
+   for(const k of ['matrix','projection','time','objects','calls'])assert.deepEqual(a[k],ref[k])
+   const {groups,rejected,predictedSavedTriangles:saved}=ref.edgeStudy
+   assert.equal(saved,rejected.reduce((sum,r)=>sum+r.triangles,0))
+   assert.equal(saved,groups.reduce((sum,g)=>sum+g.delta*g.trianglesPerInstance,0))
+   assert.equal(a.triangles,ref.triangles-(mode==='night'?8:0))
+   assert.equal(a.triangles-b.triangles,saved)
+ }else assert.equal(a.triangles,b.triangles)
  assert.equal(a.profile.grade,mode!=='ungraded')
  assert.equal(a.profile.environment,['ungraded','hq'].includes(mode)?'day':mode)
  const hashes=stems.map(s=>createHash('sha256').update(readFileSync(s+'.png')).digest('hex'))

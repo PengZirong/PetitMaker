@@ -888,6 +888,15 @@ function checkMarketWeather(base,doorLight){
     const stems=[n-1,n].map(r=>base+'weather/'+r+'/J-focus-'+mode)
     for(const [i,stem] of stems.entries()){
       const f=vis(stem),ref=vis('audit'+(n-1+i)+'/J-focus-hq')
+      if(n===84){
+        assert.equal(f.calls,ref.calls)
+        // The night pass already omits eight triangles in R83.
+        assert.equal(f.triangles,ref.triangles-(mode==='night'?8:0))
+        if(i===1){
+          const r83=vis('audit83/J-focus-hq')
+          assert.equal(vis(stems[0]).triangles-f.triangles,r83.edgeStudy.predictedSavedTriangles)
+        }
+      }
       for(const field of ['matrix','projection','sha','time','objects'])assert.deepEqual(f[field],ref[field])
       assert.equal(f.profile.grade,mode!=='ungraded')
       assert.equal(f.profile.environment,['ungraded','hq'].includes(mode)?'day':mode)
