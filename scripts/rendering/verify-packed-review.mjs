@@ -686,7 +686,9 @@ async function checkTerrace(){
 async function checkRenderingTrials(){
   const base='trials'+n+'/probes/',prefix='artifacts/visual-regression/'
   const experiments={}
-  const cases=n===81?[
+  const cases=n===83?[
+    ['bough','11cd0e2c','CGJ','CGJ'],['cost','e3d750c8','KHAD','KHAD']
+  ]:n===81?[
     ['cost','321806e9','DFKL','DKL'],['perf','7b215584','CFGIK','CFK']
   ]:[['shoal','bf99595a','DL','DL'],['eaves','9539e18f','BJ','BJ'],['fast','a9689328','CDK','CDK']]
   for(const [arm,revision,targets,keys] of cases){
@@ -699,9 +701,9 @@ async function checkRenderingTrials(){
       const paths=['audit'+(n-1)+'/'+name,path+name]
       const shots=paths.map(vis)
       assert.deepEqual(row.versions,shots.map(s=>s.sha))
-      assert.deepEqual(row.versions.map(s=>s.slice(0,8)),[n===81?'fe2bc041':'36febe64',revision])
+      assert.deepEqual(row.versions.map(s=>s.slice(0,8)),[n===81?'fe2bc041':n===82?'36febe64':'886ac645',revision])
       assert.deepEqual(row.hashes,paths.map(s=>digests.get(prefix+s+'.png')))
-      if(['eaves','shoal'].includes(arm))assert.notEqual(row.hashes[0],row.hashes[1])
+      if(['eaves','shoal','bough'].includes(arm))assert.notEqual(row.hashes[0],row.hashes[1])
       else assert.equal(row.hashes[0],row.hashes[1])
       for(const field of ['map','time','objects','matrix','projection','triangles','renderer','width','height']){
         assert.deepEqual(shots[0][field],shots[1][field],key+' '+field)
@@ -744,6 +746,7 @@ async function checkRenderingTrials(){
     assert.equal(timed.map(t=>t.key).join(''),keys)
     experiments[arm]=timed
   }
+  if(n===83)experiments.water=checkFreshPrograms()
   if(n!==81)return experiments
   const modulePath=prefix+base+'perf/verify.mjs'
   assert.equal(digests.get(modulePath),'6f7a4e4c2273e9f4b08b419efd94adb61c04dd797ca8105f9f689a7695936766')
@@ -932,6 +935,132 @@ function checkCoastAndPorches(){
   return {history,crops,weather,doorLight}
 }
 
+// Prove the water experiment actually selected a different linked
+// program on visible river sheets. The sample query is boolean and
+// cannot be interpreted as fragment coverage or time saved.
+function checkFreshPrograms(){
+  const base='trials83/probes/',results={}
+  for(const key of 'KHAD'){
+    const stem=key+'-medium-hq',ref=vis('audit82/'+stem)
+    const [old,next]=['control','cost'].map(name=>vis(base+name+'/'+stem))
+    assert.equal(old.sha,ref.sha)
+    assert.equal(next.sha.slice(0,8),'e3d750c8')
+    const normalize=({program,hit,...rest})=>rest
+    const [a,b]=[old,next].map(s=>s.freshWater)
+    assert.deepEqual(a.draws.map(normalize),b.draws.map(normalize))
+    assert.deepEqual(a.inventory,b.inventory)
+    for(const [which,s] of [old,next].entries()){
+      const p=s.freshWater
+      for(const k of ['map','view','mode','renderer','objects','time','width','height','matrix','projection','calls','triangles','lite','replacements','profile']){
+        assert.deepEqual(s[k],ref[k],key+' control '+k)
+        if(['time','width','height','matrix','projection','calls','triangles','lite'].includes(k))assert.deepEqual(p.frame[k],s[k])
+      }
+      assert.deepEqual(p.errors,[])
+      assert.equal(p.inventory.invalid,0)
+      assert.equal(p.samples,true)
+      assert.equal(p.candidate,!!which)
+      const sheets=p.draws.filter(x=>x.vertices!==undefined)
+      assert(sheets.length>0)
+      for(const d of p.draws){
+        const linked=p.programs[d.program]
+        assert.equal(linked.id,d.program)
+        const hit=!!which&&d.kind==='fresh'
+        assert.equal(d.hit,hit)
+        assert.equal(linked.fresh,hit)
+        if(d.vertices===undefined){
+          assert(['frame','fall'].includes(d.kind))
+          continue
+        }
+        assert(d.vertices>0&&d.zero>=0&&d.ones>=0&&d.zero+d.ones<=d.vertices)
+        assert.equal(d.kind,d.zero===d.vertices?'fresh':d.ones===d.vertices?'marine':'mixed')
+        assert.equal(linked.coast,!hit)
+        assert(linked.flags[0]>.5&&d.calls===1&&d.triangles>0)
+        assert.equal(typeof d.passed,'boolean')
+      }
+      const eligible=sheets.filter(d=>d.kind==='fresh'),specialized=sheets.filter(d=>d.hit)
+      const count=rows=>({chunks:new Set(rows.map(d=>d.key)).size,calls:rows.length,triangles:rows.reduce((t,d)=>t+d.triangles,0)})
+      assert.deepEqual(p.submitted,{
+        sheets:count(sheets),eligible:count(eligible),specialized:count(specialized),
+        marine:count(sheets.filter(d=>d.kind==='marine')),mixed:count(sheets.filter(d=>d.kind==='mixed')),
+        eligiblePassing:count(eligible.filter(d=>d.passed)),specializedPassing:count(specialized.filter(d=>d.passed))
+      })
+      assert.equal(p.exercised,eligible.some(d=>d.passed))
+      assert.equal(p.exercised,key!=='D')
+      if(key==='D')assert.equal(eligible.length,0)
+    }
+    results[key]=b.submitted
+  }
+  return results
+}
+
+// Independent crop definitions for the leaf trial. Read native PNGs again,
+// including the isolated build and the actual integrated image.
+function checkLeafWater(){
+  const history={},crops=[],prefix='artifacts/visual-regression/'
+  const base='trials83/probes/',data=vis('trials83/effects')
+  const versions=vis('audit-board83/C').evidence[0].versions
+  assert.equal(data.round,83)
+  assert.equal(versions[0].slice(0,8),'886ac645')
+  for(const key of 'ABCDEFGHIJKL'){
+    const current=surfaces(83,key,versions[1].slice(0,8))
+    assert.deepEqual(current,surfaces(82,key,'886ac645'),key+' vs R82')
+    history[key]=current
+  }
+  const expected={
+    'C-player':[[[551,357,648,411],[277,367,347,411]],[[519,371,665,497],[245,404,359,476]],
+      [[252,515,261,523],[328,553,340,565],[375,66,421,103],[695,100,740,158]]],
+    'C-medium':[[[524,333,571,355],[618,350,652,375],[876,472,942,508],[865,565,932,601]],
+      [[510,348,570,424],[836,587,938,653]],[[251,606,343,661],[284,520,481,549]]],
+    'G-focus':[[[404,463,557,549],[1073,244,1189,299]],[[378,282,541,410],[1047,291,1180,378]],
+      [[687,536,702,561],[1086,564,1114,587],[697,107,720,166],[722,439,832,500]]],
+    'J-focus':[[[868,13,950,32],[1033,27,1112,67]],[],
+      [[120,424,950,489],[480,535,715,687],[663,58,766,126],[490,292,550,311]]]
+  }
+  const round=x=>Math.round(x*1000)/1000
+  for(const [lens,groups] of Object.entries(expected)){
+    const paths=['audit51/'+lens+'-classic','audit82/'+lens+'-hq',base+'bough/'+lens+'-hq','audit83/'+lens+'-hq']
+    const shots=paths.map(vis),images=paths.map(p=>rgba(prefix+p))
+    assert.deepEqual(shots.map(r=>r.sha.slice(0,8)),['e2a582f6','886ac645','11cd0e2c',versions[1].slice(0,8)])
+    assert.deepEqual([shots[1].sha,shots[3].sha],versions)
+    for(const [i,shot] of shots.entries()){
+      assert.deepEqual(shot.replacements,[])
+      for(const key of ['map','view','matrix','projection','renderer','time','width','height','objects','trees','lite',
+        ...(i?['profile','calls','triangles']:[])]){
+        assert.deepEqual(shot[key],shots[1][key],lens+' '+key)
+      }
+    }
+    for(const [g,boxes] of groups.entries())for(const box of boxes){
+      const kind=['leaf','layers','control'][g],row=data.rows[crops.length]
+      assert.deepEqual([row.lens,row.kind,row.box],[lens,kind,box])
+      assert.deepEqual(row.frames.map(r=>r.stem),paths)
+      const [x,y,X,Y]=box,count=(X-x)*(Y-y)
+      let same=true
+      for(const [i,f] of row.frames.entries()){
+        const image=images[i]
+        assert.equal(f.hash,digests.get(prefix+paths[i]+'.png'))
+        assert.equal(f.sha,shots[i].sha)
+        compare(images[1],image,{box,count:f.changed})
+        if(i>=2&&kind==='control')assert.equal(f.changed,0)
+        if(i===2&&kind!=='control')assert(f.changed>0)
+        let sum=0,squares=0
+        for(let j=y;j<Y;j++)for(let k=offset(x,j);k<offset(X,j);k+=4){
+          const v=.299*image[k]+.587*image[k+1]+.114*image[k+2]
+          sum+=v;squares+=v*v
+          if(i===3&&image.readUIntBE(k,3)!==images[2].readUIntBE(k,3))same=false
+        }
+        const mean=sum/count
+        assert.deepEqual([f.mean,f.sd],[round(mean),round(Math.sqrt(Math.max(0,squares/count-mean*mean)))])
+      }
+      const metric=kind==='control'?'changed':'sd'
+      crops.push({lens,kind,box,label:row.label,same,metric,values:row.frames.slice(1).map(f=>f[metric])})
+    }
+  }
+  assert.equal(data.rows.length,crops.length)
+  const doorLight=[]
+  const weather=checkMarketWeather(base,doorLight)
+  return {history,crops,weather,doorLight}
+}
+
 const report=read('PetitMaker-R'+n+'-review')
 const weights=[15,20,15,15,15,8,5,4,3]
 assert.deepEqual(report.weights,weights)
@@ -1042,7 +1171,8 @@ for(const row of report.list){
   // R80 regressed twice on the coast and footbridge. Retest both
   // with the order reversed regardless of the first R81 timing.
   // Repeat the four R81 maps with mixed timing evidence, plus the slower wet sand control.
-  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))
+  // R83 also repeats the six regressions seen in both orders at R82 and G from the foliage test.
+  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'CDFGHJL'.includes(key))
   assert.equal(existsSync(join(root,'artifacts/visual-regression/'+extra+'.json')),retry)
   let repeat=null
   if(retry){
@@ -1057,5 +1187,5 @@ if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+
 console.log(JSON.stringify({challenges:n>=82?challenges:undefined,files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
   mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
   samples:n>=78?checkSamples(report):undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,
-  terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():n===82?checkCoastAndPorches():undefined,
-  trials:(n===81||n===82)?await checkRenderingTrials():undefined,results},null,2))
+  terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():n===82?checkCoastAndPorches():n===83?checkLeafWater():undefined,
+  trials:(n===81||n===82||n===83)?await checkRenderingTrials():undefined,results},null,2))

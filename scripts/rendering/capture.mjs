@@ -226,6 +226,23 @@ for(const map of maps){
  objects:store.getState().gridState.objects.size,angle:s.getCurrentAngle(),fov:s.camera.fov,matrix:s.camera.matrixWorld.elements,projection:s.camera.projectionMatrix.elements,lite:s.lite,time:s.streamTime.value}
  },{samples:count,time})
  const data=await snapshot(views==='audit' && (view!=='medium'||mode!=='hq') ? 1 : Number(process.env.SAMPLES||3))
+ if(process.env.EDGE_TREE_STUDY==='1' && mode==='hq'){
+   if(views!=='audit' || process.env.INTERLEAVE)throw Error('Study edge trees only on the fixed audit frames')
+   const {default:predict}=await import('./audit-edge-trees.mjs')
+   data.edgeStudy=await page.evaluate(predict)
+ }
+ if(process.env.CHECK_FRESH && mode==='hq'){
+   if(!['1','baseline'].includes(process.env.CHECK_FRESH) || process.env.INTERLEAVE || process.env.VIDEO_SECONDS ||
+      data.lite || data.time!==2 || data.times.length!==1)throw Error('Use a separate full-quality water probe')
+   const {default:audit}=await import('./audit-fresh-water.mjs')
+   const probe=await page.evaluate(audit,{candidate:process.env.CHECK_FRESH==='1',samples:true,requireHit:map==='K'})
+   for(const key of ['matrix','projection','width','height','time','lite']){
+     if(JSON.stringify(probe.frame[key])!==JSON.stringify(data[key]))throw Error('Water probe moved '+key)
+   }
+   console.log('WATER',map,view,probe.inventory,probe.submitted.specializedPassing,probe.errors,probe.review)
+   data.freshWater=probe
+ }
+
  const inventory=()=>page.evaluate(async ({strict,strictNormals})=>{
    const s=liveScene()
    const counts={}

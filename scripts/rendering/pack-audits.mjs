@@ -96,7 +96,7 @@ for(let n=single?end:58;n<=end;n++){
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key)),key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'CDFGHJL'.includes(key)),key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -268,16 +268,18 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n===81||n===82){
+    if(n===81||n===82||n===83){
       const trial=join(dir,'probes')
       for(const key of 'ABCDEFGHIJKL')add(join(base,'trials'+(n-1),'source',key+'-sources.json'))
       const heads=execFileSync('git',['bundle','list-heads',join(trial,'candidates.bundle')],{encoding:'utf8'})
       assert.deepEqual(heads.trim().split('\n').map(s=>s.slice(0,8)).sort(),
+        n===83 ? ['11cd0e2c','e3d750c8'] :
         n===82 ? ['9539e18f','a9689328','bf99595a'] : ['321806e9','4220bacd','66d0e8e3','7b215584','83251a5c','d198bc92'])
       add('artifacts/PetitMaker-R'+n+'-effects.html')
       // Include every control, even when the crop comparison uses a
       // different camera or the batch classifier left the scene untouched.
-      const arms=n===81?['cost','perf']:['shoal','eaves','fast']
+      if(n===83)collect(join(trial,'control'),/\.json$/)
+      const arms=n===83?['bough','cost']:n===81?['cost','perf']:['shoal','eaves','fast']
       for(const arm of arms){
         for(const {png,hashes} of load(join(trial,arm,'results'))){
           verify(join(base,'audit'+(n-1),png),hashes[0])
