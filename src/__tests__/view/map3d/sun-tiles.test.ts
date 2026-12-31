@@ -132,3 +132,27 @@ it('invalidates at recast time and uses original samples for large or unsupporte
   expect(ready!.value).toBe(false);
   cache.dispose();
 });
+
+it('stops retrying an incomplete float attachment and releases it before the next stable frame', () => {
+  const { renderer, cache, prior, target, source, ready, draw, map } = setup();
+  const gl = renderer.getContext();
+  const status = vi.fn((): number => 2);
+  vi.spyOn(renderer, 'getContext').mockReturnValue({ ...gl, checkFramebufferStatus: status });
+  cache.prepare(source);
+  expect(target).toHaveBeenLastCalledWith(prior,0,0);
+  expect(ready!.value).toBe(false);
+  expect(map!.value).toBeNull();
+  cache.invalidate();
+  cache.prepare(source);
+  expect(status).toHaveBeenCalledOnce();
+  expect(draw).not.toHaveBeenCalled();
+  source.setSize(32,32);
+  cache.prepare(source);
+  expect(status).toHaveBeenCalledTimes(2);
+  cache.rest();
+  status.mockReturnValue(gl.FRAMEBUFFER_COMPLETE);
+  cache.prepare(source);
+  expect(ready!.value).toBe(true);
+  expect(draw).toHaveBeenCalledOnce();
+  cache.dispose();
+});

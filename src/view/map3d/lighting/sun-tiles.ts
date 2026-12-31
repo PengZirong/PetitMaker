@@ -55,6 +55,10 @@ export class SunTiles {
   private packedWidth = 0;
   private packedHeight = 0;
   private packedVersion = -1;
+  // Some drivers advertise float colour attachments but reject a particular
+  // extent. Retry on a size change or a new preview, never every frame.
+  private rejectedWidth = 0;
+  private rejectedHeight = 0;
 
   constructor(private readonly renderer: THREE.WebGLRenderer, quad: THREE.PlaneGeometry,
     private readonly camera: THREE.Camera) {
@@ -81,6 +85,11 @@ export class SunTiles {
       return;
     }
     const width = Math.floor(source.width/2)+2, height = Math.floor(source.height/2)+2;
+    if (this.rejectedWidth === width && this.rejectedHeight === height) {
+      this.invalidate();
+      return;
+    }
+    this.rejectedWidth = this.rejectedHeight = 0;
     const { texture } = source;
     if (this.packed.value === texture && this.packedVersion === texture.version &&
         this.packedWidth === source.width && this.packedHeight === source.height) return;
@@ -96,7 +105,13 @@ export class SunTiles {
     try {
       renderer.setRenderTarget(this.map);
       const gl = renderer.getContext();
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return;
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        if (!gl.isContextLost()) {
+          this.rejectedWidth = width;
+          this.rejectedHeight = height;
+        }
+        return;
+      }
       renderer.render(this.scene, this.camera);
       if (gl.isContextLost()) return;
       this.packedWidth = source.width;
@@ -107,10 +122,15 @@ export class SunTiles {
     } finally {
       if (!this.uniforms.uTilesReady.value) this.invalidate();
       renderer.setRenderTarget(previous,face,level);
+      if (this.rejectedWidth) {
+        this.map.dispose();
+        this.map = undefined;
+      }
     }
   }
 
   rest(): void {
+    this.rejectedWidth = this.rejectedHeight = 0;
     this.uniforms.uTilesReady.value = false;
     this.uniforms.uSunTiles.value = this.packed.value = null;
     this.map?.dispose();
