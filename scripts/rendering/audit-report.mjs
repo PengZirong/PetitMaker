@@ -429,6 +429,35 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
+  if(n===74&&'CG'.includes(key)){
+    const labels={R73:'R73',near:'每批最近三棵',all:'全部可见树',light:'跳过零贡献运算'}
+    audit.costTrials={}
+    for(const [run,label] of [['depth','树冠深度预写'],['light','树冠受光分支']]){
+      const {rows,revisions,names}=read(join(root,'trials74',run,'results'))
+      const sample=rows.find(r=>r.key===key)
+      assert.equal(revisions[0],evidence[0].versions[0])
+      assert.deepEqual(sample.summary.map(s=>s.name),names)
+      audit.costTrials[run]={...sample,revisions}
+      const attempts=run==='depth'?6:8
+      paintNote+='<details><summary>独立试验 · '+label+'</summary><p>本批逐版本轮换，各测 '+attempts+' 帧。每个版本与同批 R73 中景对比。方案均未启用。</p>'+
+        '<div class="scroll"><table><thead><tr><th>方案</th><th>中位毫秒</th><th>耗时变化</th><th>更快次数</th><th>绘制次数</th><th>三角形</th><th>高清差异像素</th></tr></thead><tbody>'+
+        sample.summary.map(({name,median,pct,faster,calls,triangles},i)=>line([labels[name],median.toFixed(1),
+          i?pct.toFixed(2)+'%':'—',i?faster+'/'+attempts:'—',calls,triangles,sample.shots.hq[i].changed])).join('')+
+        '</tbody></table></div></details>'
+    }
+  }
+  if(n===74&&'EKJI'.includes(key)){
+    const probe=read(join(stage,'catalog-audit','road-landings-R74')).find(x=>x.lens[0]===key)
+    assert.deepEqual(probe.samples.slice(1).map(x=>x.sha),evidence[0].versions)
+    audit.landing=probe
+    const desc={E:'第 606、625、655 列中，G 减 R 大于 12 的像素数',
+      K:'第 615 行第 947 至 949 列的 G 减 R',
+      J:'第 638 行非绿色路面首尾位置',I:'第 569、614 行非绿色路面首尾位置'}
+    paintNote+='<p>近景接缝复核 · '+desc[key]+'。'+probe.samples.map(sample=>{
+      const values=sample.values.map(p=>p.rgb?p.rgb[1]-p.rgb[0]:p.x?p.count:p.first+'–'+p.last)
+      return 'R'+sample.n+' '+sample.mode+'（'+values.join('，')+'）'
+    }).join('、')+'。颜色阈值受光照影响，原路面范围另由俯视透明度和顶点数据核实。</p>'
+  }
   if(n===71&&'CG'.includes(key)){
     const {experiments,rows}=read(join(root,'audit71-components','results'))
     const split=rows.find(row=>row.key===key)

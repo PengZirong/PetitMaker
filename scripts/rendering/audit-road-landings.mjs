@@ -6,11 +6,13 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import sharp from 'sharp'
 
+const end=Number(process.argv[2]||73)
+assert(Number.isInteger(end)&&end>=73)
 const output=[]
 for(const lens of ['E-focus','K-focus','J-focus','I-focus']){
   let control
   const samples=[]
-  for(const [n,mode] of [[51,'classic'],[72,'hq'],[73,'hq']]){
+  for(const [n,mode] of [[51,'classic'],[end-1,'hq'],[end,'hq']]){
     const base='artifacts/visual-regression/audit'+n+'/'+lens+'-'+mode
     const meta=JSON.parse(readFileSync(base+'.json'))
     control??=meta
@@ -44,4 +46,4 @@ for(const lens of ['E-focus','K-focus','J-focus','I-focus']){
   }
   output.push({lens,samples})
 }
-writeFileSync('artifacts/catalog-audit/road-landings-R73.json',JSON.stringify(output,null,2))
+writeFileSync('artifacts/catalog-audit/road-landings-R'+end+'.json',JSON.stringify(output,null,2))
