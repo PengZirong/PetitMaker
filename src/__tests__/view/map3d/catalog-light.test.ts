@@ -4,6 +4,7 @@ import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { CatalogLighting } from '../../../view/map3d/assets/catalog-light';
 import { addProximityFade, createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
+import { daylightReturn } from '../../../view/map3d/lighting/daylight-return';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 
@@ -55,6 +56,7 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
       .replace('centroid varying vec3 vCatalogReturn;\n','')
       .replace('varying float vDaisyReturn;\nuniform float uDaisyFirst;\n','').replace(helper ? '\n'+helper : '','')
       .replace('\nvCatalogLocal = position;','')).toBe(stock.vertexShader);
+    expect(shader.fragmentShader.includes(daylightReturn)).toBe(id==='furniture-food-stall');
     expect(shader.fragmentShader.includes('#define HQ_PIER')).toBe(id==='facility-station');
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
     expect(light).toContain('outgoingLight *=');
@@ -69,6 +71,7 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
   const print = source.clone();
   print.map = new THREE.Texture();
   expect(pool.material('m:facility-station',print)).toBe(print);
+  expect(pool.material('m:furniture-food-stall',print)).toBe(print);
   print.map.dispose();
   print.dispose();
   pool.dispose();
@@ -414,6 +417,7 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
       expect(y).toBeLessThanOrEqual(position.count);
     }
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
+    expect(light.trimEnd().endsWith(daylightReturn.trimEnd()),id).toBe(true);
     expect(light).not.toMatch(/diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor|outgoingLight\s*=/);
     const roof = shader.vertexShader.split('vCatalogLocal = position;')[1]!.split('#include <morphtarget_vertex>')[0]!;
     expect(roof).toContain('gl_VertexID');

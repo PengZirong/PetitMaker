@@ -87,5 +87,28 @@ it('restricts the extra optical path to overlapping lips and scatters only the f
   expect(pool).toContain('waterOpacity*crossing');
   expect(pool).toContain('layers += spray*(1.+waterOpacity*layers)');
   expect(curtain).toContain('rim*surge*(1.-smoothstep(.09,.27,air))');
+  expect(pool).toContain('clamp(-dot(eye.xz,vFlow)');
+  expect(pool).toContain('(mix(layers,crest,carry)+waterOpacity*layers*crest)/(1.+crossTerm)');
+  expect(curtain).toContain('smoothstep(.005,.081,past-freeRun)');
   expect(curtain).not.toContain('float crossing');
+});
+
+it('keeps the downstream spray transition bounded at partial coverage', () => {
+  for (const a of [0,.03,.25,.5,.75,1]) {
+    const gain = (layers: number) => (1+layers)/(1+a*layers);
+    for (const wave of [0,.5,1]) {
+      const spray = a*(12+6*wave);
+      const crest = 14+spray*(1+14*a);
+      expect(1+a*crest).toBeCloseTo((1+14*a)*(1+a*spray),12);
+      const start = a*gain(2), end = a*gain(crest);
+      for (const coverage of [0,.2,.5,.8,1]) {
+        const path = (THREE.MathUtils.lerp(2,crest,coverage)+a*2*crest)/(1+a*THREE.MathUtils.lerp(crest,2,coverage));
+        const alpha = a*gain(path);
+        expect(alpha).toBeCloseTo(THREE.MathUtils.lerp(start,end,coverage),12);
+        expect(alpha).toBeGreaterThanOrEqual(start-1e-12);
+        expect(alpha).toBeLessThanOrEqual(end+1e-12);
+        expect(alpha).toBeCloseTo(1-(1-a)*((1-coverage)/(1+2*a)+coverage/(1+a*crest)),12);
+      }
+    }
+  }
 });

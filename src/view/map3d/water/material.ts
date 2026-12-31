@@ -527,10 +527,40 @@ if (uWaterFlags.x > .5) {
   pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky*light;
   outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
   float layers = 1.65*path + 3.2*recess + 5.*foam;
-  if (lip > .74) {
+  // Looking downstream, a ray through the headwater can miss the bed
+  // before reaching the lip. On a recessed ledge both the water depth
+  // and the run from the previous vertex are .75 cells, so the projected
+  // gap in lip coordinates is the outgoing slope of the viewing ray.
+  // Bound the estimate at grazing angles and preserve opposed currents.
+  float carry = 0.;
+  if (lip > .32 && speed > .37) {
+    float gap = clamp(-dot(eye.xz,vFlow)/max(.25,abs(eye.y)),0.,.52);
+    carry = smoothstep(.37,.66,speed)*smoothstep(.02,.22,gap)
+          * smoothstep(.58-.5*gap,1.-gap,lip);
+  }
+  if (lip > .74 || carry > 0.) {
     float turn = smoothstep(.82+.09*grad.y,1.,lip);
-    outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),turn);
+    #ifdef USE_SHADOWMAP
+      #if NUM_DIR_LIGHTS > 0
+        // The exposed crown sees direct sun even when the pool is in
+        // the bank's shadow. Match its skyward Lambert term in the spray.
+        vec3 crownSun = diffuseColor.rgb*directionalLights[0].color*RECIPROCAL_PI;
+        litWater += carry*(crownSun-reflectedLight.directDiffuse);
+        light = max(litWater.r,max(litWater.g,litWater.b));
+      #endif
+    #endif
+    outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),max(turn,carry));
     layers = mix(layers,14.,turn);
+    // Mix coverage, not path lengths. A long spray path saturates well
+    // before the crown colour arrives and paints a dark upstream band.
+    // The extra path at the lip combines with (1 + 14*a) multiplicatively.
+    if (carry > 0.) {
+      float crest = 14.+waterOpacity*(12.+6.*swell)*(1.+14.*waterOpacity);
+      // The inverse of the coverage mix below avoids a second alpha path.
+      // It stays defined even when the original water opacity is zero.
+      float crossTerm = waterOpacity*mix(crest,layers,carry);
+      layers = (mix(layers,crest,carry)+waterOpacity*layers*crest)/(1.+crossTerm);
+    }
   } else if (vLip*uWaterFlags.z > .5) {
     // Opposed falls can drain a single raised row. Its flow vectors
     // cancel, but oblique rays still traverse spray at the far lip.
@@ -572,7 +602,8 @@ if (uWaterFlags.z > .5) {
   // Each streamline carries a distinct discharge. Fix its phase to
   // the lip so the forward arc cannot stretch a streak across a seam.
   float surge = smoothstep(.14,.88,vPulse.x);
-  float stream = sqrt(max(0.,h)+.041) * (4.14+1.17*spacing) + past*.63 - t*3.9 + offset;
+  float descent = sqrt(max(0.,h)+.041);
+  float stream = descent * (4.14+1.17*spacing) + past*.63 - t*3.9 + offset;
   float ribbon = meadowNoise(vec2(along*1.28 + offset*2.54, offset*1.4));
   float shear = .14*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
@@ -629,6 +660,18 @@ if (uWaterFlags.z > .5) {
   froth += foldMix*(.029+.141*silk)*bend;
   sheet *= .82+.23*sheetSeed+.17*curtain;
   sheet = mix(sheet,light*vec3(.63,.928,1.08),froth);
+  // A recessed jet is swept forward to meet its neighbour. Where it
+  // runs beyond a free jet, carry diffuse spray through that fold into
+  // the gaps between the bright threads. Leave the landing untouched.
+  if (rim > 0. && air < .28 && froth < .08) {
+    // Envelope from fall-profile and cascade: crown + (reach-crown)
+    // times the flight fraction. Descent is at least .7825*t^2 of
+    // the drop, so .46*1.28/sqrt(.7825) < .67 even on the fastest arc.
+    float freeRun = .04+.49*(.11+.204*vPulse.x)+.67*(.06+.626*vPulse.x)*descent;
+    float swept = smoothstep(.005,.081,past-freeRun);
+    float gaps = (1.-smoothstep(.025,.08,froth))*(1.-smoothstep(.06,.28,air));
+    air += .39*rim*surge*swept*gaps*(1.-air);
+  }
   // A translucent backing lies behind the brighter, scalloped fronts.
   sheet = mix(sheet,litWater*vec3(.43,.75,.73),air*(.36+.29*pocket));
   float bubbles = foot*mix(.55+.24*scallop*fine+.21*surge,.86+.11*scallop,rim);
