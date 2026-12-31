@@ -4,8 +4,15 @@ import { regression } from './regression.mjs'
 import { video } from './video.mjs'
 import inspectRoads from './audit-road-bindings.mjs'
 import { chromium } from 'playwright'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+// Create a fresh inode even if two archived timings share identical PNG
+// data. Readers should see a complete capture when a rerun publishes it.
+function saveFrame(path,bytes){
+ const tmp=path+'.'+process.pid+'.tmp'
+ writeFileSync(tmp,bytes,{flag:'wx'})
+ renameSync(tmp,path)
+}
 const [out='artifacts/visual-regression/M0', maps='A', views='medium'] = process.argv.slice(2)
 const lenses=JSON.parse(readFileSync(new URL('../../src/state/display/scene-lenses.json',import.meta.url),'utf8'))
 const district = JSON.parse(readFileSync(new URL('./district-views.json',import.meta.url),'utf8'))
@@ -263,7 +270,7 @@ for(const map of maps){
    }
    data[kind]={batches:reference.chunks,changed,maxError,pixels:a.length/3}
    console.log(kind.toUpperCase(),map,view,data[kind])
-   if(changed)writeFileSync(out+'/'+map+'-'+view+'-'+(kind==='inland'?'coast':kind)+'-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
+   if(changed)saveFrame(out+'/'+map+'-'+view+'-'+(kind==='inland'?'coast':kind)+'-control.png',Buffer.from(reference.png.split(',')[1],'base64'))
  }
  // Compare a second rendering with the complete coast hook put back
  // on every inland batch. This draw is outside all benchmark intervals.
@@ -330,7 +337,7 @@ for(const map of maps){
    await compareControl('fade',reference)
    metrics.fade={...data.fade,keys:reference.keys}
  }
- writeFileSync(base+'.png',Buffer.from(png.split(',')[1],'base64'))
+ saveFrame(base+'.png',Buffer.from(png.split(',')[1],'base64'))
  writeFileSync(base+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...metrics},null,2))
  console.log(base,metrics.width,metrics.height,metrics.calls,metrics.fps)
  if(metrics.width!==Number(process.env.WIDTH||1920)||metrics.height!==Number(process.env.HEIGHT||1080))throw Error("Unexpected canvas size")
@@ -384,7 +391,7 @@ for(const map of maps){
    const folder=process.env.EXTRA_HD
    mkdirSync(folder,{recursive:true})
    const archive=folder+'/'+map+'-'+view+'-'+mode
-   writeFileSync(archive+'.png',Buffer.from(image.split(',')[1],'base64'))
+   saveFrame(archive+'.png',Buffer.from(image.split(',')[1],'base64'))
    writeFileSync(archive+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...replay},null,2))
    await page.evaluate(()=>liveScene().presenter.resize(1280,720,1))
  }
@@ -477,7 +484,7 @@ for(const map of maps){
      const {png:archive,...stock}=await snapshot(request.classic)
      if(stock.lite||stock.time!==metrics.time||JSON.stringify([stock.matrix,stock.projection])!==pose)
        throw Error('Classic timing camera or profile changed')
-     writeFileSync(out+'/'+map+'-medium-classic.png',Buffer.from(archive.split(',')[1],'base64'))
+     saveFrame(out+'/'+map+'-medium-classic.png',Buffer.from(archive.split(',')[1],'base64'))
      if(process.env.CHECK_ROADS==='1')await checkRoads('classic')
      request=await exchange({stock,bindings:request.bindings?await bindings():undefined})
    }
