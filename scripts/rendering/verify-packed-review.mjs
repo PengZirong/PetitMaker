@@ -26,10 +26,10 @@ const vis=name=>read('visual-regression/'+name)
 // Re-read the captured bindings. Compare the original attributes individually:
 // a tree may carry additional vertex streams for wind and light in HQ.
 const assets={groups:0,treeStreams:0,lightingBindings:0,roadBatches:0,cells:0,swapTests:0}
-function checkSources(row,sha){
+function checkSources(row,sha,lookup=vis,tally=assets){
   const {key,audit}=row
   const dir='trials'+n+'/source/'
-  const {surfaces,identical,sha:sourceSha}=vis(dir+key+'-sources')
+  const {surfaces,identical,sha:sourceSha}=lookup(dir+key+'-sources')
   assert(identical&&sourceSha===sha)
   assert.deepEqual(surfaces.map(s=>s.phase),['baseline','classic','hq','restored'])
   const [base,classic,hq,restored]=surfaces
@@ -56,7 +56,7 @@ function checkSources(row,sha){
         }
         const extra=Object.keys(geom.attributes).filter(name=>!Object.hasOwn(stock.attributes,name))
         assert(extra.every(name=>treeExtras.includes(name)),label+' '+extra)
-        assets.treeStreams++
+        tally.treeStreams++
       }else assert.deepEqual(geom,stock,label)
       assert.equal(binding.materials.length,m.materials.length,label)
       for(const [i,uuid] of binding.materials.entries()){
@@ -66,13 +66,13 @@ function checkSources(row,sha){
         for(const tex of Object.values(orig.slots)){
           if(tex)assert.deepEqual(frame.textures[tex],base.textures[tex],label)
         }
-        if(uuid!==m.materials[i])assets.lightingBindings++
+        if(uuid!==m.materials[i])tally.lightingBindings++
       }
     }
-    assets.groups++
+    tally.groups++
   }
   const roads=mode=>{
-    const capture=vis('audit'+n+'/'+key+'-medium-'+mode+'-roads')
+    const capture=lookup('audit'+n+'/'+key+'-medium-'+mode+'-roads')
     assert.deepEqual([capture.map,capture.mode,capture.sha,capture.errors],[key,mode,sha,[]])
     return capture.roads.map(({id,sha256,triangles,footprint})=>({id,sha256,triangles,footprint}))
       .sort((a,b)=>a.id.localeCompare(b.id))
@@ -80,8 +80,8 @@ function checkSources(row,sha){
   const originals=roads('classic')
   assert.deepEqual(roads('hq'),originals,key+' paving')
   assert.equal(originals.length===0,key==='D')
-  assets.roadBatches+=originals.length
-  const margin=vis(dir+'margin').results.find(r=>r.key===key)
+  tally.roadBatches+=originals.length
+  const margin=lookup(dir+'margin').results.find(r=>r.key===key)
   assert.deepEqual(margin,audit.margin)
   assert.equal(margin.sha,sha)
   assert.equal(margin.capture,digests.get('artifacts/visual-regression/'+dir+key+'-sources.json'))
@@ -93,9 +93,64 @@ function checkSources(row,sha){
     assert.deepEqual([p.cells,p.wrong,p.errors,p.control.rejected],[margin.total,0,[],2])
     assert.equal(Object.values(p.faces).reduce((a,b)=>a+b,0),p.triangles)
     assert.equal(Object.values(p.corners).reduce((a,b)=>a+b,0),3*p.triangles)
-    assets.swapTests++
+    tally.swapTests++
   }
-  assets.cells+=margin.total
+  tally.cells+=margin.total
+}
+
+// Deliberately corrupt one binding at a time, in memory only. Use the
+// production checker itself, not a separate test for the same condition.
+// Keep geometry counts, object IDs, frame stamps and source digests intact.
+function challengeBindings(row,sha){
+  const key=row.key,sourcePath='trials'+n+'/source/'+key+'-sources'
+  const path='audit'+n+'/'+key+'-medium-hq-roads'
+  const cache=new Map()
+  const lookup=name=>{
+    if(!cache.has(name))cache.set(name,vis(name))
+    return cache.get(name)
+  }
+  function validate(){
+    checkSources(row,sha,lookup,{treeStreams:0,lightingBindings:0,groups:0,roadBatches:0,cells:0,swapTests:0})
+  }
+  validate()
+  const source=lookup(sourcePath),[, ,lit,restored]=source.surfaces
+  const entries=Object.entries(lit.models)
+  const [id,model]=entries.find(([name])=>name.startsWith('m:building-'))??entries[0]
+  const other=entries.find(([,m])=>m.geometry!==model.geometry)[1]
+  const material=lit.materials[model.materials[0]]
+  const rejected=[]
+  function challenge(record,field,replacement,reason){
+    const saved=record[field]
+    assert.notDeepEqual(saved,replacement)
+    try{
+      record[field]=replacement
+      assert.throws(validate,{code:'ERR_ASSERTION'},key+' accepted '+reason)
+      rejected.push(reason)
+    }finally{
+      record[field]=saved
+    }
+  }
+  challenge(model,'geometry',other.geometry,'geometry')
+  challenge(material.surface.color,0,material.surface.color[0]===0?1:0,'base color')
+  const texture=Object.keys(lit.textures).find(uuid=>uuid!==material.slots.map)
+  assert(texture)
+  challenge(material.slots,'map',texture,'texture slot')
+  challenge(restored.models[id],'geometry',other.geometry,'restore')
+  const flip=hash=>{
+    assert.match(hash,/^[0-9a-f]{64}$/)
+    return (hash[0]==='a'?'b':'a')+hash.slice(1)
+  }
+  // Try real paving from a different surface. This also tests the plain
+  // untextured batch where adding a map at all is the defect.
+  const paving=['C','J'].map(k=>lookup('audit'+n+'/'+k+'-medium-hq-roads').roads[0].sha256)
+  assert(paving.every(hash=>/^[a-f0-9]{64}$/.test(hash))&&paving[0]!==paving[1])
+  for(const road of lookup(path).roads){
+    challenge(road,'sha256',paving.find(hash=>hash!==road.sha256),road.id+' pixels')
+    const attr=road.footprint.attributes
+    challenge(attr,'uv',flip(attr.uv),road.id+' UV')
+  }
+  validate()
+  return {key,id,rejected}
 }
 
 // Cross-check independent 720p and native 1080p comparisons. The HD
@@ -859,6 +914,7 @@ const weights=[15,20,15,15,15,8,5,4,3]
 assert.deepEqual(report.weights,weights)
 assert.deepEqual(report.list.map(row=>row.key),[...'ABCDEFGHIJKL'])
 const results=[]
+const challenges=[]
 let total=0,wins=0,before=0,after=0,sum=0,views=0
 for(const row of report.list){
   const {key,perf}=row
@@ -917,6 +973,7 @@ for(const row of report.list){
     views++
   }
   if(n>=77)checkSources(row,versions[1])
+  if(n>=82)challenges.push(challengeBindings(row,versions[1]))
   const pairs='audit-pairs'+n
   const raw=vis(pairs+'/'+key)
   function measure(data,count,reverse){
@@ -973,7 +1030,8 @@ for(const row of report.list){
   results.push({key,score,classic:raw.classic.median,previous:a,current:b,delta,faster,repeat})
 }
 assert.equal(views,32)
-console.log(JSON.stringify({files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
+if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+2*assets.roadBatches)
+console.log(JSON.stringify({challenges:n>=82?challenges:undefined,files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
   mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
   samples:n>=78?checkSamples():undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,
   terrace:n===80?await checkTerrace():undefined,effects:n===81?checkBanksAndCrowns():n===82?checkCoastAndPorches():undefined,
