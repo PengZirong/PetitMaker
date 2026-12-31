@@ -1,5 +1,5 @@
 import { daylight } from '../render-profiles/daylight';
-import { WATER_RECESS } from '../geometry/coords';
+import { GROUND_SLAB_Y, WATER_RECESS } from '../geometry/coords';
 import { Vector4, type Material } from 'three';
 
 export interface WaterOptions {
@@ -35,7 +35,6 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
       #ifdef USE_SHADOWMAP
         // A deck cuts off sunlight travelling to the sand and back.
         // Reuse the Lambert pass, including the penumbra on the water.
-        float blocked = 1.-smoothstep(.14,.42,reflectedLight.directDiffuse.g / max(.01,diffuseColor.g));
         outgoingLight *= 1.-vec3(.49,.38,.065)*blocked*vWaterField.z*uWaterFlags.x;
         // Moving water refracts the edge of a deck shadow. The dry
         // banks, full shadow, direct sun and ocean all remain untouched.
@@ -196,6 +195,10 @@ vec4 riverCells(vec2 coord, float time, float lensBlur) {
 // The silhouette and underwater geometry remain depth tested. Approximate refraction by
 // sampling a displaced caustic pattern over the visible bed, with no scene-colour copy.
 const water = /* glsl */ `
+#ifdef USE_SHADOWMAP
+  // The deck and the raised bed share the existing direct-light sample.
+  float blocked = 1.-smoothstep(.14,.42,reflectedLight.directDiffuse.g / max(.01,diffuseColor.g));
+#endif
 if (uWaterFlags.x > .5) {
   vec3 litWater = outgoingLight;
   float light = max(litWater.r,max(litWater.g,litWater.b));
@@ -307,6 +310,26 @@ if (uWaterFlags.x > .5) {
   // Reuse the filtered swell so foreshortened upper pools keep some
   // bed relief without a second sample or distant caustic shimmer.
   pool += litWater*vec3(.11,.15,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
+  #ifdef USE_SHADOWMAP
+  // In a raised pool the unlit bed shows through a thinner sheet.
+  // Refract the sun reaching its horizontal surface. Keep the open
+  // sides, the darker bank reflection and the start of a pour clear.
+  if (sea < 1. && vGridW.y > ${GROUND_SLAB_Y} && dot(normal,viewMatrix[1].xyz) > .9 &&
+      swellDetail > 0. && blocked < 1.) {
+    float bedWindow = smoothstep(.19,.82,shore)*(1.-smoothstep(.24,.78,vLip));
+    float incident = bedWindow*(1.-blocked)*(1.-sea)*swellDetail;
+    // The crossing wave is shorter than the swell. Retire it over
+    // the last few pixels of its wavelength, before the broad wave.
+    float crossing = (crossWave-.5)*(1.-smoothstep(.082,.19,footprint));
+    float convergence = smoothstep(.20,.82,swell+.41*crossing+.16*rippleSlope);
+    // Adjacent troughs give up part of their flux to the bright folds.
+    // Use the same absorption as the pool, with a path to the next
+    // tier and back. Only the existing, filtered lenses give glints.
+    vec3 beam = throughWater(reflectedLight.directDiffuse,absorption,1.-${WATER_RECESS});
+    pool *= 1.-.32*incident*(1.-convergence);
+    pool += beam*incident*(.11+1.45*convergence+.94*lightNet);
+  }
+  #endif
   float recess = 0., bedRecess = 0.;
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
   // At a flush pour into ground-level water, the neighbouring jet
