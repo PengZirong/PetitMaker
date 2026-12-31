@@ -195,7 +195,12 @@ for(let n=single?end:58;n<=end;n++){
       assert(png('classic').equals(readFileSync(join(base,'audit51',key+'-medium-classic.png'))))
       for(const mode of ['night','sunset','snow'])assert(!png(mode).equals(png('hq')))
     }
-    for(const id of ['263ce186','ad1f5df5','17566eb8','27a4ec61'])add(join(trials,id+'.patch'))
+    for(const {view,images} of load(join(trials,'sand','regions.json'))){
+      for(const [i,dir] of ['audit51','audit74','audit75','trials75/sand'].entries()){
+        verify(join(base,dir,view+(i===0?'-classic':'-hq')+'.png'),images[i].hash)
+      }
+    }
+    for(const id of ['c3f6c631','263ce186','ad1f5df5','17566eb8','27a4ec61'])add(join(trials,id+'.patch'))
     collect(trials,/\.(png|json)$/)
   }
   if(n===74){
