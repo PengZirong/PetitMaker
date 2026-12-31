@@ -168,9 +168,19 @@ function foliageMaterial({ paint, time, wind, snow, meadowFocus }: FoliageInputs
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  mat.customProgramCacheKey = () => 'vegetation-v25-' + Number(!!fade) + '-' + kind;
+  mat.customProgramCacheKey = () => (kind === 'meadow' ? 'vegetation-v26-' : 'vegetation-v25-') + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
+    if (kind === 'meadow') {
+      // A subpixel blade can cover an MSAA sample while its centre lies
+      // outside the triangle. Extrapolating the root-to-tip colour there
+      // can turn it negative. Interpolate within the covered area instead.
+      const covered = (glsl: string) => glsl.replaceAll('varying vec', 'centroid varying vec');
+      shader.vertexShader = shader.vertexShader.replace('#include <color_pars_vertex>',
+        covered(THREE.ShaderChunk.color_pars_vertex));
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_pars_fragment>',
+        covered(THREE.ShaderChunk.color_pars_fragment));
+    }
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uPlantTime\nuniform float uPlantTime;\n' + shader.fragmentShader;
     shader.uniforms.uLeafPaint = { value: paint };
     shader.uniforms.uPlantTime = time;
