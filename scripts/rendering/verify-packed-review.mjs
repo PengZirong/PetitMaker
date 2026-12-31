@@ -1162,6 +1162,69 @@ function daylightRegions(versions){
 
 // Confirm the three isolated cascade trials and recompute every spatial
 // measurement independently, directly from the captured RGBA scans.
+// The saved K cascade changes one generated HQ water mesh. Independently
+// rebuilt buffers must reproduce the captured streams byte for byte before
+// we compare the rest of the cross-version source records.
+function proveStreamChange(versions){
+  const {key,frames}=vis('trials84/rebuilt')
+  assert.equal(key,'3,2/water/1')
+  assert.deepEqual(frames.map(f=>f.sha),versions)
+  assert.deepEqual(frames.map(f=>f.round),[83,84])
+  assert.deepEqual(frames[0].classic,frames[1].classic)
+  const hash=b=>createHash('sha256').update(b).digest('hex')
+  const ids=[933,938,1000,1001,1004,1006,1007,1009,1010,1011,1012,1013,1014,1016]
+  const expected={position:ids,aPulse:ids,aWaterField:[933,938,1006,1007,1009,1010,1011,1014]}
+  const streams=['#index','aPulse','aSprayRise','aWaterField','color','normal','position']
+  const records=frames.map(f=>vis('trials'+f.round+'/source/K-sources'))
+  const geometry=(s)=>{
+    const entry=s.terrain[key]
+    assert.equal(entry.role,'water')
+    assert.equal(Object.values(s.terrain).filter(r=>r.geometry===entry.geometry).length,1)
+    return s.geometries[entry.geometry]
+  }
+  for(const [i,f] of frames.entries()){
+    const r=records[i]
+    assert.equal(f.sha,r.sha)
+    for(const s of r.surfaces){
+      const data=s.phase==='hq'?f.hq:f.classic
+      const {sha256,...g}=geometry(s)
+      assert.deepEqual(Object.keys(data).sort(),Object.keys(g.attributes).sort())
+      assert.equal(hash(JSON.stringify(g)),sha256)
+      for(const [attr,bytes] of Object.entries(data)){
+        assert.equal(hash(Buffer.from(bytes,'base64')),g.attributes[attr].sha256)
+      }
+    }
+    assert.deepEqual(Object.keys(f.hq).sort(),streams)
+  }
+  const [a,b]=records.map(r=>geometry(r.surfaces[2]))
+  assert.equal(a.attributes.position.count,1040)
+  const summary={}
+  for(const k of streams){
+    if(!Object.hasOwn(expected,k)){
+      assert.equal(frames[0].hq[k],frames[1].hq[k])
+      continue
+    }
+    const width=k==='position'?12:16
+    const [before,after]=frames.map(f=>Buffer.from(f.hq[k],'base64'))
+    assert.equal(before.length,1040*width)
+    assert.equal(after.length,before.length)
+    const changed=[]
+    for(let i=0;i<before.length;i+=width){
+      if(!before.subarray(i,i+width).equals(after.subarray(i,i+width)))changed.push(i/width)
+    }
+    assert.deepEqual(changed,expected[k])
+    summary[k]={changed,hashes:[a.attributes[k].sha256,b.attributes[k].sha256]}
+  }
+  // Compare all other fields without dropping any bindings or replacing
+  // the geometry itself. Keep the raw, different phase digests in the report.
+  const restored=structuredClone(records[1])
+  const copy=geometry(restored.surfaces[2])
+  for(const k of Object.keys(expected))copy.attributes[k].sha256=a.attributes[k].sha256
+  copy.sha256=a.sha256
+  assert.deepEqual(surfaces(84,'K',versions[1].slice(0,8),restored),surfaces(83,'K','dea2e756'))
+  return {key,summary}
+}
+
 function checkStreams(){
   const base='trials84/probes/',prefix='artifacts/visual-regression/'
   const history={},doorLight=[],crops=[],data=vis('trials84/effects')
@@ -1169,7 +1232,7 @@ function checkStreams(){
   assert.equal(versions[0].slice(0,8),'dea2e756')
   for(const key of 'ABCDEFGHIJKL'){
     const current=surfaces(84,key,versions[1].slice(0,8))
-    assert.deepEqual(current,surfaces(83,key,'dea2e756'),key+' vs R83')
+    if(key!=='K')assert.deepEqual(current,surfaces(83,key,'dea2e756'),key+' vs R83')
     history[key]=current
   }
   const dirs=['audit51/','audit83/',base+'falls/',base+'fallsb/',base+'fallsc/','audit84/']
@@ -1221,7 +1284,7 @@ function checkStreams(){
     crops.push({lens,kind,box,label:row.label,values:row.frames.map(f=>[f.mean,f.max,f.changed])})
   }
   const weather=checkMarketWeather(base,doorLight)
-  return {history,crops,weather,doorLight,depth:daylightRegions(versions)}
+  return {history,crops,weather,doorLight,depth:daylightRegions(versions),rebuild:proveStreamChange(versions)}
 }
 
 const report=read('PetitMaker-R'+n+'-review')
@@ -1275,6 +1338,20 @@ for(const row of report.list){
     assert.equal(hq.lite,false)
     assert.equal(hq.profile.remodel,false)
     assert.equal(hq.sha,versions[1])
+    if(n===84){
+      // The geometric prediction was made before the new culler existed.
+      // Require an exact accounting per camera, including non-hit controls.
+      const previous=shot(83,'hq'),study=previous.edgeStudy
+      assert.equal(previous.sha,versions[0])
+      assert.deepEqual(hq.edgeStudy,study)
+      assert.deepEqual(hq.trees,previous.trees)
+      const delta=study.rejected.reduce((t,item)=>t+item.triangles,0)
+      assert(study.rejected.every(item=>item.clearance>0 && item.triangles>0))
+      assert.equal(study.groups.reduce((t,g)=>t+g.trianglesPerInstance*g.delta,0),delta)
+      assert.equal(delta,study.predictedSavedTriangles)
+      assert.equal(previous.triangles-hq.triangles,delta,key+' '+view+' triangle delta')
+      assert.equal(previous.calls,hq.calls,key+' '+view+' draw count')
+    }
     if(n>=81){
       const ctrl=hq.coastSlab
       assert.deepEqual([ctrl.changed,ctrl.maxError,ctrl.pixels],[0,0,1280*720])
