@@ -473,6 +473,7 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     const opening = vertex.slice(vertex.indexOf('if (uCrownSun.y > 0.)'),vertex.indexOf('#include <morphtarget_vertex>'));
     expect(opening).toContain('position.xz + .56*aCrownAxis.xz');
     expect(opening).toContain('instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y');
+    expect(opening).toContain('sideLight -= vTreeLight.y * max(0.,sideLight);');
     expect(opening).toContain('vLeafPaint.z * (1.-.5*vTreeLight.y)');
     expect(opening).toContain('min(1.,vBranch.w*(1.+response*sideLight))');
     expect(opening).not.toMatch(/uPlantTime|viewMatrix|vColor|transformed/);

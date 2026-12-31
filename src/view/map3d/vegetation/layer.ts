@@ -170,7 +170,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 27 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 28 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
@@ -292,12 +292,14 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
       // Tilt the existing aperture for scattering and transmission.
       // The trunk-to-leaf offset separates adjacent crowns, the local
       // axis separates boughs. Rotate both with the planting, independent
-      // of wind and view. Keep closed undersides closed and halve the
-      // response of petals, which already have their own warm lobe.
+      // of wind and view. Petals already have a separate sunlit lobe.
+      // Keep their existing highlights and apply only half the shade
+      // response on the far side. Closed undersides stay closed.
       if (uCrownSun.y > 0.) {
         vec2 reach = position.xz + .56*aCrownAxis.xz;
         vec2 bough = instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y;
         float sideLight = smoothstep(-.68,.68,dot(bough,uCrownSun.xz))-.5;
+        sideLight -= vTreeLight.y * max(0.,sideLight);
         float response = vLeafPaint.z * (1.-.5*vTreeLight.y);
         vBranch.w = min(1.,vBranch.w*(1.+response*sideLight));
       }
