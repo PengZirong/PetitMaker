@@ -537,6 +537,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       this.vegetation.update(this.meshState(), this.instances.groups, this.controls.target,
         this.lite ? Math.max(35, distance) : distance * (this.profile.ultra ? .62 : 1), {
           snow: this.profile.environment === 'snow',
+          daySun: this.profile.environment === 'day' ? this.sun : undefined,
           trees: options.trees,
           remodel: this.profile.remodel,
           grass: options.grass && !this.hiddenLayers.size,

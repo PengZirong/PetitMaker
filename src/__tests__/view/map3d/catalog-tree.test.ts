@@ -450,6 +450,46 @@ it('specialises only zero flower and needle masks in both solid and fading catal
   stock.dispose();
 });
 
+it('steers catalogue scattering with the daytime sun and clears the same uniform when weather changes', async () => {
+  await loadModels(['tree-mango','tree-peach']);
+  const stock = stockTreeMaterial(), layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
+  const groups = new Map(['tree-mango','tree-peach'].map(id => {
+    const geo = modelGeometry(id)!;
+    const mesh = new THREE.InstancedMesh(geo,stock,1);
+    mesh.name = 'm:'+id;
+    const group = {geo,mesh,isModel:true,capacity:1,instances:[],boundsStale:false};
+    return [mesh.name,group] as const;
+  }));
+  const sun = new THREE.DirectionalLight();
+  sun.target.position.set(7,2,10);
+  sun.position.set(4,6,10);
+  const update = (daySun?: THREE.DirectionalLight) => layer.update(makeState(),groups,new THREE.Vector3(),12,
+    {trees:true,grass:false,wind:false,daySun});
+  update(sun);
+  const uniforms = Array.from(groups.values(), ({mesh}) => {
+    const shader = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    const vertex = shader.vertexShader;
+    const opening = vertex.slice(vertex.indexOf('if (uCrownSun.y > 0.)'),vertex.indexOf('#include <morphtarget_vertex>'));
+    expect(opening).toContain('position.xz + .56*aCrownAxis.xz');
+    expect(opening).toContain('instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y');
+    expect(opening).toContain('vLeafPaint.z * (1.-.5*vTreeLight.y)');
+    expect(opening).toContain('min(1.,vBranch.w*(1.+response*sideLight))');
+    expect(opening).not.toMatch(/uPlantTime|viewMatrix|vColor|transformed/);
+    expect(shader.fragmentShader).not.toContain('uCrownSun');
+    return shader.uniforms.uCrownSun!;
+  });
+  for (const uniform of uniforms) expect(uniform.value).toEqual(new THREE.Vector3(-3,4,0).normalize());
+  update();
+  for (const uniform of uniforms) expect(uniform.value).toEqual(new THREE.Vector3());
+  sun.position.set(7,8,18);
+  update(sun);
+  for (const uniform of uniforms) expect(uniform.value).toEqual(new THREE.Vector3(0,6,8).normalize());
+  layer.dispose();
+  for (const {mesh} of groups.values()) mesh.dispose();
+  stock.dispose();
+});
+
 it('casts stable crown gaps only in the shadow pass and restores existing depth hooks', async () => {
   await loadModels(['tree-fir']);
   const geo = modelGeometry('tree-fir')!;
@@ -519,6 +559,7 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(shader.vertexShader).toContain('mvPosition.xy');
   expect(shader.fragmentShader).toContain('if (vSunPatch.z > .75)');
   expect(shader.fragmentShader).not.toContain('uPlantTime');
+  expect(shader.vertexShader).not.toContain('uCrownSun');
   const wood = mesh.geometry.getAttribute('aTreeLight'), paint = mesh.geometry.getAttribute('aLeafPaint');
   const pos = mesh.geometry.getAttribute('position'), bend = mesh.geometry.getAttribute('aFlex');
   let roots = 0, trunk = 0;
