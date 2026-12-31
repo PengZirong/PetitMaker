@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { makeState, setTerrain } from '../../_support/map-state';
 import { TerrainType } from '../../../core/model/types';
+import { WATER_RECESS } from '../../../view/map3d/geometry/coords';
+import { crownOffset, landingOffset } from '../../../view/map3d/geometry/terrain/fall-profile';
 import { toGeometry } from '../../../view/map3d/draw/mesh-upload';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import type { FallSheet } from '../../../view/map3d/geometry/terrain/terrain-water';
-import { waterField } from '../../../view/map3d/water/fields';
+import { fallField, waterField } from '../../../view/map3d/water/fields';
 import { bindWater } from '../../../view/map3d/water/material';
 
 // R65 full-size stills. Measure the original world-space boundaries
@@ -55,22 +57,61 @@ it('traces K-focus across two unequal falling jets, without an intervening bank'
     setTerrain(state,x,39,x===58 || x===64 ? TerrainType.Mountain : TerrainType.Water,1);
     if (x<=62) setTerrain(state,x,40,TerrainType.Water,0);
   }
-  const {fall} = buildChunkTerrain(state,3,2,true,true,()=>{});
+  const sheets: FallSheet[] = [];
+  const {fall} = buildChunkTerrain(state,3,2,true,true,s=>sheets.push(s));
   const camera = view(new THREE.Vector3(-28.70451116,6.84393835,-15.74766366),-17,26);
   const face = new THREE.Mesh(toGeometry(fall,'fall'),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
   const ray = new THREE.Raycaster();
-  const sample = (x: number, y: number) => {
+  fallField(face.geometry,sheets);
+  const trace = (x: number, y: number) => {
     ray.setFromCamera(new THREE.Vector2((x+.5)/640-1,1-(y+.5)/360),camera);
-    return ray.intersectObject(face)[0]!.point;
+    return ray.intersectObject(face)[0]!;
   };
+  const sample = (x: number, y: number) => trace(x,y).point;
   expect(sample(782,275).x).toBeGreaterThan(-22);
   expect(sample(783,275).x).toBeGreaterThan(-22);
   const left = sample(782,279), right = sample(783,279);
   expect(left.x).toBeLessThan(-22);
   expect(right.x).toBeGreaterThan(-22);
   expect(left.y-right.y).toBeCloseTo(.032,2);
+  // The upper dark stripe is a separate part of the fold. The old
+  // softened envelope misses the recessed jet there. The neighbouring
+  // free jet must stay below both bounds.
+  const excess = (x: number) => {
+    const hit = trace(x,263), {a,b,c} = hit.face!;
+    const weights = hit.barycoord!;
+    const read = (key: string, component: number) => {
+      const values = face.geometry.getAttribute(key);
+      return [a,b,c].reduce((s,id,i)=>s+values.getComponent(id,component)*weights.getComponent(i),0);
+    };
+    const h = read('aWaterField',1), pulse = read('aPulse',0), past = read('aPulse',1);
+    const drop = h+read('aWaterField',0)+WATER_RECESS*(1-read('aSprayRise',0));
+    const delta = (scale: number, height: number, reach: number) =>
+      past-.04-scale*(.11+.204*pulse)-reach*(.06+.626*pulse)*Math.sqrt(height);
+    expect(h).toBeLessThan(.086);
+    return [delta(.49,h+.041,.67),delta(Math.min(.49,.46*Math.sqrt(drop)),h,.68)] as const;
+  };
+  const [old,shoulder] = excess(781);
+  expect(old).toBeLessThan(.005);
+  expect(shoulder).toBeGreaterThan(.025);
+  expect(Math.max(...excess(779))).toBeLessThan(0);
   face.geometry.dispose();
   face.material.dispose();
+});
+
+it('keeps the crown mist outside an unswept waterfall profile', () => {
+  let maxThrow = 0;
+  for (const drop of [.67,.75,.92,1,1.75,2,4,8]) for (let i=0;i<=64;i++) {
+    const pulse = i/64;
+    const run = landingOffset(drop,pulse)-crownOffset(drop,pulse);
+    for (let j=1;j<=6;j++) {
+      const t = j/6, h = drop*t*t*(1+.87*(.5-pulse)*(1-t)**2);
+      const reach = run*t*(1.28-.28*t);
+      maxThrow = Math.max(maxThrow,reach/((.06+.626*pulse)*Math.sqrt(h)));
+    }
+  }
+  expect(maxThrow).toBeGreaterThan(.67);
+  expect(maxThrow).toBeLessThan(.68);
 });
 
 it('restricts the extra optical path to overlapping lips and scatters only the fast rim', () => {
@@ -90,6 +131,8 @@ it('restricts the extra optical path to overlapping lips and scatters only the f
   expect(pool).toContain('clamp(-dot(eye.xz,vFlow)');
   expect(pool).toContain('(mix(layers,crest,carry)+waterOpacity*layers*crest)/(1.+crossTerm)');
   expect(curtain).toContain('smoothstep(.005,.081,past-freeRun)');
+  expect(curtain).toContain('smoothstep(.005,.049,past-reach)');
+  expect(curtain).toContain('1.-smoothstep(.086,.186,h)');
   expect(curtain).not.toContain('float crossing');
 });
 
