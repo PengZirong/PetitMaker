@@ -333,6 +333,33 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(u.uSkyTime).toBe(time);
     expect(u.uFadeMode).toBe(fade.uniforms.uFadeMode);
     const scale = (u.uHomeShell!.value as THREE.Vector4).w;
+    const face = u.uFrontWall!.value as THREE.Vector3;
+    const wallZ = (u.uHomeShell!.value as THREE.Vector4).y;
+    if (['myhouse','wave-cabin','fluorite-cabin'].includes(name)) {
+      expect(face.lengthSq(),id).toBe(0);
+    } else {
+      const normal = geo.getAttribute('normal');
+      let front = 0, otherFaces = 0, top = 0;
+      for (let i=face.x; i<face.y; i+=3) {
+        let selected = 0;
+        for (let j=i; j<i+3; j++) {
+          if (Math.abs(normal.getZ(j))>.99 && Math.abs(position.getZ(j)*scale-wallZ)<.002) {
+            selected++;
+            top = Math.max(top,position.getY(j)*scale);
+          }
+        }
+        // No triangle may interpolate a surface code across a corner.
+        if (selected===0) otherFaces++;
+        else {
+          expect(selected,id).toBe(3);
+          front++;
+        }
+      }
+      expect(front,id).toBeGreaterThan(2);
+      expect(otherFaces,id).toBeGreaterThan(2);
+      expect(top,id).toBeCloseTo(face.z,3);
+      expect(top,id).toBeGreaterThan((u.uHomeShell!.value as THREE.Vector4).z);
+    }
     expect(geo.boundingBox!.min.y).toBeCloseTo(0,4);
     expect(geo.boundingBox!.max.y*scale).toBeCloseTo(model.heightInLayers!,3);
     const step = model.parts[stepIndex]!;
@@ -361,7 +388,7 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
       const trim = model.parts[10]!;
       expect(port).toEqual(new THREE.Vector3(trim.pos[0],trim.pos[1]+trim.size[1]/2,trim.size[0]/2));
     } else expect(port.lengthSq()).toBe(0);
-    const door = u.uDoorFaces!.value as THREE.Vector2;
+    const door = u.uDoorFaces!.value as THREE.Vector4;
     expect(door.x).toBeGreaterThanOrEqual(0);
     expect(door.y).toBeGreaterThan(door.x);
     expect(door.y).toBeLessThanOrEqual(position.count);
@@ -395,6 +422,21 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(edges.size,id).toBe(4);
     expect(minWidth,id).toBeGreaterThan(.12);
     expect(maxError,id).toBeLessThan(.004);
+    // The leaf sits behind the surround. Check its own front plane
+    // and arch rather than assuming the outer frame's larger radius.
+    let plane = Infinity, error = 0;
+    for (let i=door.x; i<door.y; i++) {
+      const x = position.getX(i)*scale-leaf.x;
+      const y = position.getY(i)*scale;
+      plane = Math.min(plane,position.getZ(i)*scale);
+      // A triangle fan has a centre point inside each panel.
+      if (Math.abs(x)<.001 && y<leaf.w-.001) continue;
+      const radius = Math.hypot(x,Math.max(0,(y-leaf.w)*door.w+leaf.z));
+      error = Math.max(error,Math.abs(radius-leaf.z));
+    }
+    expect(error,id).toBeLessThan(.004);
+    expect(door.z,id).toBeCloseTo(plane-bounds.min.z,3);
+    expect(door.z,id).toBeGreaterThan(0);
     const caps = u.uCapFaces!.value as THREE.Vector4;
     const porch = u.uLampFaces!.value as THREE.Vector4;
     expect(porch.w>0,id).toBe(lamp!==undefined);
@@ -452,6 +494,11 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(roof).toContain('gl_VertexID');
     expect(roof).toContain('uHomePanes');
     expect(roof).toContain('arch.x -= uHomeDoor.x;');
+    expect(roof).toContain('vPaneLocal = uDoorFaces.zw;');
+    expect(roof).toContain('abs(position.z*uHomeShell.w-uHomeShell.y)<.002');
+    expect(light).toContain('max(0.,p.y-vPaneLocal.y)');
+    expect(light).toContain('length(vec2(x,max(0.,uHomeDoor.z-h*vPaneLocal.y)))');
+    expect(light).toContain('outgoingLight *= aperture;');
     expect(roof).toContain('vPaneLocal = vec2(inner*(uFrameFaces.z-radius),inner);');
     const moulding = light.split('else if (vRoofReturn.x>.1) {')[1]!.split('} else if (p.z<wall')[0]!;
     expect(moulding).toContain('float shade = smoothstep(.43,1.,vPaneLocal.y);');
@@ -472,5 +519,57 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
   other.dispose();
   pool.dispose();
   reset();
+  source.dispose();
+});
+
+it('limits landing return to the original portico shafts and walls between projecting courses', async () => {
+  const cases = [
+    ['building-myhouse',[11,14,71,107]],
+    ['building-wave-cabin',[113,116]],
+    ['building-pine-cabin',[]],
+  ] as const;
+  await loadModels(cases.map(([id])=>id));
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const pool = new CatalogLighting();
+  for (const [id,receivers] of cases) {
+    const key = 'm:'+id;
+    const position = groupModelGeometry(key,'full')!.getAttribute('position');
+    const parts = getSpec(id)!.parts;
+    const shader = compile(pool.material(key,source) as THREE.Material);
+    const u = shader.uniforms, scale = (u.uHomeShell!.value as THREE.Vector4).w;
+    const starts = (u.uPorchStarts!.value as THREE.Vector4).toArray();
+    const post = u.uPostBounds!.value as THREE.Vector4, wing = u.uWingBounds!.value as THREE.Vector2;
+    expect(starts.slice(receivers.length),id).toEqual(Array(4-receivers.length).fill(position.count));
+    for (const [slot,index] of receivers.entries()) {
+      const first = starts[slot]!;
+      // All three boxes have 36 vertices. Compare the actual merged
+      // bounds of each mirror independently with the shared uniforms.
+      const bounds = (start: number) => {
+        const box = new THREE.Box3();
+        for (let i=start; i<start+36; i++) {
+          box.expandByPoint(new THREE.Vector3().fromBufferAttribute(position,i).multiplyScalar(scale));
+        }
+        return box;
+      };
+      const wall = bounds(first), base = bounds(first+36), cap = bounds(first+72);
+      const part = parts[index]!;
+      const centre = wall.getCenter(new THREE.Vector3());
+      expect(centre.x,id).toBeCloseTo(part.pos[0],3);
+      expect(centre.z,id).toBeCloseTo(part.pos[2],3);
+      expect(wall.min.y,id).toBeLessThan(base.max.y);
+      expect(wall.max.y,id).toBeGreaterThan(cap.min.y);
+      const height = slot<2 ? post.y : wing.x;
+      const inverse = slot<2 ? post.w : wing.y;
+      expect(height,id).toBeCloseTo(base.max.y,3);
+      expect(inverse*(cap.min.y-height),id).toBeCloseTo(1,3);
+      if (slot<2) {
+        expect(Math.abs(centre.x),id).toBeCloseTo(post.x,3);
+        expect((wall.max.x-wall.min.x)*post.z,id).toBeCloseTo(2,3);
+      }
+    }
+    expect(shader.vertexShader).toContain('vec4 corner = vec4(id)-uPorchStarts;');
+    expect(shader.fragmentShader).not.toContain('uPorchStarts');
+  }
+  pool.dispose();
   source.dispose();
 });
