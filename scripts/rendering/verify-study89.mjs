@@ -138,6 +138,25 @@ function cold({root,vis,digests},versions){
   return {scenes:result.scenes,pairs:plan.pairs,coldLoads:result.coldLoads,lite:lite.checks}
 }
 
+function classic({vis,digests}){
+  const controls=vis(path+'classic')
+  const trials=vis(path+'pilots/classic')
+  let count=0
+  for(const key of 'ABCDEFGHIJKL')for(const view of ('ABCD'.includes(key)?['medium','player']:['medium','focus','side'])){
+    const file=key+'-'+view+'-classic.png'
+    const hash=digests.get(base+'audit51/'+file)
+    assert.match(hash,/^[0-9a-f]{64}$/)
+    assert.equal(controls[file],hash)
+    for(const [name,[keys]] of Object.entries(pilots))if(keys.includes(key)){
+      assert.equal(trials[name+'/'+file],hash)
+      count++
+    }
+  }
+  assert.equal(Object.keys(controls).length,32)
+  assert.equal(count,46)
+  assert.equal(Object.keys(trials).length,count)
+  return {official:32,pilots:count}
+}
 export function verify89(context){
   const {vis,digests}=context
   const versions=vis('audit-board89/J').evidence[0].versions
@@ -167,5 +186,5 @@ export function verify89(context){
   const release=checkMotion86(context,{trial:false,range:true,stableRange:true,round:89,revision:versions[1],visual:true,reverse:true,
     pairs:'audit-pairs89/',shots:'audit89/',retry:'audit-pairs89-reverse/',batches:['FEGDCLBKAHIJ']})
   const changes=frameChanges(context,versions,89)
-  return {versions,history,repeated,sun,weather,trials,bark,subject,visibility,release,changes}
+  return {versions,classic:classic(context),history,repeated,sun,weather,trials,bark,subject,visibility,release,changes}
 }

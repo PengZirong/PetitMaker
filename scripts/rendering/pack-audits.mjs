@@ -301,10 +301,24 @@ for(let n=single?end:58;n<=end;n++){
         writeFileSync(path,readFileSync(new URL('./'+name+'.mjs',import.meta.url)))
         add(path)
       }
-      collect(trial,/\.(md|mjs|log|patch|png|bundle)$/)
+      collect(trial,/\.(md|mjs|log|patch|png|py|bundle)$/)
       add(join(base,'trials85/probes/terrain.json'))
       add(join(base,'trials87/probes/range-study/prediction.json'))
-      add(join(base,'audit51/J-medium-classic.png'))
+      // Keep one exact Classic image for each official camera. The
+      // previous and new Classic shots must match it byte for byte.
+      const classic=readdirSync(join(base,'audit89')).filter(x=>x.endsWith('-classic.png')).sort()
+      assert.equal(classic.length,32)
+      const hashes={}
+      for(const file of classic){
+        const ref=join(base,'audit51',file)
+        add(ref)
+        const bytes=readFileSync(ref)
+        for(const dir of ['audit88','audit89'])assert(readFileSync(join(base,dir,file)).equals(bytes),dir+'/'+file)
+        hashes[file]=createHash('sha256').update(bytes).digest('hex')
+      }
+      const file=join(trial,'classic.json')
+      writeFileSync(file,JSON.stringify(hashes,null,2)+'\n')
+      add(file)
       for(const key of 'ABCDEFGHIJKL'){
         add(join(base,'trials88/source',key+'-sources.json'))
         add(join(base,'audit-pairs88',key+'-pan.json'))
