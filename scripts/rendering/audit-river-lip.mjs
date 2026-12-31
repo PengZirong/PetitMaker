@@ -38,7 +38,7 @@ const scenes=[
 const report={round:n,revisions,method:{
   coordinates:'1280 by 720, origin top left. Rectangles exclude right and bottom. Samples use decoded RGB8, Y=.299R+.587G+.114B.',
   comparison:'Changes are against R78 in the same region. The four controls are observations, not a claim of universal pixel equality.',
-  downstream:'Four fixed rows. Bed B(s-2)-B(s+1), lip G(s+1)-G(s-2). At each row from 510 through 585, scan 9 adjacent pairs around the interpolated s and retain the largest absolute channel jump.',
+  downstream:'Four fixed rows. Bed B(s-2)-B(s+1), lip G(s+1)-G(s-2). At each row from 510 through 585, scan 9 adjacent pairs around the interpolated s and retain the largest absolute channel jump. Wide scan covers bed x-18 through lip x+2 and measures the blue undershoot below the two endpoints.',
   opposed:'R67 lower-right diagnostics. Absolute blue difference to the next row.',
   jets:'Absolute horizontal differences from x to x+1. Maximum uses first row-major occurrence. Narrow x=782 y=275..284. Wide x=780..784 y=266..284.',
 },scenes:[]}
@@ -94,11 +94,27 @@ function downstream(data){
     }
     return distribution(samples)
   }
+  const wide=[],undershoot=[]
+  for(let y=510;y<=585;y++){
+    const i=Math.min(2,Math.floor((y-510)/25)),a=rows[i],b=rows[i+1]
+    const at=j=>Math.round(a[j]+(b[j]-a[j])*(y-a[0])/(b[0]-a[0]))
+    const start=at(1)-18,end=at(2)+2
+    const blue=x=>data[index(x,y)+2]
+    const floor=Math.min(blue(start),blue(end))
+    let peak={x:start,y,delta:0},dip={x:start,y,delta:0}
+    for(let x=start;x<end;x++){
+      const delta=Math.abs(blue(x+1)-blue(x))
+      if(delta>peak.delta)peak={x,y,delta}
+      if(floor-blue(x)>dip.delta)dip={x,y,delta:floor-blue(x)}
+    }
+    wide.push(peak)
+    undershoot.push(dip)
+  }
   const opposed=[[1085,684],[1110,672],[1130,662],[1110,676]].map(([x,y])=>{
     const top=rgb(data,x,y),bottom=rgb(data,x,y+1)
     return {x,y,top,bottom,blue:Math.abs(top[2]-bottom[2])}
   })
-  return {fixed,bedScan:scan(1,2),lipScan:scan(2,1),opposed}
+  return {fixed,bedScan:scan(1,2),lipScan:scan(2,1),wide:distribution(wide),undershoot:distribution(undershoot),opposed}
 }
 function jets(data){
   function sweep(x0,x1,y0,y1){
@@ -168,12 +184,14 @@ for(const {lens,title,regions} of scenes){
   const stat=(name,f)=>row(name,item.shots.map(s=>f(s.metrics)))
   html.push('<section><h2>'+title+'</h2>')
   if(lens==='F-side'){
-    html.push('<p>上游至水帘方向横向取样。河床测蓝通道降幅，唇端测绿通道升幅。为免接缝移出单点，另在 76 行中逐行取附近最大的相邻色差。右下角沿用 R67 双向落水四个诊断点。</p>',
+    html.push('<p>上游至水帘方向横向取样。河床测蓝通道降幅，唇端测绿通道升幅。为免接缝移出单点，另在 76 行中逐行取附近最大的相邻色差。扩区从河床前 18 像素扫到唇端后 2 像素，记录整行最大相邻蓝差及最低蓝值比两端较暗处低多少。右下角沿用 R67 双向落水四个诊断点。</p>',
       table('通道差',[
         stat('河床蓝降幅',s=>s.fixed.map(p=>p.blueDrop).join(' · ')),
         stat('唇端绿升幅',s=>s.fixed.map(p=>p.greenRise).join(' · ')),
         stat('河床扫描均值 / 峰值',s=>summary(s.bedScan)),
         stat('唇端扫描均值 / 峰值',s=>summary(s.lipScan)),
+        stat('扩区蓝相邻差均值 / 峰值',s=>summary(s.wide)),
+        stat('扩区蓝低于两端的均值 / 峰值',s=>summary(s.undershoot)),
         stat('右下蓝差绝对值',s=>s.opposed.map(p=>p.blue).join(' · ')),
       ]))
   }else{
@@ -223,7 +241,7 @@ writeFileSync(join(out,'river.json'),JSON.stringify(report,null,2)+'\n')
 writeFileSync(join(out,'river.html'),page)
 for(const {lens,shots,regions} of report.scenes){
   for(const {round,metrics:m} of shots)console.log(lens,round,m.fixed?
-    [m.fixed.map(p=>p.blueDrop),m.fixed.map(p=>p.greenRise),summary(m.bedScan),summary(m.lipScan),m.opposed.map(p=>p.blue)]:
+    [m.fixed.map(p=>p.blueDrop),m.fixed.map(p=>p.greenRise),summary(m.bedScan),summary(m.lipScan),summary(m.wide),summary(m.undershoot),m.opposed.map(p=>p.blue)]:
     [summary(m.narrow),summary(m.wide),number(regions[0].samples[frames.indexOf(round)].std)])
   for(const r of regions)console.log(lens,r.id,r.samples.at(-1).changed,'/',r.samples.at(-1).pixels)
 }

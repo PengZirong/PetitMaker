@@ -524,21 +524,21 @@ for(const key of selection){
         '<div class="scroll"><table><thead><tr><th>画面</th><th>RGB 有变化</th><th>通道差超过 6</th><th>最大差值</th><th>局部检查</th></tr></thead><tbody>'+
         tab+'</tbody></table></div></details>'
     }
-    if(n===78){
+    if(n>=78){
       const detail=read(join(dir,'blades'))
       const rows=detail.sets.flatMap(set=>set.rows.filter(r=>r.lens.startsWith(key+'-')).map(row=>{
         const {lens,layers,hq,classic}=row
         assert.equal(classic.changed+classic.alpha,0)
-        assert.equal(layers.hq78.sha,inputs.sha)
+        assert.equal(layers['hq'+n].sha,inputs.sha)
         if(set.height===720)assert.equal(hq.changed,audit.shore.find(r=>r.id===lens).all.rgb)
-        return {height:set.height,lens,near:[layers.hq77.near,layers.hq78.near],changed:hq.changed,
+        return {height:set.height,lens,near:[layers['hq'+(n-1)].near,layers['hq'+n].near],changed:hq.changed,
           added:hq.newNear,removed:hq.removedNear,peak:hq.peak}
       }))
       assert.equal(rows.length,2*evidence.length)
       audit.blades=rows
       paintNote+='<details><summary>两种分辨率的细边与近黑点</summary>'+
-        '<p>近黑指三个通道都不超过 5。新增和消失按同坐标追踪，变化数也包含建筑受光。两种分辨率的 Classic 均与 R51 逐像素一致。</p>'+
-        '<div class="scroll"><table><thead><tr><th>机位</th><th>高度</th><th>R77 近黑</th><th>R78 近黑</th><th>新增</th><th>消失</th><th>RGB 有变化</th></tr></thead><tbody>'+
+        '<p>近黑指三个通道都不超过 5。新增和消失按同坐标追踪，变化数也包含受光和水体。两种分辨率的 Classic 均与 R51 逐像素一致。</p>'+
+        '<div class="scroll"><table><thead><tr><th>机位</th><th>高度</th><th>R'+(n-1)+' 近黑</th><th>R'+n+' 近黑</th><th>新增</th><th>消失</th><th>RGB 有变化</th></tr></thead><tbody>'+
         rows.map(r=>line([r.lens,r.height,...r.near,r.added,r.removed,r.changed])).join('')+'</tbody></table></div></details>'
     }
     if(n===77&&'HECBG'.includes(key)){

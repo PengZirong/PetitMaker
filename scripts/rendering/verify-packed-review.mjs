@@ -100,9 +100,9 @@ function checkSources(row,sha){
 // Cross-check independent 720p and native 1080p comparisons. The HD
 // manifest uses R51 for Classic and the current captures for HQ.
 function checkSamples(){
-  const report=vis('trials78/blades')
-  const hd=read('catalog-audit/native-R78')
-  const hashes=read('catalog-audit/capture-hashes-R78')
+  const report=vis('trials'+n+'/blades')
+  const hd=read('catalog-audit/native-R'+n)
+  const hashes=read('catalog-audit/capture-hashes-R'+n)
   assert.deepEqual(report.sets.map(r=>r.height),[720,1080])
   const totals=[]
   for(const set of report.sets){
@@ -112,14 +112,14 @@ function checkSamples(){
       assert(!seen.has(r.lens))
       seen.add(r.lens)
       assert.equal(r.classic.alpha+r.classic.changed,0)
-      assert.equal(r.layers.classic51.pngSha256,r.layers.classic78.pngSha256)
+      assert.equal(r.layers.classic51.pngSha256,r.layers['classic'+n].pngSha256)
       for(const [label,layer] of Object.entries(r.layers)){
         const round=Number(label.slice(-2)),mode=label.slice(0,-2)
         const name=r.lens+'-'+mode
         if(set.height===720){
           const h=hashes.find(x=>x.name===name+'.png')
-          assert.equal(layer.pngSha256,round===51?h.original.digest:round===77?h.previous:h.current)
-        }else if(label!=='classic78'){
+          assert.equal(layer.pngSha256,round===51?h.original.digest:round===n-1?h.previous:h.current)
+        }else if(label!=='classic'+n){
           const h=hd.find(x=>x.round===round&&x.map+'-'+x.view+'-'+x.mode===name)
           assert.equal(layer.pngSha256,h.digest)
         }
@@ -127,12 +127,13 @@ function checkSamples(){
       }
       assert.equal(r.hq.pixels,set.height*set.width)
       for(const k of ['pixels','changed','newNear','removedNear'])total[k]+=r.hq[k]
-      assert.equal(r.hq.newNear-r.hq.removedNear,r.layers.hq78.near-r.layers.hq77.near)
+      assert.equal(r.hq.newNear-r.hq.removedNear,r.layers['hq'+n].near-r.layers['hq'+(n-1)].near)
     }
     assert.equal(seen.size,32)
     for(const k of ['pixels','changed','newNear','removedNear'])assert.equal(total[k],set.pairs.hq[k])
     totals.push(total)
   }
+  if(n!==78)return totals
   const light=vis('trials78/facades')
   assert.equal(light.shots.length,9)
   for(const s of light.shots)assert.equal(digests.get(s.path+'.png'),s.hash)
@@ -220,6 +221,119 @@ function checkFrozenSun(){
     outputs.push({key,medians,delta:run.deltaPct,wins:run.wins,firstSession:run.firstSessionMs,recast:run.recastCycleMs,differences})
   }
   return outputs
+}
+
+// R79 preserves failed controls alongside the corrected runs. Recompute
+// the wider extrema and the paired medians without a renderer or npm.
+function checkVariants(){
+  const dir='trials79/', trial=dir+'control/'
+  const summary={}
+  const sha=path=>digests.get('artifacts/visual-regression/'+path)
+  const median=xs=>{
+    const values=xs.slice().sort((a,b)=>a-b)
+    assert.equal(values.length,8)
+    assert(values.every(v=>v>0&&Number.isFinite(v)))
+    return (values[3]+values[4])/2
+  }
+  const trials={}
+  for(const [type,selection,variant] of [['slab','BAEK','stable'],['perf','CGHK','tree']]){
+    const base=trial+type+'-pairs/'
+    const rows=[]
+    for(const [index,key] of [...selection].entries()){
+      const p=vis(base+key), id=key+'-medium-hq'
+      const a=vis('audit78/'+id), b=vis(trial+variant+'/'+id)
+      assert.equal(p.key,key)
+      assert.deepEqual(p.sha,[a.sha,b.sha])
+      assert.deepEqual(p.launch,[78,79])
+      assert.deepEqual(p.rounds,[78,79])
+      assert.deepEqual(p.calls,[a.calls,a.calls])
+      assert.deepEqual(p.triangles,[a.triangles,a.triangles])
+      for(const field of ['matrix','projection','time','calls','triangles','objects','profile','replacements'])assert.deepEqual(a[field],b[field])
+      assert.deepEqual(p.order,Array.from({length:8},(_,i)=>(i+index)%2?[79,78]:[78,79]).flat())
+      assert.deepEqual(p.medians,p.series.map(median))
+      assert.equal(p.classic.median,median(p.classic.times))
+      assert(p.materials.every(m=>m.changes.length===0))
+      assert(p.work.every(w=>w.identical&&w.draws===w.calls+1))
+      const [x,y]=p.medians,delta=100*(y/x-1)
+      const wins=p.series[1].filter((t,i)=>t<p.series[0][i]).length
+      assert.equal(p.comparisons[0].wins,wins)
+      assert.equal(p.comparisons[0].changePct,delta)
+      if(type==='slab'){
+        const original=vis(trial+'slab/'+id)
+        const old=original.slab,current=b.slab
+        assert.deepEqual([current.changed,current.maxError,b.inland.changed],[0,0,0])
+        assert.equal(new Set(Object.values(current.rgba)).size,1)
+        assert.equal(current.rgba.ordinary,old.rgba.ordinary)
+        assert.equal(old.changed,'AE'.includes(key)?1:0)
+        if(old.changed){
+          const control=vis(trial+'order/'+id)
+          assert.deepEqual(control.slab.rgba,old.rgba)
+          assert.equal(control.sort.changed,1)
+          assert.equal(old.maxError,12)
+        }
+      }
+      rows.push({key,delta,wins})
+    }
+    trials[type]=rows
+  }
+  const river=vis(dir+'river/river')
+  assert.deepEqual(river.scenes.map(s=>s.lens),['F-side','K-focus'])
+  for(const {lens,shots} of river.scenes){
+    assert.deepEqual(shots.map(s=>s.round),[51,77,78,79])
+    for(const shot of shots){
+      const stem='audit'+shot.round+'/'+lens+'-'+shot.mode
+      assert.equal(shot.pngSha256,sha(stem+'.png'))
+      assert.equal(shot.jsonSha256,sha(stem+'.json'))
+      assert(shot.inventory)
+      assert.equal(shot.sha,vis(stem).sha)
+      const m=shot.metrics
+      const lists=lens==='F-side'?['bedScan','lipScan','wide','undershoot']:['narrow','wide']
+      for(const name of lists){
+        const {count,mean,peak,samples}=m[name]
+        assert.equal(count,lens==='F-side'?76:name==='wide'?95:10)
+        assert.equal(count,samples.length)
+        assert.equal(mean,samples.reduce((sum,s)=>sum+s.delta,0)/count)
+        assert.deepEqual(peak,samples.reduce((a,b)=>b.delta>a.delta?b:a))
+      }
+    }
+    summary[lens]=shots.slice(-2).map(s=>s.metrics.wide.mean)
+  }
+  const light=vis(dir+'mixed/mixed')
+  assert(light.summary.strict&&!light.summary.self)
+  assert.equal(light.shots.length,9)
+  for(const shot of light.shots){
+    assert.equal(shot.hash,digests.get(shot.path+'.png'))
+    assert.equal(shot.metadataHash,digests.get(shot.path+'.json'))
+  }
+  assert.equal(light.samples.length,15)
+  const failures=[]
+  for(const {checks,lens,label,gain,stats} of light.samples){
+    assert.equal(gain,stats[2].mean-stats[1].mean)
+    for(const [rule,ok] of Object.entries(checks))if(!ok)failures.push({lens,label,rule})
+  }
+  assert.deepEqual(failures,light.summary.failures)
+  assert.equal(light.summary.criteriaMet,!failures.length)
+  const weather=vis(trial+'weather/stats')
+  assert.deepEqual(weather.map(r=>r.mode),['night','sunset','snow','ungraded','hq'])
+  for(const {mode,hashes,total,door,counter,sign,garden} of weather){
+    const frames=[78,79].map((version,index)=>{
+      const stem=trial+'weather/'+version+'/J-focus-'+mode
+      const frame=vis(stem), day=vis('audit'+version+'/J-focus-hq')
+      assert.equal(frame.mode,mode)
+      assert.equal(frame.profile.grade,mode!=='ungraded')
+      assert.equal(frame.profile.environment,['hq','ungraded'].includes(mode)?'day':mode)
+      for(const field of ['sha','matrix','projection','time','objects','width','height'])assert.deepEqual(frame[field],day[field])
+      assert.equal(sha(stem+'.png'),hashes[index])
+      if(mode==='hq')assert.equal(hashes[index],sha('audit'+version+'/J-focus-hq.png'))
+      return frame
+    })
+    for(const field of ['renderer','profile','calls','triangles'])assert.deepEqual(frames[0][field],frames[1][field])
+    assert.equal(hashes[0]===hashes[1],total===0)
+    assert.deepEqual([sign,garden],[0,0])
+    if(mode==='hq')assert(door>0&&counter>0)
+    else assert.deepEqual([door,counter],[0,0])
+  }
+  return {trials,wideEdgeMeans:summary,light:light.summary,weather}
 }
 
 const report=read('PetitMaker-R'+n+'-review')
@@ -319,4 +433,4 @@ for(const row of report.list){
 assert.equal(views,32)
 console.log(JSON.stringify({files:digests.size,round:n,assets:n>=77?assets:undefined,views,total,wins,before,after,delta:100*(after/before-1),
   mean:sum/results.length,passed:results.filter(r=>r.score>=95).length,
-  samples:n===78?checkSamples():undefined,solar:n===78?checkFrozenSun():undefined,results},null,2))
+  samples:n>=78?checkSamples():undefined,solar:n===78?checkFrozenSun():undefined,variants:n===79?checkVariants():undefined,results},null,2))

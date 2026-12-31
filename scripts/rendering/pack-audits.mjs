@@ -250,27 +250,66 @@ for(let n=single?end:58;n<=end;n++){
       assert.equal(seen.size,32)
       assert.equal(shore.filter(r=>r.region).length,4)
     }
-    if(n===78){
-      const controls=join(dir,'controls.bundle')
-      const heads=execFileSync('git',['bundle','list-heads',controls],{encoding:'utf8'})
-      assert.deepEqual(heads.trimEnd().split('\n').map(line=>line.slice(0,8)).sort(),['b39d1495','b65adda4'])
-      add(controls)
+    if(n>=78){
       const blades=load(join(dir,'blades'))
       assert.deepEqual(blades.sets.map(set=>set.height),[720,1080])
       for(const set of blades.sets){
         assert.equal(set.rows.length,32)
         assert.equal(set.pairs.classic.changed+set.pairs.classic.alpha,0)
         for(const {lens,layers} of set.rows){
-          assert.equal(layers.classic51.pngSha256,layers.classic78.pngSha256,lens)
+          assert.equal(layers.classic51.pngSha256,layers['classic'+n].pngSha256,lens)
           for(const [id,layer] of Object.entries(layers)){
             assert.equal(layer.sha,blades.versions[id.slice(-2)])
-            if(set.height===720&&['F-medium','J-focus','E-focus'].includes(lens)&&id!=='classic78'){
+            if(set.height===720&&['F-medium','J-focus','E-focus'].includes(lens)&&id!=='classic'+n){
               const stem=join(base,'audit'+id.slice(-2),lens+'-'+id.slice(0,-2))
               verify(stem+'.png',layer.pngSha256)
             }
           }
         }
       }
+    }
+    if(n===79){
+      const trial=join(dir,'control')
+      const bundle=join(trial,'variants.bundle')
+      const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
+      assert.equal(heads.trim().split('\n').length,4)
+      add(bundle)
+      add(join(trial,'order','order.py'))
+      collect(trial,/\.(png|html)$/)
+      for(const name of ['river','mixed'])add(join(dir,name,name+'.html'))
+      const river=load(join(dir,'river','river'))
+      assert.deepEqual(river.scenes.map(s=>s.lens),['F-side','K-focus'])
+      for(const {lens,shots} of river.scenes){
+        for(const f of shots){
+          const stem=join(base,'audit'+f.round,lens+'-'+f.mode)
+          verify(stem+'.png',f.pngSha256)
+          verify(stem+'.json',f.jsonSha256)
+          assert(f.inventory)
+        }
+      }
+      const light=load(join(dir,'mixed','mixed'))
+      assert(light.summary.strict)
+      for(const shot of light.shots){
+        verify(shot.path+'.png',shot.hash)
+        verify(shot.path+'.json',shot.metadataHash)
+      }
+      for(const family of ['slab','perf']){
+        const repo=join(trial,family+'-pairs')
+        for(const k of family==='slab'?'BAEK':'CGHK'){
+          const raw=load(join(repo,k))
+          checkPairWork(raw,raw,8)
+          assert.equal(raw.key,k)
+          assert.deepEqual(raw.rounds,[78,79])
+          assert.equal(raw.sha[0],load(join(base,'audit78',k+'-medium-hq')).sha)
+          assert.equal(raw.sha[1],load(join(trial,family==='slab'?'stable':'tree',k+'-medium-hq')).sha)
+        }
+      }
+    }
+    if(n===78){
+      const controls=join(dir,'controls.bundle')
+      const heads=execFileSync('git',['bundle','list-heads',controls],{encoding:'utf8'})
+      assert.deepEqual(heads.trimEnd().split('\n').map(line=>line.slice(0,8)).sort(),['b39d1495','b65adda4'])
+      add(controls)
       const samples=load(join(dir,'facades'))
       for(const shot of samples.shots)verify(shot.path+'.png',shot.hash)
       const trial=join(dir,'solar')
