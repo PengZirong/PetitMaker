@@ -1376,7 +1376,16 @@ for(const row of report.list){
       assert.equal(study.groups.reduce((t,g)=>t+g.trianglesPerInstance*g.delta,0),delta)
       assert.equal(delta,study.predictedSavedTriangles)
       assert.equal(previous.triangles-hq.triangles,delta,key+' '+view+' triangle delta')
-      assert.equal(previous.calls,hq.calls,key+' '+view+' draw count')
+      for(const g of study.groups){
+        const rejected=study.rejected.filter(item=>item.key===g.key)
+        assert.equal(g.delta,rejected.length)
+        assert(rejected.every(item=>item.triangles===g.trianglesPerInstance))
+        assert.equal(g.baseline-g.delta,g.expected)
+        assert(g.expected>=0)
+      }
+      // A draw disappears only if every remaining instance in the batch is outside.
+      const empty=study.groups.filter(g=>g.baseline>0&&g.expected===0)
+      assert.equal(previous.calls-hq.calls,empty.length,key+' '+view+' draw delta')
     }
     if(n>=81){
       const ctrl=hq.coastSlab
