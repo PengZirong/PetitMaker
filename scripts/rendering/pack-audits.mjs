@@ -20,6 +20,39 @@ const collect=(dir,filter)=>{
   for(const file of readdirSync(dir,{recursive:true}))if(filter.test(file))add(join(dir,file))
 }
 const base='artifacts/visual-regression'
+function checkPairWork(record,first,count){
+  const {rounds,order,series,intervals,work,classic,comparisons}=record
+  const median=xs=>{
+    assert.equal(xs.length,count)
+    assert(xs.every(t=>t>0&&Number.isFinite(t)))
+    const sorted=xs.slice().sort((a,b)=>a-b)
+    return (sorted[count/2-1]+sorted[count/2])/2
+  }
+  assert.deepEqual(record.rounds,first.rounds)
+  assert.deepEqual(record.sha,first.sha)
+  assert.deepEqual(record.launch,first===record?rounds:rounds.slice().reverse())
+  assert.deepEqual(record.medians,series.map(median))
+  assert.equal(classic.median,median(classic.times))
+  assert.equal(order.length,2*count)
+  for(let i=0;i<count;i++){
+    const pair=first.order.slice(0,2)
+    if((i%2===0)!==(first===record))pair.reverse()
+    assert.deepEqual(order.slice(2*i,2*i+2),pair)
+  }
+  for(const i of [0,1]){
+    assert.equal(intervals[i].length,count)
+    for(const [j,{submitMs,readMs}] of intervals[i].entries()){
+      assert(submitMs>=0&&readMs>=0&&Math.abs(series[i][j]-submitMs-readMs)<1e-6)
+    }
+    assert.equal(work[i].identical,true)
+    assert.equal(work[i].calls,first.calls[i])
+    assert.equal(work[i].triangles,first.triangles[i])
+    assert.deepEqual([work[i].width,work[i].height],[1280,720])
+    assert.deepEqual(record.materials[i].changes,[])
+  }
+  assert.equal(comparisons[0].wins,series[1].filter((t,i)=>t<series[0][i]).length)
+  assert.equal(comparisons[0].changePct,100*(record.medians[1]/record.medians[0]-1))
+}
 collect('artifacts/twelve',/\.json$/)
 if(!single)collect('artifacts/catalog-audit',/^(?:catalog|dry-land-R\d+|seam-R\d+|banks-R\d+|water-R\d+|falls-R\d+)\.json$/)
 collect('artifacts/catalog-audit',new RegExp('-60-61-'+end+'[.]png$'))
@@ -60,6 +93,12 @@ for(let n=single?end:58;n<=end;n++){
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
+    if(n===76){
+      checkPairWork(raw,raw,8)
+      const reverse=join(retry,key+'.json')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2,key+' reverse run')
+      if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
+    }
     if(n>=73){
       const get=(round,mode)=>JSON.parse(readFileSync(join(pairs,'R'+round,key+'-medium-'+mode+'-roads.json')))
       const source=get(n-1,'classic')
@@ -151,6 +190,23 @@ for(let n=single?end:58;n<=end;n++){
     add('artifacts/catalog-audit/highlights-R76.json')
     const summary=load(join(dir,'source','summary'))
     assert.deepEqual(summary.map(row=>row.key),[...'ABCDEFGHIJKL'])
+    const local=load(join(dir,'source','local'))
+    assert.deepEqual(local.palette,{grass:'#b1e291',sand:'#ffe793'})
+    assert.deepEqual(local.results.map(row=>row.key),summary.map(row=>row.key))
+    for(const [i,r] of local.results.entries()){
+      assert.equal(r.sha,summary[i].sha)
+      verify(join(dir,'source',r.key+'-sources.json'),r.capture)
+      verify(join('artifacts','twelve',r.key+'.json'),r.save)
+      const checked=r.checked.grass+r.checked.sand
+      assert(r.checked.grass>0&&r.checked.sand>0)
+      assert.equal(checked+Object.values(r.omitted).reduce((a,b)=>a+b,0),r.width*r.height)
+      assert.deepEqual(r.passes.map(p=>p.phases),[['baseline','classic','restored'],['hq']])
+      for(const p of r.passes){
+        assert.equal(p.control.rejected,2)
+        assert.equal(p.wrong,0)
+        assert.equal(p.triangles,2*checked)
+      }
+    }
     for(const row of summary){
       const {surfaces,sha,identical}=load(join(dir,'source',row.key+'-sources'))
       assert.equal(sha,row.sha)

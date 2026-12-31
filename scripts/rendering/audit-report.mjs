@@ -461,8 +461,14 @@ for(const key of selection){
     const base=inputs.phases[0],high=inputs.phases[2]
     const beds=inputs.resolved.filter(r=>r.under).length
     const slabs=inputs.resolved.length-beds
+    const ground=read(join(dir,'source','local')).results.find(r=>r.key===key)
+    assert.equal(ground.sha,inputs.sha)
+    assert(ground.passes.every(p=>p.wrong===0&&p.control.rejected===2))
+    audit.groundCells=ground
     paintNote+='<details open><summary>同一编辑器内检查原资产与模式恢复</summary>'+
       '<p>加载、Classic、高清和恢复 Classic 四个阶段各自核验。原模型 '+base.models+' 组，原地形 '+base.terrain+' 批，高清地形 '+high.terrain+' 批。对照原几何、模型颜色、纹理槽和已加载的贴图。恢复后的中景与切换前完全一致。</p>'+
+      '<p>按存档逐格检查平地。草地 '+ground.checked.grass+' 格，沙地 '+ground.checked.sand+' 格，每格两个三角形的顶点位置和底色均匹配。另在内存中对调一对草沙样本，两版都检出了两处错色。</p>'+
+      '<p>本项未覆盖海面 '+ground.omitted.sea+' 格、外缘 '+ground.omitted.rim+' 格、交界或边缘 '+ground.omitted.edgeOrTransition+' 格、带地形或切角的区域 '+ground.omitted.terrainOrCut+' 格。检查的是底色，受光、岸色混合和道路铺装会改变屏幕颜色。</p>'+
       '<p>按存档重建已验证 '+slabs+' 批完全埋在山体下的底板、'+beds+' 批圆角水底。高清仍使用专用的光照和树叶着色，并在岸边混合原始地表色。这些差异保留在报告中。</p></details>'
     audit.highlights=read(join(stage,'catalog-audit','highlights-R76')).filter(r=>r.lens[0]===key)
     if(audit.highlights.length){

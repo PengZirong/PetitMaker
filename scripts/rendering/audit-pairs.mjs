@@ -95,7 +95,18 @@ try{
     }
     for(const frame of frames.slice(1))assert.deepEqual({...frames[0].profile,remodel:false},frame.profile)
     const series=rounds.map(()=>[]),intervals=rounds.map(()=>[]),order=[]
-    for(let i=0;i<count;i++)for(const slot of orders[(i+j+Number(reverse))%orders.length]){
+    // A follow-up can be a subset of the original run. Its new position
+    // in the list does not tell us which version went first for this map.
+    let offset=j+Number(reverse)
+    if(n>=76&&reverse&&start===n-1&&rounds.length===2){
+      const prior=read(join(root,'..','audit-pairs'+n,key))
+      assert.deepEqual(prior.sha,frames.map(f=>f.sha))
+      assert.deepEqual(prior.rounds,rounds)
+      assert.deepEqual(prior.launch,rounds)
+      assert.deepEqual(prior.order.slice(0,2).sort((a,b)=>a-b),rounds)
+      offset=prior.order[0]===start?1:0
+    }
+    for(let i=0;i<count;i++)for(const slot of orders[(i+offset)%orders.length]){
       const {ms,submitMs,readMs}=await exchange(clients[slot],'draw')
       assert(Number.isFinite(ms)&&ms>0)
       order.push(rounds[slot])
@@ -109,7 +120,7 @@ try{
       wins:series[index+1].filter((v,i)=>v<series[index][i]).length,
     }))
     const inspect=n>=58
-    const hq=inspect?await Promise.all(clients.map(c=>exchange(c,n===76?'bindings-work':'bindings'))):[]
+    const hq=inspect?await Promise.all(clients.map(c=>exchange(c,n>=76?'bindings-work':'bindings'))):[]
     const {stock,bindings:stockPaint}=await exchange(clients[0],{classic:count,bindings:inspect})
     let materials
     if(inspect){
