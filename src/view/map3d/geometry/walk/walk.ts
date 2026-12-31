@@ -32,6 +32,12 @@ export function walkGround(state: () => GridState): (x: number, z: number) => Gr
 
 /** How far overhead a roof is looked for, in cells. */
 const ROOF_REACH = 64;
+
+/** The free camera and the walking views share the same vertical test on non-crossing shapes. */
+export function hasRoof(shapes: WalkShapes, x: number, z: number, y: number): boolean {
+  return shapes.solidBetween(x, z, y, y + ROOF_REACH);
+}
+
 /** Spacing of the samples a run of water is measured with, in cells. */
 const WATER_STEP = 0.25;
 /** The longest step of a walk taken at once, in cells, so a slow frame never jumps a wall. */
@@ -57,7 +63,7 @@ export class WalkWorld {
 
   /** Whether anything but a crossing is drawn over world (x, z) at height `y` or above. */
   roofed(x: number, z: number, y: number): boolean {
-    return this.shapes.solidBetween(x, z, y, y + ROOF_REACH);
+    return hasRoof(this.shapes, x, z, y);
   }
 
   /** Whether a body standing at height `y` at world (x, z) is indoors: within a large object's

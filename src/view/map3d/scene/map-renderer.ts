@@ -641,7 +641,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     const state = this.meshState(), ray = new THREE.Raycaster();
     const height = (x: number, z: number) => surfaceHeightAt(state, x, z);
     return subjectLens(box, this.camera.aspect, yaw, height, (eye, aim) => {
-      if (this.walk.world().roofed(eye.x, eye.z, eye.y - .2)) return false;
+      if (this.walk.roofed(eye.x, eye.z, eye.y - .2)) return false;
       ray.ray.origin.copy(eye);
       return subjectVisible(box, aim, point => {
         const dir = ray.ray.direction.subVectors(point, eye);
