@@ -168,7 +168,7 @@ for(let n=single?end:58;n<=end;n++){
     for(const tag of ['sun','shared']){
       const dir=join(trials,tag)
       const shots=readdirSync(dir).filter(f=>f.endsWith('-hq.png'))
-      assert.equal(shots.length,tag==='sun'?32:13)
+      assert.equal(shots.length,tag==='sun'?32:15)
       for(const f of shots){
         const file=f.replace('.png','.json')
         const trial=load(join(dir,file)),original=load(join(base,'audit74',file))
