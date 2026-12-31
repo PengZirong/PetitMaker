@@ -2,13 +2,16 @@
 // Frame stepping is deliberately decoupled from the host GPU's refresh rate.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, renameSync } from 'node:fs'
 
 export async function video(page,base,angle,metadata,fixed=false){
  const fps=Number(process.env.VIDEO_FPS||12)
  const seconds=fixed ? 2 : Number(process.env.VIDEO_SECONDS||10)
  const sweep=fixed ? 0 : Number(process.env.SWEEP||0)
- const encoder=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-i','-','-an','-c:v','libx264','-threads','2','-preset','veryfast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',base+'.mp4'],{stdio:['pipe','ignore','inherit']})
+ // A rerun must never truncate a byte-identical archived clip sharing its inode.
+ const target=base+'.mp4'
+ const temp=base+'.'+process.pid+'.part.mp4'
+ const encoder=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate',String(fps),'-i','-','-an','-c:v','libx264','-threads','2','-preset','veryfast','-crf','17','-pix_fmt','yuv420p','-movflags','+faststart',temp],{stdio:['pipe','ignore','inherit']})
  const closed=once(encoder,'close')
  const frames=[]
  try{
@@ -62,5 +65,6 @@ export async function video(page,base,angle,metadata,fixed=false){
  }finally{encoder.stdin.end()}
  const [code]=await closed
  if(code!==0)throw Error('Video encoder exited '+code)
+ renameSync(temp,target)
  writeFileSync(base+'-video.json',JSON.stringify({...metadata,fps,seconds,sweep,frames}))
 }
