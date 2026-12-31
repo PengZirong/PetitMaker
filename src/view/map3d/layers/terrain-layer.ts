@@ -15,7 +15,7 @@ import type { MeshData } from '../geometry/types';
 import type { FallSheet } from '../geometry/terrain/terrain-water';
 import { StairSeats } from '../geometry/terrain/stair-seats';
 import { CoastField } from '../water/coast';
-import { fallField, waterField } from '../water/fields';
+import { fallField, specializeFreshWater, waterField } from '../water/fields';
 import { waterControls, type WaterOptions } from '../water/material';
 import { splashGeometry, splashMaterial } from '../water/splash';
 import { groundControls, slabSummit, type TerrainOptions } from '../draw/ground-material';
@@ -358,7 +358,9 @@ export class TerrainLayer3D {
       mesh.receiveShadow = !!this.fallMat;
       if (this.fallMat) {
         mesh.onBeforeRender = this.markWater;
-        drawLevelSheet(mesh, () => !!this.fallMat);
+        const enabled = () => !!this.fallMat;
+        drawLevelSheet(mesh, enabled);
+        specializeFreshWater(mesh, enabled);
         trimTerrain(mesh);
       }
       scene.add(mesh);

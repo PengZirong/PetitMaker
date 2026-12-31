@@ -89,6 +89,40 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
   }
 }
 
+/** A river mouth can share a batch with quiet water several cells inland.
+ *  Prove zero marine weight across the entire field, including vertices
+ *  outside today's draw range. The sea frame and falling jets use their
+ *  own programs and never opt in. */
+export function specializeFreshWater(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>, enabled: () => boolean): void {
+  const { geometry, material } = mesh;
+  const field = geometry.getAttribute('aWaterField');
+  if (!(field instanceof THREE.BufferAttribute) || field.itemSize !== 4 || field.normalized ||
+      field.count !== geometry.getAttribute('position').count || !(field.array instanceof Float32Array)) return;
+  for (let i = 0; i < field.count; i++) if (field.getZ(i) !== 0) return;
+
+  // Keep one transparent material ID and its sorting, depth rank and
+  // uniforms. Three includes the temporary define in the program key.
+  // Remeshing an edited bucket repeats the proof on its new field.
+  const { array, version } = field;
+  const fresh = { HQ_FRESH_WATER: 1 };
+  const before = mesh.onBeforeRender, after = mesh.onAfterRender;
+  mesh.onBeforeRender = function (...args) {
+    before.apply(this,args);
+    if (!enabled() || !(args[2] instanceof THREE.PerspectiveCamera) ||
+        args[3] !== geometry || args[4] !== material || material.defines !== undefined ||
+        geometry.getAttribute('aWaterField') !== field || field.array !== array || field.version !== version) return;
+    material.defines = fresh;
+    material.needsUpdate = true;
+  };
+  mesh.onAfterRender = function (...args) {
+    if (material.defines === fresh) {
+      material.defines = undefined;
+      material.needsUpdate = true;
+    }
+    after.apply(this,args);
+  };
+}
+
 /** Actual lip and landing distances in world units, shared by every strip of the cascade. */
 export function fallField(geometry: THREE.BufferGeometry, sheets: readonly FallSheet[]): void {
   const points = geometry.getAttribute('position');
