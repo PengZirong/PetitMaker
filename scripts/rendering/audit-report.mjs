@@ -431,6 +431,46 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
+  if(n===76){
+    const dir=join(root,'trials76')
+    const inputs=read(join(dir,'source','summary')).find(s=>s.key===key)
+    assert.equal(inputs.sha,evidence[0].versions[1])
+    assert(inputs.identical&&inputs.extra.length===0)
+    audit.surfaces=inputs
+    const base=inputs.phases[0],high=inputs.phases[2]
+    const beds=inputs.resolved.filter(r=>r.under).length
+    const slabs=inputs.resolved.length-beds
+    paintNote+='<details open><summary>同一编辑器内检查原资产与模式恢复</summary>'+
+      '<p>加载、Classic、高清和恢复 Classic 四个阶段各自核验。原模型 '+base.models+' 组，原地形 '+base.terrain+' 批，高清地形 '+high.terrain+' 批。对照原几何、模型颜色、纹理槽和已加载的贴图。恢复后的中景与切换前完全一致。</p>'+
+      '<p>按存档重建已验证 '+slabs+' 批完全埋在山体下的底板、'+beds+' 批圆角水底。高清仍使用专用的光照和树叶着色，并在岸边混合原始地表色。这些差异保留在报告中。</p></details>'
+    audit.highlights=read(join(stage,'catalog-audit','highlights-R76')).filter(r=>r.lens[0]===key)
+    if(audit.highlights.length){
+      const tab=audit.highlights.map(({label,shots,lens,rect})=>{
+        assert.deepEqual(shots.slice(-2).map(s=>s.sha),evidence[0].versions)
+        return line([label+' · '+lens+'<br>'+rect.join(', '),...shots.map(s=>s.nearPct.toFixed(2)+'%<br>'+s.sd.toFixed(2))])
+      }).join('')
+      paintNote+='<h3>亮色区域</h3><p>上行显示红通道达到 254 或 255 的占比，下行显示亮度标准差（0.2126 R + 0.7152 G + 0.0722 B）。两项均不直接计分。</p>'+
+        '<div class="scroll"><table><thead><tr><th>样区</th><th>Classic</th><th>R74</th><th>R75</th><th>R76</th></tr></thead><tbody>'+tab+'</tbody></table></div>'
+    }
+    if('EBCG'.includes(key)){
+      audit.trials=['fog','edge'].map(k=>read(join(dir,k,'results')).find(r=>r.key===key))
+      const tab=audit.trials.map(({results:[control,test]})=>{
+        assert.equal(control.sha,evidence[0].versions[0])
+        return line([test.name==='fog'?'雾效深度复用':'采样边界简化',control.median.toFixed(1),test.median.toFixed(1),test.pct.toFixed(2)+'%',test.wins+'/8',test.changed])
+      }).join('')
+      paintNote+='<details><summary>独立性能试验</summary><p>分两批测试，每批单独采集 R75。两候选均未合入。</p><div class="scroll"><table><thead><tr><th>试验</th><th>R75 毫秒</th><th>候选毫秒</th><th>耗时变化</th><th>较快次数</th><th>差异像素</th></tr></thead><tbody>'+tab+'</tbody></table></div></details>'
+    }
+    if(key==='I'){
+      const fire=read(join(dir,'fire','results'))
+      assert(fire.checks.complete&&fire.checks.frames===12)
+      const tab=['hq','night'].flatMap(mode=>['grassNear','logFront','controlGrass'].map((region,i)=>{
+        const row=fire.modes[mode].regions[region].full
+        return line([mode==='hq'?'日间':'夜间',['近草','圆木前梁','远草'][i],...['75','76'].map(v=>row[v].temporal[0].madY.toFixed(2))])
+      })).join('')
+      paintNote+='<h3>固定近景投光</h3><p>第 0 秒到第 1 秒的逐像素亮度绝对差均值，按 0.299 R + 0.587 G + 0.114 B 计算。日间存在高光曲线影响，夜间为独立对照。</p>'+
+        '<div class="scroll"><table><thead><tr><th>环境</th><th>样区</th><th>R75</th><th>R76</th></tr></thead><tbody>'+tab+'</tbody></table></div>'
+    }
+  }
   if(n===75){
     paintNote+='<p>到达通道上限的像素数（任一 RGB 分量等于 255）　'+data.map(({view,stats})=>
       view+'　'+stats.baselinePeak+' → '+stats.peak).join('　·　')+'。单通道到顶不等于全白，不以此计分。</p>'

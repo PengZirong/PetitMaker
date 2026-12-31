@@ -6,7 +6,9 @@ import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 
-const [dir,output]=process.argv.slice(2)
+const [dir,output,prior=dir?.endsWith('/audit76')?'75':'74']=process.argv.slice(2)
+const extended=Number(prior)>=75
+assert(Number.isInteger(Number(prior))&&Number(prior)>=74)
 assert(dir&&output)
 const root='artifacts/visual-regression'
 const rows=[]
@@ -19,11 +21,12 @@ for(const [label,lens,rect] of [
   ['门灯','B-player',[718,170,744,196]],
   // Added after the first visual review to check for lost texture on dry sand.
   ['干沙','D-player',[42,391,158,518]],
+  ...(extended?[['街边干沙','L-side',[22,413,112,513]]]:[]),
 ]){
   const shots=[]
   const [left,top,x1,y1]=rect,width=x1-left,height=y1-top
   let ref
-  for(const [path,mode] of [[join(root,'audit51'),'classic'],[join(root,'audit74'),'hq'],[dir,'hq']]){
+  for(const [path,mode] of [[join(root,'audit51'),'classic'],[join(root,'audit74'),'hq'],...(extended?[[join(root,'audit'+prior),'hq']]:[]),[dir,'hq']]){
     const base=join(path,lens+'-'+mode)
     const meta=JSON.parse(readFileSync(base+'.json'))
     ref??=meta
@@ -34,18 +37,19 @@ for(const [label,lens,rect] of [
     if(mode==='hq')assert.equal(meta.profile.remodel,false)
     const image=readFileSync(base+'.png')
     const data=await sharp(image).extract({left,top,width,height}).removeAlpha().raw().toBuffer()
-    let sum=0,sum2=0,red=0,clip=0,maxR=0,minR=255
+    let sum=0,sum2=0,red=0,near=0,clip=0,maxR=0,minR=255
     const n=width*height
     assert.equal(data.length,n*3)
     for(let i=0;i<data.length;i+=3){
       const r=data[i],g=data[i+1],b=data[i+2],y=.2126*r+.7152*g+.0722*b
       sum+=y;sum2+=y*y
+      near+=r>=254
       red+=r===255
       clip+=Math.max(r,g,b)===255
       maxR=Math.max(r,maxR);minR=Math.min(r,minR)
     }
     shots.push({mode,sha:meta.sha,hash:createHash('sha256').update(image).digest('hex'),
-      n,red,clip,redPct:100*red/n,minR,maxR,mean:sum/n,sd:Math.sqrt(Math.max(0,sum2/n-(sum/n)**2))})
+      n,red,clip,...(extended?{near,nearPct:100*near/n}:{}),redPct:100*red/n,minR,maxR,mean:sum/n,sd:Math.sqrt(Math.max(0,sum2/n-(sum/n)**2))})
   }
   rows.push({label,lens,rect,shots})
   console.log(label,shots.map(s=>[s.redPct,s.mean,s.sd].map(a=>a.toFixed(2)).join('/')).join(' → '))

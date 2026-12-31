@@ -122,6 +122,71 @@ for(let n=single?end:58;n<=end;n++){
     }
     assert.equal(seen.size,96)
   }
+  if(n===76){
+    const dir=join(base,'trials76')
+    const load=p=>JSON.parse(readFileSync(p+'.json'))
+    const verify=(file,digest)=>{
+      assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),digest,file)
+      add(file)
+    }
+    const ramps=load('artifacts/catalog-audit/highlight-ramp-R76')
+    assert.equal(ramps.length,16)
+    for(const r of ramps){
+      assert.equal(r.ramps,12)
+      assert(r.error<=1&&!r.reversed&&!r.below)
+      assert.equal(r.changed>0,r.hdr&&r.variant==='day')
+    }
+    add('artifacts/catalog-audit/highlight-ramp-R76.json')
+    const highlights=load('artifacts/catalog-audit/highlights-R76')
+    assert.equal(highlights.length,8)
+    for(const row of highlights){
+      assert.equal(row.shots.length,4)
+      for(const [i,r] of row.shots.entries()){
+        assert(r.near>=r.red&&r.near<=r.n)
+        const stem=join(base,'audit'+[51,74,75,76][i],row.lens+'-'+r.mode)
+        assert.equal(load(stem).sha,r.sha)
+        verify(stem+'.png',r.hash)
+      }
+    }
+    add('artifacts/catalog-audit/highlights-R76.json')
+    const summary=load(join(dir,'source','summary'))
+    assert.deepEqual(summary.map(row=>row.key),[...'ABCDEFGHIJKL'])
+    for(const row of summary){
+      const {surfaces,sha,identical}=load(join(dir,'source',row.key+'-sources'))
+      assert.equal(sha,row.sha)
+      assert.equal(sha,load(join(base,'audit76',row.key+'-medium-hq')).sha)
+      assert.deepEqual(surfaces.map(s=>s.phase),['baseline','classic','hq','restored'])
+      assert.deepEqual(surfaces.map(s=>s.summary),row.phases)
+      assert(identical&&row.identical&&!row.extra.length)
+      assert.deepEqual(surfaces.flatMap(s=>s.review).sort(),row.resolved.map(r=>r.note).sort())
+      for(const s of surfaces)assert.deepEqual(s.errors,[])
+    }
+    for(const name of ['edge','fog']){
+      const trial=join(dir,name)
+      const results=load(join(trial,'results'))
+      assert.deepEqual(results.map(r=>r.key),[...'EBCG'])
+      for(const {key,results:shots} of results){
+        const raw=load(join(trial,'audit-pairs76',key))
+        assert.deepEqual(shots.map(x=>x.sha),raw.sha)
+        assert.deepEqual(raw.sha.map(x=>x.slice(0,8)),['32c784c4',name==='fog'?'5cbf6bee':'a0519b55'])
+        assert.deepEqual(shots.map(x=>x.median),raw.medians)
+        assert(shots.every(x=>x.hash===shots[0].hash&&x.changed===0))
+        // All trial and control PNGs are identical. Preserve just one
+        // archive entry for each view, with the independent metadata.
+        const file=key+'-medium-hq.png'
+        verify(join(base,'audit75',file),shots[0].hash)
+      }
+    }
+    const fire=load(join(dir,'fire','results'))
+    assert(fire.checks.complete&&fire.frames.length===12)
+    for(const f of fire.frames){
+      const path=join(dir,'fire',f.name)
+      assert.equal(f.sha,load(path).sha)
+      verify(path+'.png',f.pngSHA256)
+      verify(path+'.json',f.metadataSHA256)
+    }
+    collect(dir,/\.(json|patch)$/)
+  }
   if(n===75){
     const trials=join(base,'trials75')
     const load=file=>JSON.parse(readFileSync(file))

@@ -23,8 +23,8 @@ try{
     const notes=surfaces.flatMap(s=>s.review)
     const extra=[],missing=[],resolved=[]
     for(const note of notes){
-      const match=/^(\d+),(\d+)\/land\/1: missing terrain batch$/.exec(note)
-      if(match)missing.push({note,cx:Number(match[1]),cy:Number(match[2])})
+      const match=/^(\d+),(\d+)\/(land\/1: missing|under\/0: new) terrain batch$/.exec(note)
+      if(match)missing.push({note,under:match[3].startsWith('under'),cx:Number(match[1]),cy:Number(match[2])})
       else extra.push(note)
     }
     if(missing.length){
@@ -48,7 +48,7 @@ try{
           }finally{g.dispose()}
         }
         const out=[]
-        for(const {note,cx,cy} of missing){
+        for(const {note,cx,cy,under} of missing){
           const {x0,y0,x1,y1}=bucketSpan(cx,cy,state.template.width,state.template.height)
           let buried=0
           for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
@@ -61,6 +61,10 @@ try{
           }
           const plain=buildChunkTerrain(state,cx,cy,false,false)
           const shaded=buildChunkTerrain(state,cx,cy,true,true)
+          if(under){
+            out.push({note,cx,cy,under,plain:await streams(plain.under),shaded:await streams(shaded.under)})
+            continue
+          }
           out.push({note,cx,cy,buried,cells:(x1-x0)*(y1-y0),plain:await streams(plain.ground),
             shaded:await streams(shaded.ground),top:await streams(shaded.solid)})
         }
@@ -70,13 +74,28 @@ try{
         const root=row.cx+','+row.cy+'/land/'
         const matches=(s,i,streams)=>streams&&Object.entries(streams).every(([k,h])=>
           s.geometries[s.terrain[root+i]?.geometry]?.attributes[k]?.sha256===h)
+        if(row.under){
+          const batch=row.cx+','+row.cy+'/under/0'
+          const item=hq.terrain[batch]
+          const src=Object.values(baseline.terrain).filter(t=>t.role==='under')
+          const id=item.materials[0]
+          const original=src.some(t=>t.materials[0]===id)
+          const known=item.palette.every(color=>src.some(t=>t.palette.includes(color)))
+          if(!row.plain&&row.shaded&&original&&known&&
+            Object.entries(row.shaded).every(([k,h])=>hq.geometries[item.geometry].attributes[k].sha256===h)){
+            assert.deepEqual(hq.materials[id].surface,baseline.materials[id].surface)
+            assert.deepEqual(hq.materials[id].slots,baseline.materials[id].slots)
+            resolved.push(row)
+          }else extra.push(row)
+          continue
+        }
         if(row.cells===row.buried&&!row.shaded&&matches(baseline,1,row.plain)&&matches(hq,0,row.top))resolved.push(row)
         else extra.push(row)
       }
     }
     const record={key,sha,identical,phases:surfaces.map(s=>s.summary),resolved,extra}
     output.push(record)
-    console.log(key,'verified buried',resolved.length,'needs review',extra.length,extra.slice(0,2))
+    console.log(key,'verified terrain',resolved.length,'needs review',extra.length,extra.slice(0,2))
   }
   writeFileSync(join(dir,'summary.json'),JSON.stringify(output,null,2))
   if(output.some(o=>o.extra.length))process.exitCode=1
