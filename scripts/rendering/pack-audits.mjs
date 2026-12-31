@@ -92,10 +92,10 @@ for(let n=single?end:58;n<=end;n++){
     add(join(base,'audit-board'+n,key+'.json'))
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
-    if(n===85||n===86)add(join(pairs,key+'-pan.json'))
-    if(n===86){
+    if(n>=85&&n<=87)add(join(pairs,key+'-pan.json'))
+    if(n===86||n===87){
       add(join(pairs,key+'-settle.json'))
-      for(const path of [pairs,retry])for(const rev of [85,86]){
+      for(const path of [pairs,retry])for(const rev of [n-1,n]){
         add(join(path,'R'+rev,key+'-medium-hq.json'))
       }
     }
@@ -103,7 +103,7 @@ for(let n=single?end:58;n<=end;n++){
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n===85||n===86,key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=87,key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -275,7 +275,7 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n>=81&&n<=86){
+    if(n>=81&&n<=87){
       // Bind the separate video players to their frame logs and actual MP4s.
       const html=readFileSync('artifacts/PetitMaker-R'+n+'-review.html','utf8')
       const movies=[...html.matchAll(/data:video\/mp4;base64,([A-Za-z0-9+/=]+)/g)]
@@ -287,6 +287,36 @@ for(let n=single?end:58;n<=end;n++){
           assert(mp4.equals(Buffer.from(movies[2*i+j][1],'base64')))
           assert.equal(movieHashes[j],createHash('sha256').update(mp4).digest('hex'))
         }
+      }
+    }
+    if(n===87){
+      const trial=join(dir,'probes')
+      for(const name of ['verify-study87.mjs','verify-motion86.mjs','verify-canopy87.mjs']){
+        writeFileSync(join('artifacts',name),readFileSync(new URL('./'+name,import.meta.url)))
+        add(join('artifacts',name))
+      }
+      const bundle=join(trial,'candidates.bundle')
+      const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
+      assert.deepEqual(heads.trim().split('\n').map(x=>x.slice(0,8)).sort(),['518bb551','a144275c','af153f64'])
+      add(bundle)
+      collect(trial,/\.(md|mjs|patch|png)$/)
+      add('artifacts/PetitMaker-R87-effects.html')
+      add(join(base,'extra-refs/P10.png'))
+      add(join(base,'trials85/probes/terrain.json'))
+      add(join(base,'trials86/source/summary.json'))
+      for(const key of 'ABCDEFGHIJKL'){
+        add(join(base,'trials86/source',key+'-sources.json'))
+        add(join(base,'audit-pairs86',key+'-pan.json'))
+        for(const r of [86,87])add(join(base,'audit'+r,key+'-medium-hq.png'))
+      }
+      add(join(base,'audit51/J-medium-classic.png'))
+      for(const lens of ['G-focus','G-medium','C-medium','B-player','C-player','J-focus']){
+        add(join(base,'audit51',lens+'-classic.png'))
+        for(const r of [86,87])for(const mode of ['classic','hq'])add(join(base,'audit'+r,lens+'-'+mode+'.png'))
+      }
+      for(const stem of readdirSync(join(trial,'marine/1')).filter(f=>f.endsWith('.png'))){
+        const ref=join(base,'audit86',stem)
+        for(const k of ['baseline','1'])assert(readFileSync(ref).equals(readFileSync(join(trial,'marine',k,stem))))
       }
     }
     if(n===86){

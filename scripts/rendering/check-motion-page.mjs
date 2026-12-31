@@ -18,11 +18,12 @@ try{
   const errors=[]
   page.on('pageerror',e=>errors.push(String(e)))
   page.on('request',r=>{if(!r.url().startsWith(origin))errors.push(r.url())})
-  await page.goto(origin+'#trial-G-bytes')
+  const initial=process.env.RELEASE_ONLY==='1'?'release':'trial'
+  await page.goto(origin+'#'+initial+'-G-bytes')
   const selected=group=>page.locator('#'+group+' button[aria-pressed="true"]').getAttribute('data-value')
   assert.equal(await selected('scene'),'G')
   assert.equal(await selected('unit'),'bytes')
-  assert.equal(await selected('mode'),'trial')
+  assert.equal(await selected('mode'),initial)
   assert.equal(await page.locator('#mode button').count(),Number(expected))
   assert.equal(await page.locator('#unit button').count(),3)
   assert.equal(await page.locator('#scene button').count(),12)

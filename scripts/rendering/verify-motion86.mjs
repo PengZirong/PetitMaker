@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 // PNG scanlines with a leading filter byte. WebGL readPixels is bottom-up.
 export function checkMotion86({vis,rgba},options={}){
   const {
-    trial=true,visual=!trial,defer=true,cut=true,reverse=false,
+    range=false,unchanged=false,trial=true,visual=!trial,defer=true,cut=true,reverse=false,
     keys='ABCDEFGHIJKL',batches=trial?['G','FEDJCKLBHAI']:undefined,
     pairs=trial?'trials86/probes/settle/':'audit-pairs86/',
     shots=trial?pairs:'audit86/',retry='audit-pairs86-reverse/',
@@ -15,9 +15,10 @@ export function checkMotion86({vis,rgba},options={}){
   const sha85='733c96e7b2ab135281e914de7f10ffb82e4b0236'
   const sha84='ebd894b19ebef7a0e91001b795a118726e5e3511'
   const sha51='e2a582f64681765fe6d34721b9de4ef37b0a43ae'
-  const ids=[85,86],shas=[sha85,revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
+  const sha86='bf9a4602f89f4d5c1552e91e83e7203c5c4e3e01'
+  const ids=range?[86,87]:[85,86],shas=[range?sha86:sha85,revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
   assert.match(revision,/^[0-9a-f]{40}$/)
-  assert.notEqual(revision,sha85)
+  assert.notEqual(revision,shas[0])
   assert.match(keys,/^[A-L]+$/)
   assert.equal(new Set(keys).size,keys.length)
   assert(!trial||(!visual&&defer),'terrain trial must preserve all pixels and defer compaction')
@@ -26,6 +27,9 @@ export function checkMotion86({vis,rgba},options={}){
     assert.deepEqual([...batches.join('')].sort(),[...keys].sort())
     for(const group of batches)[...group].forEach((key,i)=>offsets.set(key,i%2))
   }
+  // R87 admits delayed restores during a pan. Bind each of them to
+  // independently replayed per-chunk events, including the two stop frames.
+  const expectedRange=range?lookup('trials87/probes/range-study/prediction'):null
   const records=lookup('trials85/probes/terrain')
   assert.equal(records.length,32)
   assert.equal(new Set(records.map(r=>r.name)).size,32)
@@ -37,7 +41,7 @@ export function checkMotion86({vis,rgba},options={}){
     return (s[s.length/2-1]+s[s.length/2])/2
   }
   const sum=(xs,get)=>xs.reduce((a,b)=>a+get(b),0)
-  const ordered=(n,offset)=>Array.from({length:n},(_,j)=>(j+offset)%2?[86,85]:[85,86]).flat()
+  const ordered=(n,offset)=>Array.from({length:n},(_,j)=>(j+offset)%2?ids.slice().reverse():ids).flat()
   function time(ms,{submitMs,readMs}){
     assert(positive(ms)&&[submitMs,readMs].every(v=>Number.isFinite(v)&&v>=0))
     assert(Math.abs(ms-submitMs-readMs)<1e-6)
@@ -63,12 +67,12 @@ export function checkMotion86({vis,rgba},options={}){
     assert.equal(raw.key,key)
     assert.deepEqual(raw.rounds,ids)
     assert.deepEqual(raw.sha,shas)
-    assert.deepEqual(raw.launch,back?[86,85]:ids)
+    assert.deepEqual(raw.launch,back?ids.slice().reverse():ids)
     assert.deepEqual(raw.order,ordered(count,offset))
     assert.deepEqual(raw.calls,frames.map(f=>f.calls))
     assert.deepEqual(raw.triangles,frames.map(f=>f.triangles))
     fields(raw.classic,classic,[...scene,'calls','triangles','trees','replacements'],key+' Classic')
-    assert.equal(raw.classic.sha,sha85)
+    assert.equal(raw.classic.sha,shas[0])
     assert.equal(raw.classic.times.length,count)
     assert.equal(raw.classic.median,median(raw.classic.times))
     for(const group of [raw.series,raw.intervals,raw.materials,raw.work,bound.hq])assert.equal(group.length,2)
@@ -97,7 +101,7 @@ export function checkMotion86({vis,rgba},options={}){
     assert.deepEqual(raw.medians,medians)
     const wins=raw.series[1].filter((x,i)=>x<raw.series[0][i]).length
     const changePct=100*(medians[1]/medians[0]-1)
-    assert.deepEqual(raw.comparisons,[{from:85,to:86,changePct,wins}])
+    assert.deepEqual(raw.comparisons,[{from:ids[0],to:ids[1],changePct,wins}])
     const result={classic:raw.classic.median,medians,wins,changePct,calls:raw.calls}
     if(!trial){
       // Retain both orders separately. With 8 or 12 observations both
@@ -122,7 +126,7 @@ export function checkMotion86({vis,rgba},options={}){
   }
   function row(key){
     const file=key+'-medium-hq'
-    const stems=['audit85/'+file,shots+file]
+    const stems=['audit'+ids[0]+'/'+file,shots+file]
     const frames=stems.map(p=>lookup(p))
     const classic=lookup('audit51/'+key+'-medium-classic')
     assert.equal(classic.sha,sha51)
@@ -167,10 +171,16 @@ export function checkMotion86({vis,rgba},options={}){
     assert.deepEqual(s.settleOrder,ordered(2,offset))
     assert.deepEqual(p.framesByVersion.map(xs=>xs.length),[8,8])
     assert.deepEqual(s.settle.map(xs=>xs.length),[2,2])
-    const prior=lookup('audit-pairs85/'+key+'-pan')
+    const prior=lookup('audit-pairs'+ids[0]+'/'+key+'-pan')
+    if(range){
+      assert.equal(expectedRange[key].length,10)
+      assert.equal(expectedRange[key][8].tested,0)
+      assert(expectedRange[key][8].baselineTested>0)
+      assert.equal(expectedRange[key][9].tested,0)
+    }
     assert.equal(prior.key,key)
-    assert.deepEqual(prior.sha,[sha84,sha85])
-    assert.deepEqual(prior.rounds,[84,85])
+    assert.deepEqual(prior.sha,range?[sha85,sha86]:[sha84,sha85])
+    assert.deepEqual(prior.rounds,range?[85,86]:[84,85])
     assert.deepEqual(prior.steps,steps)
     assert.deepEqual(prior.framesByVersion.map(xs=>xs.length),[8,8])
     const refHash=pixels(stems[0])
@@ -194,7 +204,23 @@ export function checkMotion86({vis,rgba},options={}){
         assert(int(f.calls,1)&&int(f.triangles,1))
         assert(int(f.writes)&&int(f.indexBytes)&&f.indexBytes%6===0)
         assert((f.writes===0)===(f.indexBytes===0)&&f.indexBytes>=6*f.writes)
-        if(j<8){
+        if(range){
+          const forecast=expectedRange[key][j]
+          if(unchanged&&i===1){
+            fields(f,paths[0][j],compare,key+' identical work '+j)
+          }else if(i===1){
+            fields(f,forecast,['triangles','writes','indexBytes'],key+' replay '+j)
+            assert(int(forecast.reduction))
+            assert.equal(paths[0][j].triangles-f.triangles,forecast.reduction)
+          }
+          if(j<8){
+            const baseline=prior.framesByVersion[1][j]
+            fields(f,baseline,camera,key+' R86 step '+j)
+            if(i===0)fields(f,baseline,compare,key+' baseline step '+j)
+            if(!visual)assert.equal(f.hash,paths[0][j].hash,key+' range pixels '+j)
+            if(j<3)assert.equal(f.hash,pan[6-j].hash,key+' retrace '+j)
+          }
+        }else if(j<8){
           const [wide,tight]=prior.framesByVersion.map(v=>v[j])
           fields(f,wide,camera,key+' R84 step '+j)
           fields(f,tight,camera,key+' R85 step '+j)
@@ -214,16 +240,21 @@ export function checkMotion86({vis,rgba},options={}){
         if(j>=7){
           fields(f,frames[i],camera,key+' return '+j)
           assert.equal(f.hash,hashes[i],key+' return pixels '+j)
-          if(j>=8||i===0||!defer)assert.equal(f.triangles,frames[i].triangles)
+          if(j>=8||(!range&&i===0)||!defer)assert.equal(f.triangles,frames[i].triangles)
         }
-        if(j>=8){
+        if(range&&j===8){
+          const moving=groupStats(pan)
+          assert.deepEqual([f.writes,f.indexBytes],[moving.writes,moving.bytes],key+' restore')
+          assert(moving.writes<=terrain.groups.length&&moving.bytes<=terrain.indicesBytes)
+        }else if(j>=8){
           const resume=i===1&&defer&&j===8
           const expected=resume?[terrain.groups.length,terrain.indicesBytes]:[0,0]
           assert.deepEqual([f.writes,f.indexBytes],expected,key+' settle '+j)
         }
       }
       const moving=groupStats(pan)
-      return {...moving,median:median(pan.map(f=>f.ms)),first:groupStats([pan[0]]),
+      const extra=range?{triangles:sum(pan,f=>f.triangles),submit:sum(all,f=>f.submitMs)}:{}
+      return {...moving,...extra,median:median(pan.map(f=>f.ms)),first:groupStats([pan[0]]),
         continuous:groupStats(pan.slice(1)),settle:stop.map(f=>groupStats([f])),total:groupStats(all)}
     })
     const mismatched=p.framesByVersion[0].filter((f,j)=>f.hash!==p.framesByVersion[1][j].hash).length

@@ -656,6 +656,32 @@ for(const map of maps){
    writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))
    console.log('SOURCES',map,identical,surfaces.map(s=>[s.phase,s.errors.length,s.review.length]))
  }
+ if(closeViews&&mode==='hq'&&process.env.CHECK_STREET==='1'){
+   // Return to the uncalibrated angle first. Otherwise the saved pose
+   // belongs to the diagnostic lens rather than this independent preset.
+   const {before,preset}=await page.evaluate(async()=>{
+     const {streetLens3D,calibrate3D}=await import('/src/view/map3d/scene/renderer-registry.ts')
+     if(!calibrate3D(null))throw Error('Missing original camera')
+     const s=liveScene(),before={...s.cam.pose(),fov:s.camera.fov}
+     const preset=streetLens3D()
+     if(!preset||!calibrate3D(preset))throw Error('Street view rejected')
+     return {before,preset}
+   })
+   const first=await snapshot(1),{png:image,...frame}=await snapshot(1)
+   const {active,restored}=await page.evaluate(async()=>{
+     const {calibrate3D}=await import('/src/view/map3d/scene/renderer-registry.ts')
+     const s=liveScene(),pose=()=>({...s.cam.pose(),fov:s.camera.fov})
+     const active=pose()
+     if(!calibrate3D(null))throw Error('Could not restore street view')
+     return {active,restored:pose()}
+   })
+   const coords=p=>[p.fov,...Object.values(p.eye),...Object.values(p.target)]
+   const difference=Math.max(...coords(before).map((v,i)=>Math.abs(v-coords(restored)[i])))
+   if(!(difference<1e-7)||image!==first.png)throw Error('Unstable street view '+map+' '+view)
+   saveFrame(base+'-street.png',Buffer.from(image.split(',')[1],'base64'))
+   writeFileSync(base+'-street.json',JSON.stringify({sha,map,view,mode,before,preset,active,restored,difference,frame,identical:true},null,2))
+   console.log('STREET',map,view,preset,difference)
+ }
  if(errors.length)throw Error(errors.join('\n'))
  }
  if(lens||['courtyard','river'].includes(view))await page.evaluate(()=>liveScene().calibrate(null))

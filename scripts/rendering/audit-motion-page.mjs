@@ -12,6 +12,10 @@ const [input,output]=process.argv.slice(2)
 assert(input&&output&&resolve(input)!==resolve(output),'Expected two different paths for verified JSON and output HTML')
 const data=JSON.parse(readFileSync(input,'utf8'))
 const {trial,release}=data.study??{trial:data}
+const round=data.round??86
+assert([86,87].includes(round))
+assert(trial||release)
+if(round===87)assert(release&&!trial)
 const names={A:'河谷',B:'庭院',C:'密林',D:'海岸',E:'阶地住宅',F:'大型街区',G:'果园步道',H:'池畔聚落',I:'林间营地',J:'花市广场',K:'溪谷栈桥',L:'海滨花街'}
 const keys=Object.keys(names)
 const add=xs=>xs.reduce((n,x)=>n+x,0)
@@ -56,16 +60,16 @@ function validate(batch){
   assert.equal(batch.mismatched,add(pan.map(s=>s.mismatched)))
   assert.deepEqual([batch.fixedSamples,batch.movingSamples,batch.settleSamples],[reverse?720:288,192,48])
 }
-validate(trial)
+if(trial)validate(trial)
 if(release)validate(release)
 
 // This function runs entirely in the generated document. Use only validated
 // numbers, scene keys and the fixed labels above when constructing markup.
-function interactive({trial,release,names}){
+function interactive({trial,release,names,round}){
   const byId=id=>document.getElementById(id)
-  const versions=['R85','R86'],keys=Object.keys(names)
+  const versions=['R'+(round-1),'R'+round],keys=Object.keys(names)
   const units={ms:'毫秒',bytes:'字节',writes:'次'}
-  const modes=release?{trial,release}:{trial}
+  const modes=trial&&release?{trial,release}:release?{release}:{trial}
   const modeNames={trial:'地形试验',release:'正式版'}
   const decimals=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
   const integers=new Intl.NumberFormat('zh-CN')
@@ -123,7 +127,7 @@ function interactive({trial,release,names}){
     byId(id).innerHTML=groups[id].map(key=>'<button type="button" data-value="'+key+'">'+items(key)+'</button>').join('')
   }
   buttons('mode',key=>modeNames[key])
-  if(!release)byId('mode').hidden=true
+  if(!release||!trial)byId('mode').hidden=true
   buttons('unit',key=>({ms:'耗时',bytes:'索引字节',writes:'写入次数'})[key])
   buttons('scene',key=>'<span><b>'+key+'</b>'+names[key]+'</span><small id="diff-'+key+'"></small>')
   function advance(n){
@@ -139,7 +143,9 @@ function interactive({trial,release,names}){
   }
   function overview(batch){
     const {totals,pan,fixedSamples,movingSamples,settleSamples}=batch
-    byId('batch').textContent=states.mode==='trial'
+    byId('batch').textContent=round===87
+      ?'短距离横移试用更宽的地形索引范围，返回原机位时复用上一次裁剪结果。表中仅列两版正式渲染的交错实测。'
+      :states.mode==='trial'
       ?'地形试验单独调整了地形索引的更新时间。移动时保留完整索引，停稳后再筛选。'
       :'正式版与 R85 在同批次交错实测。切换到地形试验可查看单项改动，两批耗时各自比较。'
     byId('overview').innerHTML=card('固定首测 · 中位数之和',totals.map(r=>r.fixed))+
@@ -151,10 +157,10 @@ function interactive({trial,release,names}){
     for(const s of pan)byId('diff-'+s.key).innerHTML=difference(s.summary.map(r=>r.total.ms))
   }
   function detail(s){
-    byId('scope').textContent='R86　'+modeNames[states.mode]
+    byId('scope').textContent=versions[1]+'　'+modeNames[states.mode]
     byId('name').textContent=s.key+'　'+names[s.key]
     byId('identical').textContent='横移画面摘要相同 '+(8-s.mismatched)+'/8'
-    const staticCard=(title,r,n)=>card(title,r.medians,'ms','R86 耗时较短 '+r.wins+'/'+n+' 对<br>Classic 中位 '+value(r.classic))
+    const staticCard=(title,r,n)=>card(title,r.medians,'ms',versions[1]+' 耗时较短 '+r.wins+'/'+n+' 对<br>Classic 中位 '+value(r.classic))
     byId('sceneMetrics').innerHTML=staticCard('固定首测 · 中位耗时',s.fixed,8)+
       (s.repeat?staticCard('反向复测 · 中位耗时',s.repeat,12):'')+
       card('横移八步 · 中位耗时',s.summary.map(r=>r.median),'ms','四步向前，四步返回<br>不含停稳后的两帧')
@@ -182,7 +188,7 @@ function interactive({trial,release,names}){
     byId('sums').innerHTML=[
       ['横移八步合计',s.summary.map(r=>r[unit])],
       ['含停稳的十帧合计',s.summary.map(r=>r.total[unit])],
-    ].map(([label,v])=>'<div><b>'+label+'</b>'+difference(v)+'<span>R85　'+value(v[0],unit)+'</span><span>R86　'+value(v[1],unit)+'</span></div>').join('')
+    ].map(([label,v])=>'<div><b>'+label+'</b>'+difference(v)+'<span>'+versions[0]+'　'+value(v[0],unit)+'</span><span>'+versions[1]+'　'+value(v[1],unit)+'</span></div>').join('')
   }
   function render(changed='mode'){
     const batch=modes[states.mode],s=batch.pan.find(r=>r.key===states.scene)
@@ -190,19 +196,19 @@ function interactive({trial,release,names}){
     if(changed==='mode')overview(batch)
     if(changed!=='unit')detail(s)
     chart(s,states.unit)
-    byId('status').textContent=modeNames[states.mode]+'，'+names[s.key]+'，'+units[states.unit]+'。十帧合计 R85 '+value(s.summary[0].total[states.unit],states.unit)+'，R86 '+value(s.summary[1].total[states.unit],states.unit)
+    byId('status').textContent=modeNames[states.mode]+'，'+names[s.key]+'，'+units[states.unit]+'。十帧合计 '+versions[0]+' '+value(s.summary[0].total[states.unit],states.unit)+'，'+versions[1]+' '+value(s.summary[1].total[states.unit],states.unit)
   }
   window.addEventListener('hashchange',()=>{fromHash();render()})
   render()
 }
 
-const payload=JSON.stringify({trial,release,names}).replaceAll('<','\\u003c')
+const payload=JSON.stringify({trial,release,names,round}).replaceAll('<','\\u003c')
 writeFileSync(output,`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>横移与停稳实测 · PetitMaker R86</title>
+<title>横移与停稳实测 · PetitMaker R${round}</title>
 <style>
 :root{--ink:#183f35;--quiet:#53695f;--paper:#faf6eb;--line:#dcdccd;--green:#146652;--amber:#9f4e22;--white:#fffdf6}
 *{box-sizing:border-box}
@@ -360,7 +366,7 @@ footer{padding:18px 0 32px;border-top:1px solid var(--line)}
 </g>
 <g fill="#fae8bc"><circle cx="138" cy="164" r="4"/><circle cx="218" cy="164" r="4"/><circle cx="298" cy="164" r="4"/><circle cx="378" cy="164" r="4"/><circle cx="458" cy="164" r="4"/></g>
 </svg>
-<p class="series">PetitMaker　 /　 R85 → R86</p>
+<p class="series">PetitMaker　 /　 R${round-1} → R${round}</p>
 <h1>横移与停稳实测</h1>
 <p>完整档　·　1280 × 720　·　Chromium SwiftShader</p>
 </div></header>
@@ -368,7 +374,7 @@ footer{padding:18px 0 32px;border-top:1px solid var(--line)}
 <noscript>请启用 JavaScript 后打开本地报告。全部数据已内嵌，无需联网。</noscript>
 <div class="study"><div class="tabs" id="mode" role="group" aria-label="选择测试批次"></div><p id="batch"></p></div>
 <section class="panel" aria-labelledby="globalTitle">
-<div class="heading"><h2 id="globalTitle">十二景总览</h2><p>变化相对 R85 计算。负值表示耗时或上传量减少。</p></div>
+<div class="heading"><h2 id="globalTitle">十二景总览</h2><p>变化相对 R${round-1} 计算。负值表示耗时或上传量减少。</p></div>
 <div class="metric" id="overview"></div>
 <p class="note" id="counts"></p>
 </section>
@@ -401,7 +407,7 @@ footer{padding:18px 0 32px;border-top:1px solid var(--line)}
 <section class="panel" aria-labelledby="methodTitle"><h2 id="methodTitle">读数说明</h2>
 <div class="method">
 <div><h3>相机与时间</h3><p>中景固定时钟为 2 秒。相机和目标沿世界横轴每次平移四分之一格，四步后原路返回。回到原点后保持相机静止，再测两帧。每景只记录一轮往返。</p></div>
-<div><h3>固定机位</h3><p>两版交替提交，首测每景 8 对。若有反向复测，每景另测 12 对。Classic 在 R85 进程中另测相同帧数。中位数之和按十二景分别求中位数再相加，耗时较长的场景影响更大。</p></div>
+<div><h3>固定机位</h3><p>两版交替提交，首测每景 8 对。若有反向复测，每景另测 12 对。Classic 在 R${round-1} 进程中另测相同帧数。中位数之和按十二景分别求中位数再相加，耗时较长的场景影响更大。</p></div>
 <div><h3>上传与画面</h3><p>只统计 WebGL 索引缓冲区的部分更新。首个停稳帧的写入计入十帧合计。若基线为零且本版有写入，则显示“新增”。RGBA 摘要只检验同机位像素是否一致，不衡量画质优劣。</p></div>
 <div><h3>实测范围</h3><p>计时从发起绘制到同步读回一个像素，另行读取整张画面并计算摘要。软件渲染的结果不能推算独立显卡的帧率。百分比根据未舍入的读数计算，上传量下降也可能伴随耗时上升。</p></div>
 </div></section>
