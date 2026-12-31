@@ -1,3 +1,4 @@
+import { catalogPaint, sameCatalogFaces } from '../draw/catalog-paint';
 import * as THREE from 'three';
 import type { ModelPart } from '../../../config/catalog/model-spec';
 import { getSpec } from '../models/registry';
@@ -838,9 +839,9 @@ export class CatalogLighting {
     const family = home ? 'facade' : key.startsWith('m:flower-') ? 'petals' : key;
     const surface = family === 'facade' ? {light:facade} : family === 'petals' ? {light:petals} : response.get(key);
     if (!surface) return source;
-    const eligible = source instanceof THREE.MeshLambertMaterial && source.vertexColors && !source.map;
+    const eligible = catalogPaint(source);
     const cached = this.variants.get(key);
-    if (eligible && cached?.source === source) return cached.variant;
+    if (eligible && cached?.source === source && sameCatalogFaces(source,cached.variant)) return cached.variant;
     if (cached) {
       cached.variant.dispose();
       this.variants.delete(key);

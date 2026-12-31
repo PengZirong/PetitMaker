@@ -101,6 +101,16 @@ it('leaves custom tree surfaces alone, including a live replacement or an edited
   update();
   expect(mesh.geometry.hasAttribute('aCrownAxis')).toBe(true);
   expect(mesh.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+  // Changing an otherwise eligible material in place must not reveal
+  // colour or triangles which the editor intentionally hid.
+  for (const state of ['visible','colorWrite','depthWrite','depthTest','wireframe','alphaHash'] as const) {
+    const initial = stock[state];
+    stock[state] = !initial;
+    unchanged(stock);
+    stock[state] = initial;
+    update();
+    expect(mesh.geometry.hasAttribute('aCrownAxis')).toBe(true);
+  }
   stock.flatShading = false;
   unchanged(stock);
   layer.dispose();

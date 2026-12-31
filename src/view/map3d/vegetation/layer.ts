@@ -1,3 +1,4 @@
+import { catalogPaint } from '../draw/catalog-paint';
 import * as THREE from 'three';
 import type { GridState } from '../../../core/model/types';
 import { applyDepthRank } from '../draw/depth-rank';
@@ -553,12 +554,7 @@ class TreeFadeRange {
 // The shared catalogue shader is specialised for the renderer's opaque
 // vertex-coloured Lambert. Leave custom finishes and face modes alone.
 function stockTreeSurface(m: THREE.Material | THREE.Material[]): boolean {
-  return m instanceof THREE.MeshLambertMaterial && m.flatShading && m.side === THREE.DoubleSide &&
-    m.shadowSide === null && m.vertexColors && m.opacity === 1 && !m.transparent && !m.alphaTest &&
-    m.color.r === 1 && m.color.g === 1 && m.color.b === 1 &&
-    !m.map && !m.alphaMap && !m.normalMap && !m.bumpMap && !m.displacementMap &&
-    !m.emissiveMap && !m.lightMap && !m.aoMap && !m.specularMap && !m.envMap &&
-    !m.emissive.r && !m.emissive.g && !m.emissive.b;
+  return catalogPaint(m) && m.flatShading && m.side === THREE.DoubleSide && m.shadowSide === null;
 }
 
 /** Reuse the live instance slots (transforms, hidden layers, previews and picking). Never

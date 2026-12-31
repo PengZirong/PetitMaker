@@ -1,3 +1,4 @@
+import { catalogPaint, sameCatalogFaces } from '../draw/catalog-paint';
 import { CatalogLighting } from './catalog-light';
 import { coastDetailRange } from './coast-detail';
 import { indexCorners } from './corner-index';
@@ -19,13 +20,26 @@ import type { createLoader, Replacement } from './gltf';
 
 const library = import.meta.glob<string>('./library/*.{gltf,glb}', { query: '?url', import: 'default' });
 
+type SurfaceMaterial = THREE.Material | THREE.Material[];
+
+interface Binding {
+  mesh: THREE.InstancedMesh;
+  source: SurfaceMaterial;
+  applied: SurfaceMaterial;
+}
+
+// A live editor override can arrive between update and dispose.
+function restoreBinding(binding: Binding): void {
+  if (binding.mesh.material === binding.applied) binding.mesh.material = binding.source;
+}
+
 /** Preview-owned variants. Original groups, including joined shapes, keep their placement and
  * ownership. A missing, loading or failed external model continues to use the local catalog. */
 export class AssetLayer {
   private stock = new Map<string,{source:THREE.Material; material:THREE.Material}>();
   private illuminate(key:string, source:THREE.Material | THREE.Material[]) {
     const cache = this.stock.get(key);
-    if (cache?.source === source && source instanceof THREE.MeshLambertMaterial && source.vertexColors && !source.map) {
+    if (cache?.source === source && catalogPaint(source) && sameCatalogFaces(source,cache.material)) {
       return cache.material;
     }
     if (cache) {
@@ -68,7 +82,22 @@ export class AssetLayer {
     return solid;
   }
 
-  private originals = new Map<InstanceGroup, THREE.Material | THREE.Material[]>();
+  private originals = new Map<InstanceGroup, Binding>();
+
+  private bind(group: InstanceGroup, binding: Binding | undefined, source: SurfaceMaterial, applied: SurfaceMaterial): void {
+    const mesh = group.mesh;
+    if (binding) {
+      if (binding.mesh === mesh && binding.source === source && binding.applied === applied && mesh.material === applied) return;
+      if (binding.mesh !== mesh) restoreBinding(binding);
+      binding.mesh = mesh;
+      binding.source = source;
+      binding.applied = applied;
+    } else {
+      this.originals.set(group,{mesh,source,applied});
+    }
+    mesh.material = applied;
+  }
+
   private catalogLight = new CatalogLighting();
   private materials = new Map<Surface, THREE.Material>();
   private solids = new Map<Surface, THREE.Material>();
@@ -178,11 +207,15 @@ export class AssetLayer {
       // culled. Light only the original surfaces of full-quality visible groups.
       const flower = gardenFlower(key);
       if (!flower && !structuralGroup(key)) continue;
+      // A grown instance buffer has a fresh mesh. A live replacement
+      // on the same mesh also becomes the new source for this group.
+      const {mesh} = group;
+      const binding = this.originals.get(group);
+      const original = binding?.mesh === mesh && mesh.material === binding.applied
+        ? binding.source : mesh.material;
       // Even a locally generated LOD can change slat counts, open a tent
       // or omit authored petals. Restrict every variant to explicit opt-in.
       if (!remodel) {
-        const {mesh} = group;
-        const original = this.originals.get(group) ?? mesh.material;
         if (mesh.geometry !== group.geo) {
           recast ||= mesh.castShadow;
           mesh.geometry = group.geo;
@@ -195,10 +228,14 @@ export class AssetLayer {
         }
         if (flower) this.flowerShadows.update(mesh,false);
         if (key==='m:'+DAISIES) this.basketShadows.update(mesh,false);
-        mesh.material = mesh.count && distance < 86 ? this.catalogMaterial(key,group,original,eye) : original;
-        if (key === bonfireKey && this.breeze.value.y && mesh.material !== original) this.animated = true;
-        if (mesh.material !== original) this.originals.set(group,original);
-        else this.originals.delete(group);
+        const lit = mesh.count && distance < 86 ? this.catalogMaterial(key,group,original,eye) : original;
+        if (lit !== original) {
+          this.bind(group,binding,original,lit);
+          if (key === bonfireKey && this.breeze.value.y) this.animated = true;
+        } else if (binding) {
+          restoreBinding(binding);
+          this.originals.delete(group);
+        }
         continue;
       }
       if (!group.mesh.count) continue;
@@ -238,7 +275,6 @@ export class AssetLayer {
         || key === 'm:decoration-green-street-patio-umbrella' || key === 'm:furniture-sunflower-lounger')) {
         this.keepCatalogPick(group);
       }
-      if (!this.originals.has(group)) this.originals.set(group, group.mesh.material);
       if (key === bonfireKey && !replacement && range < 27 && geometry !== group.geo) fireMesh = group.mesh;
       if (this.breeze.value.y && range < 27 && (flower || group.mesh === fireMesh
         || key === 'm:decoration-green-street-patio-umbrella' || key === 'm:decoration-sprouting-star-large-planter'
@@ -247,11 +283,11 @@ export class AssetLayer {
       if (key==='m:'+DAISIES) this.basketShadows.update(group.mesh,geometry.hasAttribute('aBouquet'));
       const solid = !replacement && geometry !== group.geo && outsideFade(group.mesh, geometry, this.fade, eye);
       if (flower) {
-        group.mesh.material = range >= 27 ? this.originals.get(group)! : solid
+        this.bind(group,binding,original,range >= 27 ? original : solid
           ? (this.solidPetals ??= flowerMaterial(undefined, this.breeze))
-          : (this.petals ??= flowerMaterial(this.fade, this.breeze));
+          : (this.petals ??= flowerMaterial(this.fade, this.breeze)));
       } else {
-        group.mesh.material = replacement?.material ?? this.surface(key, range < 27 && geometry !== group.geo, solid);
+        this.bind(group,binding,original,replacement?.material ?? this.surface(key, range < 27 && geometry !== group.geo, solid));
       }
       if (group.mesh.geometry !== geometry) {
         recast ||= group.mesh.castShadow;
@@ -274,7 +310,10 @@ export class AssetLayer {
     }
     for (const group of this.originals.keys()) {
       if (groups.get(group.mesh.name) !== group) {
-        this.basketShadows.update(group.mesh,false);
+        const binding = this.originals.get(group)!;
+        restoreBinding(binding);
+        this.flowerShadows.update(binding.mesh,false);
+        this.basketShadows.update(binding.mesh,false);
         this.originals.delete(group);
       }
     }
@@ -294,10 +333,11 @@ export class AssetLayer {
     this.disposed = true;
     for (const [mesh, pick] of this.pickers) mesh.raycast = pick;
     this.pickers.clear();
-    for (const [group, mat] of this.originals) {
-      this.flowerShadows.update(group.mesh,false);
-      this.basketShadows.update(group.mesh,false);
-      group.mesh.material = mat;
+    for (const [group, binding] of this.originals) {
+      this.flowerShadows.update(binding.mesh,false);
+      this.basketShadows.update(binding.mesh,false);
+      restoreBinding(binding);
+      if (binding.mesh !== group.mesh) continue;
       group.mesh.geometry = group.geo;
       group.boundsStale = true;
     }

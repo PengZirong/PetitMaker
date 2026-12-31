@@ -1,3 +1,4 @@
+import { catalogPaint } from '../draw/catalog-paint';
 import * as THREE from 'three';
 import { fitSpanFade } from '../draw/proximity-fade';
 
@@ -246,7 +247,7 @@ export function stockLight(
   key: string, source: THREE.Material | THREE.Material[], breeze: THREE.IUniform<THREE.Vector2>,
 ): THREE.Material | THREE.Material[] {
   const response = programs.get(key);
-  if (!response || !(source instanceof THREE.MeshLambertMaterial) || !source.vertexColors || source.map) return source;
+  if (!response || !catalogPaint(source)) return source;
   const variant = source.clone();
   variant.userData.rigidCatalog = true;
   variant.onBeforeRender = source.onBeforeRender;

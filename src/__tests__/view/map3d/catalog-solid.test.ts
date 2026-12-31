@@ -175,3 +175,84 @@ it('limits omission to the exact registered sphere and resets scope even on a fa
   expect(shader.fragmentShader).toContain('fadeDither');
   solid.dispose(); source.dispose(); lit.dispose(); other.dispose();
 });
+
+it.each(['m:flower-rose','m:furniture-park-bench','m:decoration-meadow-nap-tent'])(
+  'rechecks edited paint against both cached lighting passes for %s', key => {
+    const fade = createProximityFade();
+    const layer = new AssetLayer(renderer,fade,()=>{});
+    const source = new THREE.MeshLambertMaterial({vertexColors:true});
+    addProximityFade(source,fade);
+    const geo = new THREE.BoxGeometry();
+    ensureFadeRadius(geo);
+    const batch = group(key,geo,source);
+    const groups = new Map([[key,batch]]);
+    const update = (eye?: THREE.Vector3) => {
+      layer.update(groups,12,eye);
+      expect(batch.mesh.geometry).toBe(geo);
+      return batch.mesh.material;
+    };
+    let released = 0;
+    const watch = (m: THREE.Material) => m.addEventListener('dispose',()=>{ released++; });
+    const texture = new THREE.Texture();
+    let expected = 0;
+    for (const slot of ['map','lightMap','aoMap','emissiveMap','bumpMap','normalMap',
+      'displacementMap','specularMap','alphaMap','envMap'] as const) {
+      const near = update(), solid = update(far);
+      expect(near).not.toBe(source);
+      expect(solid).not.toBe(near);
+      expect(update()).toBe(near);
+      expect(update(far)).toBe(solid);
+      watch(near);
+      watch(solid);
+      source[slot] = texture;
+      expect(update(far)).toBe(source);
+      expect(update()).toBe(source);
+      expected += 2;
+      expect(released).toBe(expected);
+      source[slot] = null;
+    }
+    expect(update(far)).not.toBe(source);
+    source.color.setHex(0x5a93e5);
+    expect(update(far)).toBe(source);
+    source.color.setHex(0xffffff);
+    const old = update();
+    expect(old).not.toBe(source);
+    source.side = THREE.DoubleSide;
+    expect(update()).not.toBe(old);
+    expect(update(far).side).toBe(THREE.DoubleSide);
+    layer.dispose();
+    expect(released).toBe(expected);
+    expect(batch.mesh.material).toBe(source);
+    batch.mesh.dispose(); geo.dispose(); source.dispose(); texture.dispose();
+  },
+);
+
+it('leaves externally replaced surfaces in place on update, buffer growth and disposal', () => {
+  const key = 'm:furniture-park-bench';
+  const layer = new AssetLayer(renderer,createProximityFade(),()=>{});
+  const source = new THREE.MeshLambertMaterial({vertexColors:true});
+  const edited = new THREE.MeshLambertMaterial({vertexColors:true,color:0x996633});
+  const geo = new THREE.BoxGeometry();
+  const batch = group(key,geo,source);
+  const groups = new Map([[key,batch]]);
+  const old = batch.mesh;
+  layer.update(groups,12);
+  expect(old.material).not.toBe(source);
+  old.material = edited;
+  layer.update(groups,12);
+  expect(old.material).toBe(edited);
+  old.material = source;
+  layer.update(groups,12);
+  expect(old.material).not.toBe(source);
+  batch.mesh = group(key,geo,edited,2).mesh;
+  layer.update(groups,12);
+  expect(batch.mesh.material).toBe(edited);
+  expect(old.material).toBe(source);
+  batch.mesh.material = source;
+  layer.update(groups,12);
+  expect(batch.mesh.material).not.toBe(source);
+  batch.mesh.material = edited;
+  layer.dispose();
+  expect(batch.mesh.material).toBe(edited);
+  old.dispose(); batch.mesh.dispose(); geo.dispose(); edited.dispose(); source.dispose();
+});

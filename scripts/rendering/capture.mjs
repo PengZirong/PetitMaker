@@ -501,7 +501,9 @@ for(const map of maps){
      const materials=m=>Array.isArray(m)?m:[m]
      return Object.fromEntries([...s.instances.groups].map(([key,group])=>{
        const mesh=group.mesh
-       const source=s.vegetation?.originals?.get(group)?.material??s.assets?.originals?.get(group)??mesh.material
+       // R77 stores the source alongside its active mesh and derived material.
+       const binding=s.assets?.originals?.get(group)
+       const source=s.vegetation?.originals?.get(group)?.material??binding?.source??binding??mesh.material
        const original=materials(source)
        const paints=materials(mesh.material).map((m,i)=>({
          type:m.type,color:m.color?.toArray()??null,opacity:m.opacity,
