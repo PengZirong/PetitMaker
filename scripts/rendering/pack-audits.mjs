@@ -92,12 +92,13 @@ for(let n=single?end:58;n<=end;n++){
     add(join(base,'audit-board'+n,key+'.json'))
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
-    if(n===85)add(join(pairs,key+'-pan.json'))
+    if(n===85||n===86)add(join(pairs,key+'-pan.json'))
+    if(n===86)add(join(pairs,key+'-settle.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n===85,key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n===85||n===86,key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -269,6 +270,52 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
+    if(n>=81&&n<=86){
+      // Bind the separate video players to their frame logs and actual MP4s.
+      const html=readFileSync('artifacts/PetitMaker-R'+n+'-review.html','utf8')
+      const movies=[...html.matchAll(/data:video\/mp4;base64,([A-Za-z0-9+/=]+)/g)]
+      const review=load('artifacts/PetitMaker-R'+n+'-review')
+      assert.equal(movies.length,24)
+      for(const [i,{key,movieHashes}] of review.list.entries()){
+        for(const [j,version] of [n-1,n].entries()){
+          const mp4=readFileSync(join(base,'audit'+version,key+'-medium-hq.mp4'))
+          assert(mp4.equals(Buffer.from(movies[2*i+j][1],'base64')))
+          assert.equal(movieHashes[j],createHash('sha256').update(mp4).digest('hex'))
+        }
+      }
+    }
+    if(n===86){
+      const trial=join(dir,'probes')
+      for(const file of ['study','motion','depth','falls']){
+        const name='verify-'+file+'86.mjs'
+        writeFileSync(join('artifacts',name),readFileSync(new URL('./'+name,import.meta.url)))
+        add(join('artifacts',name))
+      }
+      const bundle=join(trial,'candidates.bundle')
+      const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
+      assert.deepEqual(heads.trim().split('\n').map(x=>x.slice(0,8)).sort(),['602b2a2f','7338fc87','cb0a012a'])
+      add(bundle)
+      add('artifacts/PetitMaker-R86-effects.html')
+      add(join(base,'trials85/probes/terrain.json'))
+      collect(trial,/\.(json|md|mjs|cjs|sh)$/)
+      for(const key of 'ABCDEFGHIJKL'){
+        add(join(base,'trials85/source',key+'-sources.json'))
+        add(join(base,'audit-pairs85',key+'-pan.json'))
+        for(const r of [85,86])add(join(base,'audit'+r,key+'-medium-hq.png'))
+      }
+      for(const r of [85,86]){
+        for(const id of ['K-side','K-focus','J-focus'])add(join(base,'audit'+r,id+'-hq.png'))
+        collect(join(trial,'weather',String(r)),/\.png$/)
+      }
+      for(const view of ['medium','focus','side'])add(join(base,'audit51/K-'+view+'-classic.png'))
+      for(const arm of ['depth','banks']){
+        for(const stem of readdirSync(join(trial,arm)).filter(f=>f.endsWith('-hq.png'))){
+          if(arm==='depth'&&!/^(?:[EFG]-medium|J-focus)-hq/.test(stem))continue
+          for(const dir of [join(trial,arm),join(base,'audit85'),join(base,'audit86')])add(join(dir,stem))
+        }
+      }
+      collect(join(trial,'lens'),/\.png$/)
+    }
     if(n>=81&&n<=85){
       const trial=join(dir,'probes')
       for(const key of 'ABCDEFGHIJKL')add(join(base,'trials'+(n-1),'source',key+'-sources.json'))
@@ -319,18 +366,6 @@ for(let n=single?end:58;n<=end;n++){
             add(stem+'.png')
             add(stem+'.json')
           }
-        }
-      }
-      // Bind the separate video players to their frame logs and actual MP4s.
-      const html=readFileSync('artifacts/PetitMaker-R'+n+'-review.html','utf8')
-      const movies=[...html.matchAll(/data:video\/mp4;base64,([A-Za-z0-9+/=]+)/g)]
-      const review=load('artifacts/PetitMaker-R'+n+'-review')
-      assert.equal(movies.length,24)
-      for(const [i,{key,movieHashes}] of review.list.entries()){
-        for(const [j,version] of [n-1,n].entries()){
-          const mp4=readFileSync(join(base,'audit'+version,key+'-medium-hq.mp4'))
-          assert(mp4.equals(Buffer.from(movies[2*i+j][1],'base64')))
-          assert.equal(movieHashes[j],createHash('sha256').update(mp4).digest('hex'))
         }
       }
       collect(trial,/\.(png|sh|mjs|md|cjs|bundle)$/)
