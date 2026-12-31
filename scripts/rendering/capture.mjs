@@ -395,6 +395,13 @@ for(const map of maps){
    writeFileSync(archive+'.json',JSON.stringify({sha,map,view,mode,loadMs,switchMs,...replay},null,2))
    await page.evaluate(()=>liveScene().presenter.resize(1280,720,1))
  }
+ if(process.env.PROBE_GROUPS==='1'){
+   if(process.env.INTERLEAVE||process.env.VIDEO_SECONDS||mode!=='hq'||view!=='medium')throw Error('Isolate draw diagnostics')
+   const {auditDrawGroups}=await import('./audit-draw-groups.mjs')
+   const result=await auditDrawGroups(page,png,metrics)
+   writeFileSync(base+'-groups.json',JSON.stringify({sha,map,view,...result},null,2))
+   console.log('GROUPS',map,JSON.stringify(result.medians))
+ }
  if(process.env.VIDEO_SECONDS && (!process.env.MOVIE_VIEW || (view===process.env.MOVIE_VIEW && mode==='hq')) && (!process.env.MOVIE || process.env.MOVIE===map+'-'+view+'-'+mode)){
    await page.evaluate(async()=>{
      const s=liveScene()

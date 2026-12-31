@@ -429,6 +429,22 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
+  if(n===74&&'ABKCG'.includes(key)){
+    const path=join(root,'trials74','draw',key+'-medium-hq')
+    const trial=read(path+'-groups')
+    assert.equal(trial.sha,evidence[0].versions[1])
+    assert.equal(trial.rows.length,36)
+    audit.drawGroups=trial
+    const names={full:'全部绘制',land:'陆地',trees:'树木',otherModels:'其余存档模型',roads:'道路',contacts:'接触阴影'}
+    paintNote+='<details><summary>独立诊断 · 逐组跳过绘制</summary><p>每种条件测 6 次。除首行外，每次只跳过一组。省略模型会改变后方像素的遮挡，差额不能相加，也不代表可实现的优化幅度。</p>'+
+      '<div class="scroll"><table><thead><tr><th>跳过的内容</th><th>少绘制次数</th><th>中位毫秒</th><th>相对首行耗时变化</th></tr></thead><tbody>'+
+      Object.entries(names).map(([group,label])=>{
+        const rows=trial.rows.filter(r=>r.omit===group)
+        assert.equal(rows.length,6)
+        const t=trial.medians[group]
+        return line([label,rows[0].skipped,t.toFixed(1),group==='full'?'—':(100*(t/trial.medians.full-1)).toFixed(1)+'%'])
+      }).join('')+'</tbody></table></div></details>'
+  }
   if(n===74&&'CG'.includes(key)){
     const labels={R73:'R73',near:'每批最近三棵',all:'全部可见树',light:'跳过零贡献运算'}
     audit.costTrials={}
