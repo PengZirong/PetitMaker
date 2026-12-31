@@ -197,3 +197,79 @@ it('compacts interleaved terrain only for the colour pass, preserving clipped tr
   material.dispose();
   override.dispose();
 });
+
+it('pans through the unused tail without hiding newly visible blocks or rewriting the tight prefix', () => {
+  const geo = new THREE.BufferGeometry();
+  // The first sixteen triangles form a whole block outside the initial
+  // frustum. Repeated central faces ensure all coarse blocks after it survive.
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([
+    4,0,0, 4.2,0,0, 4,.2,0,
+    0,0,0, 1,0,0, 0,1,0,
+    9,0,0, 10,0,0, 9,1,0,
+  ],3));
+  const edge = Array.from({length:16},()=>[0,1,2]).flat();
+  const center = Array.from({length:32},()=>[3,4,5]).flat();
+  const all = edge.concat(Array.from({length:32},()=>[3,4,5,6,7,8,6,7,8,6,7,8,6,7,8,6,7,8]).flat());
+  geo.setIndex(all);
+  const material = new THREE.MeshLambertMaterial();
+  const camera = new THREE.PerspectiveCamera(60,1,.1,80);
+  const mesh = new THREE.Mesh(geo,material), index = geo.index!, source = index.array;
+  const renderer = {} as THREE.WebGLRenderer, scene = new THREE.Scene(), group = new THREE.Group();
+  const restore = trimTerrain(mesh,true);
+  function draw(x: number, expected: number[]) {
+    camera.position.set(x,0,6);
+    camera.updateMatrixWorld();
+    mesh.onBeforeRender(renderer,scene,camera,geo,material,group);
+    const { start, count } = geo.drawRange;
+    expect([...index.array.slice(start,start+count)]).toEqual(expected);
+    mesh.onAfterRender(renderer,scene,camera,geo,material,group);
+    expect(index.array).toBe(source);
+    expect([...source]).toEqual(all);
+    expect(geo.drawRange).toEqual({start:0,count:Infinity});
+    return index.version;
+  }
+  const attr = geo.getAttribute('position'), get = attr.getX.bind(attr);
+  let reads = 0;
+  attr.getX = i => { reads++; return get(i); };
+  const version = draw(0,center);
+  expect(reads).toBeGreaterThan(0);
+  reads = 0;
+  const wider = edge.concat(center);
+  expect(draw(.75,wider)).toBe(version);
+  expect(draw(1,wider)).toBe(version);
+  expect(draw(0,center)).toBe(version);
+  expect(draw(0,center)).toBe(version);
+  expect(draw(1,wider)).toBe(version);
+  expect(reads).toBe(0);
+  expect(draw(1,wider)).toBe(version+1); // new stationary prefix
+  expect(reads).toBe(attr.count);
+  reads = 0;
+  // Shadow must return to the complete buffer, also during a pan.
+  expect(draw(.75,wider)).toBe(version+1);
+  mesh.onBeforeShadow(renderer,scene,camera,new THREE.OrthographicCamera(),geo,material,group);
+  expect(index.array).toBe(source);
+  expect(index.version).toBe(version+2);
+  // Back at the last settled lens after shadow. Its GPU copy was
+  // invalidated, but the CPU copy can upload again without a rescan.
+  expect(draw(1,all)).toBe(version+2);
+  expect(draw(1,wider)).toBe(version+3);
+  expect(reads).toBe(0);
+  // A large translation must expose the far-right triangles immediately.
+  expect(draw(6,all)).toBe(version+4);
+  expect(draw(0,all.slice(edge.length))).toBe(version+4);
+  expect(draw(0,center)).toBe(version+5);
+  camera.fov = 135;
+  camera.updateProjectionMatrix();
+  expect(draw(0,all)).toBe(version+6);
+  expect(draw(0,all)).toBe(version+6);
+  expect(reads).toBe(2*attr.count);
+  reads = 0;
+  // A failed compaction at the wide lens is also remembered.
+  expect(draw(.5,all)).toBe(version+6);
+  expect(draw(0,all)).toBe(version+6);
+  expect(draw(0,all)).toBe(version+6);
+  expect(reads).toBe(0);
+  restore();
+  geo.dispose();
+  material.dispose();
+});

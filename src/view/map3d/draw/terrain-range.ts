@@ -38,21 +38,63 @@ function outside(boxes: Float32Array, offset: number): boolean {
 // including for translucent water. Reject only when one side plane excludes
 // all three vertices. Near/far clipping and ranked faces stay with the GPU.
 const minSaving = 96 * 3;
-type IndexScratch = { packed: THREE.TypedArray; masks: Uint8Array };
+// For small pans retain a second, wider sequence in the part of the
+// index allocation unused by the tight colour draw. Low mask bits test
+// the exact lens, high bits test the same lens expanded by a cell.
+const panLimit = 1;
+type IndexScratch = { packed: THREE.TypedArray; masks: Uint8Array; witness: number; pose: THREE.Matrix4; tight: number };
+interface PanRange {
+  lens: THREE.Frustum;
+  tight: number;
+  wide: number;
+}
+
+function panRange(source: THREE.TypedArray, { packed, masks, witness }: IndexScratch, kept: number): PanRange | undefined {
+  if (kept * 2 > source.length || witness < 0) return;
+  let end = kept, inside = false;
+  // Scan the whole original chunk, including both coarse ends. A pan
+  // can bring a previously rejected block into view.
+  for (let i = 0; i < source.length; i += 3) {
+    const a = source[i]!, b = source[i+1]!, c = source[i+2]!;
+    if (masks[a]! & masks[b]! & masks[c]! & 0xf0) continue;
+    if (end + 3 > source.length) return;
+    if (a === witness || b === witness || c === witness) inside = true;
+    packed[end++] = a;
+    packed[end++] = b;
+    packed[end++] = c;
+  }
+  // A referenced vertex deep inside guarantees a nonempty tight pass
+  // throughout the margin, even on the first draw after a camera cut.
+  if (inside) return {lens:frustum.clone(), tight:kept, wide:end-kept};
+}
+
+function containsPan(lens: THREE.Frustum): boolean {
+  for (let j = 0; j < 4; j++) {
+    const a = lens.planes[j]!, b = frustum.planes[j]!;
+    if (!a.normal.equals(b.normal) || Math.abs(a.constant - b.constant) > panLimit) return false;
+  }
+  return true;
+}
+
 function visibleIndices(positions: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
-  source: THREE.TypedArray, { packed, masks }: IndexScratch, start: number, count: number): number {
+  source: THREE.TypedArray, scratch: IndexScratch, start: number, count: number): number {
+  const { packed, masks } = scratch;
+  scratch.witness = -1;
   for (let i = 0; i < positions.count; i++) {
     point.fromBufferAttribute(positions, i);
-    let mask = 0;
+    let mask = 0, inside = true;
     for (let j = 0; j < 4; j++) {
-      if (frustum.planes[j]!.distanceToPoint(point) < -.01) mask |= 1 << j;
+      const distance = frustum.planes[j]!.distanceToPoint(point);
+      if (distance < -.01) mask |= (distance < -panLimit - .02 ? 17 : 1) << j;
+      if (distance < panLimit + .02) inside = false;
     }
     masks[i] = mask;
+    if (inside) scratch.witness = i;
   }
   let written = 0;
   for (let i = start; i < start + count; i += 3) {
     const a = source[i]!, b = source[i+1]!, c = source[i+2]!;
-    if (masks[a]! & masks[b]! & masks[c]!) continue;
+    if (masks[a]! & masks[b]! & masks[c]! & 0x0f) continue;
     packed[written++] = a;
     packed[written++] = b;
     packed[written++] = c;
@@ -73,7 +115,7 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
   // onBeforeRender / onBeforeShadow. Reuse that one GPU allocation for both
   // passes. Keep its width, length and attribute identity fixed throughout.
   const source = index.array, shadow = mesh.onBeforeShadow;
-  let scratch: IndexScratch | undefined;
+  let scratch: IndexScratch | undefined, cached: PanRange | undefined;
   let pending = false, compact = false, uploaded = false;
   const canonical = () => {
     if (!uploaded) return;
@@ -98,7 +140,7 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
     }
     clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
     // First use (including a rebuilt chunk) can pack on its initial upload.
-    // During a pan keep the original index buffer and trim only the ends.
+    // A short pan may fit the resident wider range. Otherwise trim only the ends.
     // A camera cut is always drawn using the new lens, even for one frame.
     const moved = !!boxes && !previous.equals(clip);
     if (!boxes || moved) {
@@ -112,32 +154,51 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
       count = Math.min(index.count, tail / 6 * stride) - first;
       compact = false;
       pending = pack && count > minSaving && !geo.groups.length;
+      if (pending && uploaded && cached && scratch?.pose.equals(clip)) {
+        first = 0;
+        count = cached.tight;
+        compact = true;
+        pending = false;
+      }
     }
     if (pending && !moved) {
       pending = false;
-      // This frustum is scratch space shared by every mesh. A different
-      // chunk may have left its own transform here since the moving frame.
-      frustum.setFromProjectionMatrix(clip);
-      const positions = geo.getAttribute('position');
-      scratch ??= { packed: source.slice(), masks: new Uint8Array(positions.count) };
-      const kept = visibleIndices(positions, source, scratch, first, count);
-      if (kept && count - kept >= minSaving) {
+      // The CPU copy is valid across shadow draws and long pans. Cache
+      // unsuccessful attempts too, e.g. chunks entirely inside the lens.
+      if (!scratch?.pose.equals(clip)) {
+        // Another chunk may have overwritten the shared frustum.
+        frustum.setFromProjectionMatrix(clip);
+        const positions = geo.getAttribute('position');
+        scratch ??= {
+          packed: source.slice(), masks: new Uint8Array(positions.count),
+          witness: -1, pose: new THREE.Matrix4(), tight: 0,
+        };
+        scratch.pose.copy(clip);
+        const kept = visibleIndices(positions, source, scratch, first, count);
+        scratch.tight = count - kept >= minSaving ? kept : 0;
+        cached = scratch.tight ? panRange(source, scratch, kept) : undefined;
+      }
+      if (scratch.tight) {
         first = 0;
-        count = kept;
+        count = scratch.tight;
         compact = true;
+        // Same GPU allocation, different data after a shadow or a lens change.
+        uploaded = false;
       }
     }
-    if (compact) {
+    const pan = moved && pending && uploaded && cached && count - cached.wide >= minSaving &&
+      containsPan(cached.lens) ? cached : undefined;
+    if (compact || pan) {
       index.array = scratch!.packed;
       if (!uploaded) index.needsUpdate = true;
       uploaded = true;
     } else canonical();
     active = true;
-    geo.setDrawRange(first,count);
+    geo.setDrawRange(pan?.tight ?? first, pan?.wide ?? count);
   };
   mesh.onAfterRender = function (...args) {
     if (active) {
-      if (compact) index.array = source;
+      if (index.array === scratch?.packed) index.array = source;
       geo.setDrawRange(0,Infinity);
     }
     active = false;
