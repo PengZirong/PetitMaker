@@ -38,8 +38,9 @@ function outside(boxes: Float32Array, offset: number): boolean {
 // including for translucent water. Reject only when one side plane excludes
 // all three vertices. Near/far clipping and ranked faces stay with the GPU.
 const minSaving = 96 * 3;
+type IndexScratch = { packed: THREE.TypedArray; masks: Uint8Array };
 function visibleIndices(positions: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
-  source: THREE.TypedArray, packed: THREE.TypedArray, masks: Uint8Array, start: number, count: number): number {
+  source: THREE.TypedArray, { packed, masks }: IndexScratch, start: number, count: number): number {
   for (let i = 0; i < positions.count; i++) {
     point.fromBufferAttribute(positions, i);
     let mask = 0;
@@ -72,7 +73,7 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
   // onBeforeRender / onBeforeShadow. Reuse that one GPU allocation for both
   // passes. Keep its width, length and attribute identity fixed throughout.
   const source = index.array, shadow = mesh.onBeforeShadow;
-  let packed: THREE.TypedArray | undefined, masks: Uint8Array | undefined;
+  let scratch: IndexScratch | undefined;
   let compact = false, uploaded = false;
   const canonical = () => {
     if (uploaded) index.needsUpdate = true;
@@ -105,9 +106,8 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
       compact = false;
       if (pack && count > minSaving && !geo.groups.length) {
         const positions = geo.getAttribute('position');
-        packed ??= source.slice();
-        masks ??= new Uint8Array(positions.count);
-        const kept = visibleIndices(positions, source, packed, masks, first, count);
+        scratch ??= { packed: source.slice(), masks: new Uint8Array(positions.count) };
+        const kept = visibleIndices(positions, source, scratch, first, count);
         // Keep small or completely empty edge cases on the existing range
         // path. Only compact when an internal gap repays an index upload.
         if (kept && count - kept >= minSaving) {
@@ -120,7 +120,7 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
       }
     }
     if (compact) {
-      index.array = packed!;
+      index.array = scratch!.packed;
       if (!uploaded) index.needsUpdate = true;
       uploaded = true;
     } else canonical();
