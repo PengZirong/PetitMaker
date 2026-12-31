@@ -15,6 +15,12 @@ if(diagnostic)assert(Object.hasOwn(variants,probe))
 const base=join(folder,diagnostic?'audit-pairs76':'audit-pairs75')
 const samples=diagnostic?8:6
 const read=p=>JSON.parse(readFileSync(p+'.json'))
+// The single-round archive stores a shared PNG and the hashes recorded
+// when the four separate inputs were compared. Never re-label that shared
+// image as an independent rendering or overwrite the original evidence.
+const packed=process.argv.includes('--packed')
+if(packed)assert(diagnostic)
+const recorded=packed?read(join(folder,'results')):null
 const hash=file=>createHash('sha256').update(file).digest('hex')
 const median=xs=>{
   assert(xs.length===samples&&xs.every(x=>isFinite(x)&&x>0))
@@ -62,6 +68,19 @@ for(const key of diagnostic?'EBCG':'CABGK'){
     for(const k of ['changedTransforms','changedSurfaces','errors'])assert.deepEqual(audit[k],[])
     const surfaces=x=>x.roads.map(r=>[r.id,r.sha256,r.footprint]).sort(([a],[b])=>a.localeCompare(b))
     assert.deepEqual(surfaces(hq),surfaces(reference))
+    const name=cases[i],pct=100*(raw.medians[i]/raw.medians[0]-1)
+    const wins=raw.series[i].filter((v,j)=>v<raw.series[0][j]).length
+    if(packed){
+      const file=readFileSync(join(folder,'..','..','audit75',lens+'.png'))
+      const entry=recorded[rows.length]
+      assert.equal(entry.key,key)
+      assert.equal(entry.results.length,2)
+      const result={name,median:raw.medians[i],wins,pct,hash:hash(file),changed:0,peak:0,sha:frame.sha}
+      assert.deepEqual(result,entry.results[i])
+      results.push(result)
+      console.log(key,name,raw.medians[i].toFixed(1),pct.toFixed(2),wins,'archived digest verified')
+      continue
+    }
     const file=readFileSync(stem+'.png')
     if(diagnostic){
       assert(file.equals(readFileSync(join(folder,'audit'+n,lens+'.png'))))
@@ -76,11 +95,10 @@ for(const key of diagnostic?'EBCG':'CABGK'){
       if(delta)changed++
       peak=Math.max(peak,delta)
     }
-    const name=cases[i],pct=100*(raw.medians[i]/raw.medians[0]-1)
-    const wins=raw.series[i].filter((v,j)=>v<raw.series[0][j]).length
     results.push({name,median:raw.medians[i],wins,pct,hash:hash(file),changed,peak,sha:frame.sha})
     console.log(key,name,raw.medians[i].toFixed(1),pct.toFixed(2),wins,changed,peak)
   }
   rows.push({key,results})
 }
-writeFileSync(join(folder,'results.json'),JSON.stringify(rows,null,2))
+if(packed)assert.deepEqual(rows,recorded)
+else writeFileSync(join(folder,'results.json'),JSON.stringify(rows,null,2))
