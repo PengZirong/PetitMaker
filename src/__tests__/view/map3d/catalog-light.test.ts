@@ -506,6 +506,10 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     expect(moulding).toContain('roll*relief*exposure');
     expect(leaf.w,id).toBeGreaterThan(.35);
     expect(leaf.z,id).toBeGreaterThan(0);
+    const tip = light.split('if (vRoofReturn.x>1.5) {')[1]!.split('else if (vRoofReturn.x')[0]!;
+    expect(tip).toContain('defined(HQ_SUN) && NUM_DIR_LIGHTS > 0');
+    expect(tip).toContain('directionalLights[0].color.g>2.20');
+    expect(tip).toContain('smoothstep(.50,.69,tip)*relief');
     expect(roof).toContain('vPaneLocal = midrib ?');
     expect(light).not.toContain('uHomePanes');
     expect(roof).not.toMatch(/transformed|vColor|position\s*[*+\-/]?=/);

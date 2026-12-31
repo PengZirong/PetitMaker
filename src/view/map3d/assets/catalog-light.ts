@@ -594,6 +594,23 @@ const facade = /* glsl */ `
       float lip = smoothstep(.82,.99,border)*smoothstep(.45,.86,tip);
       outgoingLight *= 1.+relief*(.34*lip-.43*overlap);
       outgoingLight += reflectedLight.indirectDiffuse*(.38*lip+.19*tip)*relief;
+      // From the raised centre to the tip, border=2*tip-1 on the
+      // centreline and 1 on the outline. The shoulders lie against
+      // adjacent shingles, while the nose projects into open air.
+      #if defined(HQ_SUN) && NUM_DIR_LIGHTS > 0
+        if (uSceneStyle.x>.5 && uSceneStyle.y<.5 && directionalLights[0].color.g>2.20) {
+          float wing = smoothstep(.0,.46,border-(2.*tip-1.));
+          // Approximate the visible sky beside the lap with the
+          // median tile thickness / half-width (0.348). Widen the
+          // opening by half a pixel as the joint becomes unresolved.
+          float gap = max(0.,1.-border)+.5*aa;
+          float visible = gap*inversesqrt(gap*gap+.35*.35);
+          float reach = smoothstep(.50,.69,tip)*relief;
+          float shade = (1.-visible)*wing;
+          float crown = visible*(1.-wing);
+          outgoingLight *= 1.+reach*(.31*crown-.66*shade);
+        }
+      #endif
     }
     // A broad sky reflection on the raised planes breaks at the
     // actual normals. No phase based on object identity or tile order.
