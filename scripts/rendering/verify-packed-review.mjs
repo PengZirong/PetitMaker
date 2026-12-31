@@ -455,12 +455,14 @@ function checkVariants(){
 }
 
 // Recompute RGB differences independently of the original sharp pass.
-// Only accept the fixed-size, non-interlaced RGBA frames from capture.mjs.
-function rgba(stem){
+// Fixed-size 720p editor frames are RGBA. Only the P10 reference is RGB.
+function rgba(stem,player=false){
+  if(player)assert.equal(stem,'artifacts/visual-regression/extra-refs/P10')
+  const [width,height,channels]=player?[1920,1080,3]:[1280,720,4]
   assert(digests.has(stem+'.png'))
   const png=readFileSync(join(root,stem+'.png'))
   assert.equal(png.toString('hex',0,16),'89504e470d0a1a0a0000000d49484452')
-  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),...png.subarray(24,29)],[1280,720,8,6,0,0,0])
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),...png.subarray(24,29)],[width,height,8,player?2:6,0,0,0])
   const chunks=[]
   for(let i=8;i<png.length;){
     const len=png.readUInt32BE(i)
@@ -468,7 +470,7 @@ function rgba(stem){
     if(png.toString('ascii',i+4,i+8)==='IDAT')chunks.push(png.subarray(i+8,i+8+len))
     i+=12+len
   }
-  const pitch=1280*4+1, size=pitch*720
+  const pitch=width*channels+1, size=pitch*height
   const data=inflateSync(Buffer.concat(chunks),{maxOutputLength:size})
   assert.equal(data.length,size)
   for(let row=0;row<size;row+=pitch){
@@ -476,12 +478,12 @@ function rgba(stem){
     if(!filter)continue
     assert(filter<=4)
     for(let i=row+1;i<row+pitch;i++){
-      const a=i>row+4?data[i-4]:0, b=row?data[i-pitch]:0
+      const a=i>row+channels?data[i-channels]:0, b=row?data[i-pitch]:0
       if(filter===1)data[i]+=a
       else if(filter===2)data[i]+=b
       else if(filter===3)data[i]+=(a+b)>>1
       else{
-        const c=row&&i>row+4?data[i-pitch-4]:0
+        const c=row&&i>row+channels?data[i-pitch-channels]:0
         const pa=Math.abs(b-c),pb=Math.abs(a-c),pc=Math.abs(a+b-2*c)
         data[i]+=pa<=pb&&pa<=pc?a:pb<=pc?b:c
       }

@@ -11,6 +11,9 @@ const read=stem=>JSON.parse(readFileSync(join(v,stem+'.json')))
 const image=(png,alt)=>'<img loading="lazy" alt="'+alt+'" src="data:image/png;base64,'+png.toString('base64')+'">'
 const sections=[]
 const regions=[
+  ['G-focus','canopy','果园步道','树冠上缘与下层叶片',306,191,388,326],
+  ['C-player','canopy','密林','树荫下的果实与树干',176,283,362,330],
+  ['B-player','canopy','庭院','暗侧树冠与屋前光照',0,42,364,236],
   ['E-medium','depth','阶地住宅','坡顶草地与远处屋檐',320,24,640,220],
   ['G-medium','depth','果园步道','远方树冠与两侧草地',264,24,752,254],
   ['F-medium','depth','大型街区','后坡与水渠的明暗',335,48,595,243],
@@ -20,7 +23,7 @@ const regions=[
   ['K-side','banks','溪谷栈桥','下级瀑口侧视',848,275,186,120],
 ]
 for(const [id,arm,title,description,left,top,width,height] of regions){
-  const names=['R51 原版','R85 高清',arm==='depth'?'雾光单项':'瀑口单项','R86 高清']
+  const names=['R51 原版','R85 高清',({canopy:'树冠单项',depth:'雾光单项',banks:'瀑口单项'})[arm],'R86 高清']
   const stems=['audit51','audit85',dir+arm,'audit86'].map((path,i)=>path+'/'+id+'-'+(i?'hq':'classic'))
   const frames=stems.map(read)
   const images=[]
@@ -54,8 +57,9 @@ const photos=[['B','庭院'],['E','阶地住宅'],['G','果园步道']].map(([ke
 })
 const groups=[
   intro('01','近距离与斜向构图','每景补拍两个视角。左列玩家实机来自其他存档。后三列锁定存档、相机和时钟，补充图不参与原 32 个机位的评分。')+photos.join(''),
-  intro('02','雾中的云影','查看草坡、树列和远景屋檐的层次。花市路口作为地面材质对照。')+sections.filter(x=>x.arm==='depth').map(x=>x.html).join(''),
-  intro('03','两段水面的交界','近、中、侧三个视角对准同一处瀑口。重点看水面转入白沫前的亮度跳变。')+sections.filter(x=>x.arm==='banks').map(x=>x.html).join(''),
+  intro('02','树冠内部的光照','比较绿叶上缘与下层的分离程度，同时检查果实、树干和花朵。')+sections.filter(x=>x.arm==='canopy').map(x=>x.html).join(''),
+  intro('03','雾中的云影','查看草坡、树列和远景屋檐的层次。花市路口作为地面材质对照。')+sections.filter(x=>x.arm==='depth').map(x=>x.html).join(''),
+  intro('04','两段水面的交界','近、中、侧三个视角对准同一处瀑口。重点看水面转入白沫前的亮度跳变。')+sections.filter(x=>x.arm==='banks').map(x=>x.html).join(''),
 ]
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PetitMaker · R86 近景与局部对照</title>
@@ -66,7 +70,7 @@ button{border:1px solid #bacbc1;color:inherit;background:none;border-radius:24px
 header{display:flex;gap:18px;align-items:baseline;margin:34px 0 26px}header span{font-size:28px;color:#a46028}p,small{color:#557167}article{padding:18px 0;border-top:1px solid #ccd6cd}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:13px}figure{margin:0;min-width:0}img{display:block;width:100%;cursor:zoom-in}figcaption{display:flex;justify-content:space-between;gap:8px;font-size:.87rem;margin:6px 0;color:#536960}b{color:#143c30}.lens h3{margin-bottom:10px}dialog{padding:0;background:transparent;border:none;width:max-content;max-width:98vw;max-height:98vh}dialog img{width:auto;min-width:min(900px,96vw);cursor:zoom-out}dialog::backdrop{background:#0b1917ed}@media(max-width:660px){.grid{grid-template-columns:1fr}button{font-size:.9rem;padding:7px 11px}header{gap:10px}h2{font-size:21px}}
 </style>
 <div class="top"><strong>PETITMAKER　 /　 R86</strong><h1>近景与局部对照</h1><p>点击原图放大，按 Esc 关闭。单项试验列独立于正式版本。像素统计取自 1280 × 720 原帧，峰值为 RGB 单通道最大差值。</p></div>
-<main><nav>${['六个新视角','远景雾光','瀑口接缝'].map((label,i)=>'<button aria-pressed="'+(i===0)+'">'+label+'</button>').join('')}</nav>
+<main><nav>${['补充机位','树冠','雾光','瀑口'].map((label,i)=>'<button aria-pressed="'+(i===0)+'">'+label+'</button>').join('')}</nav>
 ${groups.map((g,i)=>'<section '+(i?'hidden':'')+'>'+g+'</section>').join('')}</main>
 <dialog aria-label="放大对照图"></dialog>
 <script>

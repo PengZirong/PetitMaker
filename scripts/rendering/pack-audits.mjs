@@ -286,18 +286,24 @@ for(let n=single?end:58;n<=end;n++){
     }
     if(n===86){
       const trial=join(dir,'probes')
-      for(const file of ['study','motion','depth','falls']){
+      for(const file of ['study','motion','depth','falls','canopy']){
         const name='verify-'+file+'86.mjs'
         writeFileSync(join('artifacts',name),readFileSync(new URL('./'+name,import.meta.url)))
         add(join('artifacts',name))
       }
       const bundle=join(trial,'candidates.bundle')
       const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
-      assert.deepEqual(heads.trim().split('\n').map(x=>x.slice(0,8)).sort(),['602b2a2f','7338fc87','cb0a012a'])
+      assert.deepEqual(heads.trim().split('\n').map(x=>x.slice(0,8)).sort(),['602b2a2f','7338fc87','cb0a012a','e1595533'])
       add(bundle)
       add('artifacts/PetitMaker-R86-effects.html')
+      add(join(base,'extra-refs/P10.png'))
+      for(const lens of ['G-focus','G-medium','C-medium','B-player','C-player','J-focus']){
+        for(const prefix of [join(trial,'canopy'),join(base,'audit85'),join(base,'audit86')]){
+          add(join(prefix,lens+'-hq.png'))
+        }
+      }
       add(join(base,'trials85/probes/terrain.json'))
-      collect(trial,/\.(json|md|mjs|cjs|sh)$/)
+      collect(trial,/\.(json|md|mjs|cjs|sh|patch)$/)
       for(const key of 'ABCDEFGHIJKL'){
         add(join(base,'trials85/source',key+'-sources.json'))
         add(join(base,'audit-pairs85',key+'-pan.json'))

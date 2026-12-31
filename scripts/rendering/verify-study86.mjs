@@ -1,3 +1,4 @@
+import {checkCanopy86} from './verify-canopy86.mjs'
 import assert from 'node:assert/strict'
 import {checkMotion86} from './verify-motion86.mjs'
 import {checkDepth86} from './verify-depth86.mjs'
@@ -126,7 +127,8 @@ export function verify86(context){
   const depth=checkDepth86(context),falls=checkFalls86(context)
   assert.equal(depth.versions[2],revision)
   assert.equal(falls.sha.hq86,revision)
+  const canopy=checkCanopy86(context,versions)
   const trial=checkMotion86(context)
   const release=checkMotion86(context,{trial:false,revision,visual:true,reverse:true,batches:['FEGDCLBKAHIJ']})
-  return {history,lenses,weather,depth,falls,trial,release}
+  return {history,lenses,weather,depth,falls,canopy,trial,release}
 }
