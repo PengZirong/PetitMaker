@@ -50,11 +50,12 @@ export function checkCanopy86({vis,rgba},versions){
   const trial='trials86/probes/canopy'
   const candidate=vis(trial+'/G-focus-hq').sha
   assert.equal(candidate,'e15955339b22b6d8b6e295ea8c36054298f262f7')
-  assert(!versions.includes(candidate))
+  const tier='fabc6df4a814add76c593e37fd36e67f890b1d84'
+  assert(!versions.includes(candidate)&&!versions.includes(tier))
   for(const [lens,areas] of Object.entries(boxes)){
-    const stems=['audit85',trial,'audit86'].map(dir=>dir+'/'+lens+'-hq')
+    const stems=['audit85',trial,'trials86/probes/tier','audit86'].map(dir=>dir+'/'+lens+'-hq')
     const frames=stems.map(stem=>vis(stem))
-    assert.deepEqual(frames.map(f=>f.sha),[versions[0],candidate,versions[1]])
+    assert.deepEqual(frames.map(f=>f.sha),[versions[0],candidate,tier,versions[1]])
     for(const f of frames){
       assert(f.inventory.strict&&f.inventory.strictNormals)
       assert.deepEqual([f.mode,f.lite,f.profile.remodel,f.replacements],['hq',false,false,[]])
@@ -63,18 +64,19 @@ export function checkCanopy86({vis,rgba},versions){
     }
     const images=stems.map(stem=>({data:rgba('artifacts/visual-regression/'+stem),width:1280}))
     for(const [name,box] of Object.entries(areas)){
-      const [baseline,isolated,release]=images.map(img=>measure(img,box,images[0].data))
+      const [baseline,isolated,layered,release]=images.map(img=>measure(img,box,images[0].data))
       if(locked.has(name)){
         if(isolated.changed)warnings.push(lens+' '+name+' trial changed')
+        if(layered.changed)warnings.push(lens+' '+name+' layered changed')
         if(release.changed)warnings.push(lens+' '+name+' release changed')
       }
-      if(isolated.black>baseline.black||release.black>baseline.black)warnings.push(lens+' '+name+' new near-black')
-      rows.push({lens,name,box,baseline,isolated,release})
+      if(isolated.black>baseline.black||layered.black>baseline.black||release.black>baseline.black)warnings.push(lens+' '+name+' new near-black')
+      rows.push({lens,name,box,baseline,isolated,layered,release})
     }
   }
   const focus=name=>rows.find(r=>r.lens==='G-focus'&&r.name===name)
   const contrast=layer=>round(focus('top')[layer].mean-focus('lower')[layer].mean)
   const gap={reference:round(reference.top.mean-reference.lower.mean),
-    baseline:contrast('baseline'),isolated:contrast('isolated'),release:contrast('release')}
-  return {candidate,reference,gap,rows,warnings}
+    baseline:contrast('baseline'),isolated:contrast('isolated'),layered:contrast('layered'),release:contrast('release')}
+  return {candidate,tier,reference,gap,rows,warnings}
 }

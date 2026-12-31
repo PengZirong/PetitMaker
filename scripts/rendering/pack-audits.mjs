@@ -293,12 +293,12 @@ for(let n=single?end:58;n<=end;n++){
       }
       const bundle=join(trial,'candidates.bundle')
       const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
-      assert.deepEqual(heads.trim().split('\n').map(x=>x.slice(0,8)).sort(),['602b2a2f','7338fc87','cb0a012a','e1595533'])
+      assert.deepEqual(heads.trim().split('\n').map(x=>x.slice(0,8)).sort(),['602b2a2f','7338fc87','cb0a012a','e1595533','fabc6df4'])
       add(bundle)
       add('artifacts/PetitMaker-R86-effects.html')
       add(join(base,'extra-refs/P10.png'))
       for(const lens of ['G-focus','G-medium','C-medium','B-player','C-player','J-focus']){
-        for(const prefix of [join(trial,'canopy'),join(base,'audit85'),join(base,'audit86')]){
+        for(const prefix of [join(trial,'canopy'),join(trial,'tier'),join(base,'audit85'),join(base,'audit86')]){
           add(join(prefix,lens+'-hq.png'))
         }
       }

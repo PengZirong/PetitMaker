@@ -24,7 +24,12 @@ const regions=[
 ]
 for(const [id,arm,title,description,left,top,width,height] of regions){
   const names=['R51 原版','R85 高清',({canopy:'树冠单项',depth:'雾光单项',banks:'瀑口单项'})[arm],'R86 高清']
-  const stems=['audit51','audit85',dir+arm,'audit86'].map((path,i)=>path+'/'+id+'-'+(i?'hq':'classic'))
+  const paths=['audit51','audit85',dir+arm,'audit86']
+  if(arm==='canopy'){
+    names.splice(2,1,'试验 A · 叶片受光','试验 B · 枝层遮光')
+    paths.splice(3,0,dir+'tier')
+  }
+  const stems=paths.map((path,i)=>path+'/'+id+'-'+(i?'hq':'classic'))
   const frames=stems.map(read)
   const images=[]
   const stats=[]
@@ -57,7 +62,7 @@ const photos=[['B','庭院'],['E','阶地住宅'],['G','果园步道']].map(([ke
 })
 const groups=[
   intro('01','近距离与斜向构图','每景补拍两个视角。左列玩家实机来自其他存档。后三列锁定存档、相机和时钟，补充图不参与原 32 个机位的评分。')+photos.join(''),
-  intro('02','树冠内部的光照','比较绿叶上缘与下层的分离程度，同时检查果实、树干和花朵。')+sections.filter(x=>x.arm==='canopy').map(x=>x.html).join(''),
+  intro('02','树冠内部的光照','试验 A 按叶片的局部受光调节明暗，试验 B 考虑上层树冠的遮挡。比较枝团交界，并留意果实和树干。')+sections.filter(x=>x.arm==='canopy').map(x=>x.html).join(''),
   intro('03','雾中的云影','查看草坡、树列和远景屋檐的层次。花市路口作为地面材质对照。')+sections.filter(x=>x.arm==='depth').map(x=>x.html).join(''),
   intro('04','两段水面的交界','近、中、侧三个视角对准同一处瀑口。重点看水面转入白沫前的亮度跳变。')+sections.filter(x=>x.arm==='banks').map(x=>x.html).join(''),
 ]
