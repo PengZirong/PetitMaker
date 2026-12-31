@@ -168,13 +168,25 @@ export class ContactLayer {
         if (shape == 0.) return vec4(ink,.49*root + .29*(1.-smoothstep(.26,.54,length(coord))));
         if (shape == 10.) return vec4(ink,.36*root+.48*(1.-smoothstep(.08,.43,length(coord))));
         vec2 edge = abs(coord);
+        if (shape == 32. || shape == 33.) {
+          // Short-range ambient occlusion under each fixed abutment.
+          // A rounded log attenuates more gradually than a flat plank.
+          bool logEnd = shape == 32.;
+          float contact = 1.-smoothstep(.03,logEnd ? .93 : .73,edge.x);
+          float width = 1.-smoothstep(.66,.94,edge.y);
+          vec2 toe = vec2(edge.x, (edge.y-(logEnd ? .75 : .72))*3.);
+          float post = 1.-smoothstep(.08,.78,length(toe));
+          return vec4(ink,.44*width*contact + .28*post);
+        }
         if (shape == 1. || shape == 26. || shape == 28.) {
           // Convert from the soft footprint to the unscaled span. The
           // dedicated stock receivers follow stock-light's deck stations.
           // Other spans get a soft silhouette without invented plank joints.
           vec2 span = edge * vec2(.67,1.43);
           float end = 1.-smoothstep(.41,.64,span.x);
-          float across = 1.-smoothstep(.23,.84,span.y);
+          // The flat deck lies closer to its reflection than the high
+          // arch. Retain the soft shadow below the ends of the logs.
+          float across = shape == 1. ? 1.-smoothstep(.30,1.04,span.y) : 1.-smoothstep(.23,.84,span.y);
           float deck = end * across;
           if (shape == 28.) return vec4(.008,.059,.071,.69*deck);
           bool logs = shape == 1.;
@@ -305,6 +317,7 @@ export class ContactLayer {
   private readonly revision = new InstanceRevision();
   private readonly local = new THREE.Matrix4();
   private readonly world = new THREE.Matrix4();
+  private readonly abutment = new THREE.Matrix4();
   private readonly landing = new THREE.Matrix4().makeScale(2.38, 1, 1.88).setPosition(0, ROAD_DECAL_LIFT+.006, -1.575);
   private readonly eye = new THREE.Vector3();
 
@@ -431,6 +444,23 @@ export class ContactLayer {
           this.world.elements[14] -= deckHeight * z / y;
         }
         mesh.setMatrixAt(mesh.count++, this.world);
+        // The cast shadow moves with the sun on the water. The two ends
+        // stay on the bank, below the actual deck but just above paving.
+        // They use the same contact batch and never touch the road mesh.
+        if ((shape === 1 || shape === 26) && mesh.count + 2 <= mesh.instanceMatrix.count) {
+          group.mesh.getMatrixAt(i, this.world);
+          const m = this.world.elements;
+          const length = Math.hypot(m[0], m[2]);
+          if (length < .001) continue;
+          const stop = shape === 1 ? .5 : .498;
+          this.abutment.makeScale(Math.min(.15, .5 / length), 1, 1.2);
+          for (let sign = -1; sign <= 1; sign += 2) {
+            if (sign === 1) group.mesh.getMatrixAt(i, this.world);
+            this.abutment.setPosition(stop * sign, ROAD_DECAL_LIFT + .003 - SPAN_DECK_CLEARANCE, 0);
+            this.kind.setX(mesh.count, shape === 1 ? 32 : 33);
+            mesh.setMatrixAt(mesh.count++, this.world.multiply(this.abutment));
+          }
+        }
       }
     }
     if (mesh.count) {

@@ -5,7 +5,7 @@ import { groupModelGeometry } from '../../../view/map3d/models/build-model';
 import { getSpec, loadModels } from '../../../view/map3d/models/registry';
 import { daylight } from '../../../view/map3d/render-profiles/daylight';
 import type { InstanceGroup } from '../../../view/map3d/layers/object-layer';
-import { SPAN_DECK_CLEARANCE, WATER_RECESS } from '../../../view/map3d/geometry/coords';
+import { ROAD_DECAL_LIFT, SPAN_DECK_CLEARANCE, WATER_RECESS } from '../../../view/map3d/geometry/coords';
 
 it('uses original log and board stations, and projects the fitted deck, independent of span yaw', async () => {
   const ids = ['bridge-plank', 'bridge-light-wood', 'bridge-iron'];
@@ -21,9 +21,9 @@ it('uses original log and board stations, and projects the fitted deck, independ
   const focus = new THREE.Vector3();
   const shadows = scene.children[0] as THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   layer.update(groups, focus, true);
-  expect(shadows.count).toBe(3);
+  expect(shadows.count).toBe(7);
   const shape = shadows.geometry.getAttribute('footprint');
-  expect(Array.from(shape.array.slice(0,3))).toEqual([1,26,28]);
+  expect(Array.from(shape.array.slice(0,7))).toEqual([1,32,32,26,33,33,28]);
   const logs = getSpec('bridge-plank')!.parts.filter(p => p.shape === 'cylinder' && p.size[1] === .89);
   const boards = getSpec('bridge-light-wood')!.parts.filter(p => p.shape === 'mesh' && p.size[2] === .88);
   expect(logs).toHaveLength(13);
@@ -34,15 +34,28 @@ it('uses original log and board stations, and projects the fitted deck, independ
   const [x,y,z] = daylight.direction, deck = new THREE.Matrix4();
   for (const [i,rise] of [0,.22*1.544/.7975].entries()) {
     const height = SPAN_DECK_CLEARANCE + WATER_RECESS + rise;
-    shadows.getMatrixAt(i, deck);
+    shadows.getMatrixAt(i*3, deck);
     expect(deck.elements[12]).toBeCloseTo(-height*x/y,3);
     expect(deck.elements[14]).toBeCloseTo(-height*z/y,3);
+  }
+  // Both banks follow the original span after yaw. They do not shift
+  // with the solar projection or the crown of the arch.
+  for (const [i,stop] of [.5,.498].entries()) {
+    for (const [j,sign] of [1,-1].entries()) {
+      shadows.getMatrixAt(3*i+1+j,deck);
+      expect(deck.elements[12]).toBeCloseTo(0,5);
+      expect(deck.elements[14]).toBeCloseTo(sign*6*stop,5);
+      expect(deck.elements[13]).toBeCloseTo(ROAD_DECAL_LIFT+.003-SPAN_DECK_CLEARANCE,5);
+      expect(Math.abs(deck.elements[2])).toBeCloseTo(.5,5);
+    }
   }
   const group = groups.get('m:bridge-plank')!;
   const alternative = new THREE.BoxGeometry();
   group.mesh.geometry = alternative;
   layer.update(groups, focus, true);
   expect(shape.getX(0)).toBe(27);
+  expect(shadows.count).toBe(5);
+  expect(shape.getX(1)).toBe(26);
   group.mesh.geometry = group.geo;
   layer.update(groups, focus, true);
   expect(shape.getX(0)).toBe(1);
