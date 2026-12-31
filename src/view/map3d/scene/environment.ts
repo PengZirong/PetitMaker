@@ -162,6 +162,9 @@ function softenLambert(): void {
         float incidence = dot(geometryNormal,directLight.direction);
         float steep = 1.-smoothstep(.22,.77,abs(up));
         visibility *= 1.-steep*(1.-smoothstep(-.1,.23,incidence));
+        // Keep the projected front and the actual receiver visibility
+        // for the lawn. Do not reconstruct shadows from surface colour.
+        turfSun = vec3(bands, veil, visibility);
       #endif
       // Light grazes the tips and a soft warm return bounces from soil
       // onto protected vertical faces. Avoid tinting fully lit planes.

@@ -9,6 +9,7 @@ import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
 import { groundControls } from '../../../view/map3d/draw/ground-material';
 import { weather } from '../../../view/map3d/atmosphere/weather';
+import { addLights } from '../../../view/map3d/scene/environment';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
 import { RoadSurfaces3D } from '../../../view/map3d/layers/road-surfaces';
 import type { MeshData } from '../../../view/map3d/geometry/types';
@@ -271,6 +272,67 @@ describe('terrain preview', () => {
     expect(fill).not.toMatch(/diffuseColor|vColor|texture|meadowNoise|discard/);
     layer.setPreview(false, { value: 0 });
     expect(compile()).toEqual(classic);
+    layer.dispose();
+  });
+
+  it('assigns the existing sky filter to open daylight lawns and dry landings only', () => {
+    const scene = new THREE.Scene();
+    addLights(scene);
+    const state = terrainOf(['M1 M2']);
+    const layer = new TerrainLayer3D({
+      scene, meshState: () => state, hiddenLayers: () => new Set(),
+      numbersShown: () => false, gridUniforms: createGridUniforms(),
+    });
+    layer.drape();
+    const compile = () => {
+      const s = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      layer.opaqueMat.onBeforeCompile(s, {} as THREE.WebGLRenderer);
+      return s.fragmentShader;
+    };
+    const stock = compile();
+    layer.setPreview(true, { value: 2 });
+    const fragment = compile();
+    expect(stock).not.toContain('turfSun');
+    const light = THREE.ShaderChunk.lights_fragment_begin;
+    expect(light).toMatch(/#ifdef HQ_TURF[^#]*turfSun = vec3\(bands, veil, visibility\);/);
+    expect(fragment).toContain('vec3 turfSun = vec3(-3.,0.,0.);');
+    expect(fragment.indexOf('vec3 turfSun')).toBeLessThan(fragment.indexOf('#include <lights_fragment_begin>'));
+    expect(fragment.match(/meadowNoise\(skyUV\)/g)).toHaveLength(1);
+    const start = fragment.indexOf('vec2 skyUV =');
+    expect(start).toBeGreaterThan(fragment.indexOf('#include <aomap_fragment>'));
+    const range = fragment.slice(start, fragment.indexOf('reflectedLight.directDiffuse *= landGain;'));
+    expect(range).toContain('uSceneStyle.x > .5 && uSceneStyle.y < .5');
+    const sun = /directionalLights\[0\]\.color\.g > ([\d.]+)/.exec(range)!;
+    const active = Object.entries(weather).filter(([,p]) =>
+      new THREE.Color(p.sun).multiplyScalar(p.energy).g > Number(sun[1]));
+    expect(active.map(([name]) => name)).toEqual(['day']);
+    expect(range).not.toMatch(/diffuseColor(?:\.[rgba]+)?\s*[*+/-]?=|indirectDiffuse|texture\w*\(|discard/);
+    expect(range).toContain('float receptor = mix(ledge,opening,grassShare);');
+    expect(range).toContain('float cover = reach*dry*sod*receptor*fringe;');
+    expect(range).toContain('shadeCloud *= 1.-cover;');
+    expect(fragment).toContain('sunBounce *= 1.-landingCover;');
+    expect(fragment.indexOf('shadeCloud *= 1.-cover;')).toBeLessThan(fragment.indexOf('vec3 outgoingLight ='));
+
+    // A covered meadow must keep its existing illumination close to the
+    // camera, in full tree shadow and along a submerged edge.
+    const smooth = (name: string, value: number) => {
+      const r = new RegExp('float ' + name + ' = (?:1\\.-)?smoothstep\\(([-.0-9]+),([.0-9]+),').exec(range)!;
+      return THREE.MathUtils.smoothstep(value, Number(r[1]), Number(r[2]));
+    };
+    expect(smooth('reach', 17)).toBe(0);
+    expect(smooth('reach', 33)).toBe(1);
+    expect(smooth('opening', 0)).toBe(0);
+    expect(smooth('opening', 1)).toBe(1);
+    expect(1 - smooth('dry', 1)).toBe(0);
+    expect(smooth('fringe', -3 + 1.35 * .5)).toBe(0);
+    const gain = /directDiffuse \*= 1\.-([.\d]+)\*cover\*\(1\.-([.\d]+)\*turfSun\.y\)/.exec(range)!;
+    const transfer = (amount: number, veil: number) => 1 - Number(gain[1]) * amount * (1 - Number(gain[2]) * veil);
+    expect(transfer(0, 1)).toBe(1);
+    expect(transfer(1, 0)).toBeGreaterThan(.55);
+    expect(transfer(1, 1)).toBeGreaterThan(transfer(1, 0));
+    expect(transfer(1, 1)).toBeLessThan(1);
+    layer.setPreview(false, { value: 2 });
+    expect(compile()).toEqual(stock);
     layer.dispose();
   });
 
