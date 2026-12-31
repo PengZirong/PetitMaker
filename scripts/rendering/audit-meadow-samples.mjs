@@ -1,5 +1,6 @@
-// Run from the repository root. --trial exercises the archived F-medium
-// experiment in memory. --native[=ROOT] adds actual 1080p captures.
+// Run from the repository root. --round=78..99 compares the prior HQ
+// round and R51 Classic with that round. --native[=ROOT] adds real 1080p
+// captures. --trial exercises only the archived R78 F-medium experiment.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
@@ -9,11 +10,18 @@ import sharp from 'sharp'
 sharp.concurrency(1)
 sharp.cache(false)
 const root='artifacts/visual-regression'
-const out=join(root,'trials78'), page='artifacts/PetitMaker-R78-blades.html'
 const args=process.argv.slice(2)
 const trial=args.includes('--trial')
 const native=args.find(x=>x==='--native'||x.startsWith('--native='))
-assert(args.length===Number(trial)+Number(!!native)&&!(trial&&native),'use --trial or --native[=ROOT]')
+const selection=args.find(x=>x.startsWith('--round='))
+assert(args.length===Number(trial)+Number(!!native)+Number(!!selection),'use [--round=78..99] [--native[=ROOT]] or --trial')
+const current=selection?selection.slice('--round='.length):'78'
+assert(/^\d{2}$/.test(current)&&Number(current)>=78,'--round must be 78 through 99')
+assert(!trial||(current==='78'&&!native),'--trial requires R78 at 720p')
+assert(native!=='--native=','provide a capture root or use --native')
+const previous=Number(current)-1
+const currentClassic='classic'+current,currentHQ='hq'+current,previousHQ='hq'+previous
+const out=join(root,'trials'+current), page='artifacts/PetitMaker-R'+current+'-blades.html'
 const lenses=trial?['F-medium']:[...'ABCDEFGHIJKL'].flatMap(map=>
   (map<'E'?['medium','player']:['focus','medium','side']).map(v=>map+'-'+v))
 const hash=data=>createHash('sha256').update(data).digest('hex')
@@ -32,7 +40,12 @@ function pose(meta){
   for(const k of fields)assert.notEqual(meta[k],undefined,k)
   return Object.fromEntries(fields.map(k=>[k,meta[k]]))
 }
-const labels={classic51:'R51 Classic',classic78:trial?'试拍 Classic':'R78 Classic',hq77:'R77 HQ',hq78:trial?'试拍 HQ':'R78 HQ'}
+const labels={
+  classic51:'R51 Classic',
+  [currentClassic]:trial?'试拍 Classic':'R'+current+' Classic',
+  [previousHQ]:'R'+previous+' HQ',
+  [currentHQ]:trial?'试拍 HQ':'R'+current+' HQ',
+}
 async function load(path,id,lens,width,height,reference){
   const mode=id.slice(0,-2),round=id.slice(-2)
   const m=read(path)
@@ -102,7 +115,7 @@ function cropPoint(lens,width,hq,frames){
   if(lens==='J-focus'){
     // Same screen region as the garden check in audit-details.mjs.
     const rect=[360,606,791,677].map(k=>Math.round(k*scale))
-    const garden=compare(frames.hq77.data,frames.hq78.data,width,rect)
+    const garden=compare(frames[previousHQ].data,frames[currentHQ].data,width,rect)
     return {label:'花市地面 · 区域峰值或中心',xy:garden.point?.xy??[Math.floor(575*scale),Math.floor(641*scale)],garden:{rect,...garden}}
   }
   const point={'F-medium':[500,214],'E-focus':[518,697]}[lens]
@@ -129,9 +142,9 @@ async function crop(frames,p,width,height){
 const strips=new Map()
 async function audit(dir,width){
   const hd=width===1920,height=hd?1080:720
-  const classicCount=hd?lenses.filter(l=>existsSync(join(dir,'audit78',l+'-classic.png'))).length:lenses.length
-  assert(classicCount===0||classicCount===lenses.length,'incomplete Classic R78 set')
-  const ids=Object.keys(labels).filter(id=>id!=='classic78'||classicCount)
+  const classicCount=hd?lenses.filter(l=>existsSync(join(dir,'audit'+current,l+'-classic.png'))).length:lenses.length
+  assert(classicCount===0||classicCount===lenses.length,'incomplete Classic R'+current+' set')
+  const ids=Object.keys(labels).filter(id=>id!==currentClassic||classicCount)
   const layers=Object.fromEntries(ids.map(id=>[id,{black:0,near:0}]))
   const pairs={hq:empty()}
   if(classicCount)pairs.classic=empty()
@@ -141,7 +154,7 @@ async function audit(dir,width){
     const history=hd?report.sets[0].rows[index]:null
     for(const id of ids){
       const round=id.slice(-2)
-      const folder=trial&&round==='78'?join(out,'blade'):join(dir,'audit'+round)
+      const folder=trial&&round===current?join(out,'blade'):join(dir,'audit'+round)
       const path=join(folder,lens+'-'+id.slice(0,-2))
       const frame=await load(path,id,lens,width,height,row.pose??history?.pose)
       row.pose??=frame.pose
@@ -149,11 +162,15 @@ async function audit(dir,width){
       row.layers[id]=frame.stats
       for(const k of ['black','near'])layers[id][k]+=frame.stats[k]
     }
-    assert.deepEqual(frames.hq77.profile,frames.hq78.profile,lens+' HQ profile')
+    assert.deepEqual(frames[previousHQ].profile,frames[currentHQ].profile,lens+' HQ profile')
     for(const key of Object.keys(pairs)){
-      const before=key==='hq'?frames.hq77:frames.classic51
-      const after=frames[key+'78']
+      const before=key==='hq'?frames[previousHQ]:frames.classic51
+      const after=frames[key+current]
       row[key]=compare(before.data,after.data,width,[0,0,width,height])
+      if(key==='classic'){
+        assert.equal(row.classic.changed+row.classic.alpha,0,lens+' Classic RGBA')
+        if(!trial)assert.equal(before.stats.pngSha256,after.stats.pngSha256,lens+' Classic PNG')
+      }
       assert.equal(after.stats.black-before.stats.black,row[key].newBlack-row[key].removedBlack)
       assert.equal(after.stats.near-before.stats.near,row[key].newNear-row[key].removedNear)
       add(pairs[key],row[key],lens)
@@ -185,7 +202,7 @@ function section({width,height,layers,pairs,rows}){
   const body=rows.map(r=>`<tr><th>${r.probe?`<a href="#p${height}${r.lens}">${r.lens}</a>`:r.lens}</th>${stats(r.hq)}<td>${r.classic?.changed??'—'}</td><td>${ids.map(k=>r.layers[k].near).join(' / ')}</td></tr>`).join('')
   const s=pairs.hq
   return `<section id="r${height}"><h2>${title}</h2>
-    ${!pairs.classic?'<p>此分辨率未采集 R78 Classic。仅显示三层实拍，Classic 变化留空。</p>':''}
+    ${!pairs.classic?'<p>此分辨率未采集 R'+current+' Classic。仅显示三层实拍，Classic 变化留空。</p>':''}
     <p>纯黑 / 近黑</p><div class="counts">${tally}</div>
     <small>HQ 同坐标逐点核对　纯黑新增 ${s.newBlack}、消失 ${s.removedBlack}　近黑新增 ${s.newNear}、消失 ${s.removedNear}</small>
     <p>每层 ${count(s.pixels)} 像素　HQ 峰值 ${s.peak} ${s.point?`· ${s.point.lens} (${s.point.xy})`:''}　Alpha 变化 ${s.alpha}${pairs.classic?'　Classic Alpha 变化 '+pairs.classic.alpha:''}</p>
@@ -208,14 +225,14 @@ small{display:block;color:#425f53;overflow-wrap:anywhere}details{margin-top:14px
 figcaption{font-size:14px;padding:4px 0;font-variant-numeric:tabular-nums}i{display:none;position:absolute;width:15px;height:15px;transform:translate(-50%,-50%);border:2px solid #fff;outline:1px solid #17251c}
 #mark:checked~section i{display:block}@media(max-width:840px){.strip{grid-template-columns:repeat(2,1fr)}}
 </style>
-<h1>PetitMaker · ${trial?'F 中景试拍':'R78'}细草与黑点核对</h1>
+<h1>PetitMaker · ${trial?'F 中景试拍':'R'+current}细草与黑点核对</h1>
 <nav>${report.sets.map(s=>`<a href="#r${s.height}">${s.height}p</a>`).join('')}</nav>
-<p>HQ 对比 R77 与本轮。Classic 对比 R51 与本轮。每组均已核对相机、投影、时刻、对象数和渲染器。</p>
+<p>HQ 对比 R${previous} 与本轮。Classic 对比 R51 与本轮。每组均已核对相机、投影、时刻、对象数和渲染器。</p>
 <small>以 RGB 三通道最大绝对差计变化。近黑为全部通道 ≤ 5，含纯黑。绿边指旧图中 G 比 R、B 均高至少 8 且与四邻之一有通道相差至少 16 的像素。该指标可能包含其他植被和物件。</small>
 <small>左上角为 (0,0)。各图为 PNG 直接裁切，图下为选点 RGB。F、E 固定位置，J 取花市地面区域内最大差异处。其余机位取 HQ 全图峰值，完全一致时省略裁切。</small>
 <input type="checkbox" id="mark"><label for="mark">标出选点</label>
 ${report.sets.map(section).join('')}
-<h2>采集版本</h2>${Object.entries(versions).map(([k,v])=>`<small>${trial&&k==='78'?'试拍':'R'+k}　${v}</small>`).join('')}
+<h2>采集版本</h2>${Object.entries(versions).map(([k,v])=>`<small>${trial&&k===current?'试拍':'R'+k}　${v}</small>`).join('')}
 <script>function openPanel(){const el=document.getElementById(location.hash.slice(1));if(el?.tagName==='DETAILS')el.open=true}addEventListener('hashchange',openPanel);openPanel()</script></html>`
 if(!trial){
   mkdirSync(out,{recursive:true})
