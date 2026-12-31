@@ -2,6 +2,7 @@
 // This checks archived measurements, not whether a fresh machine is as fast.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
+import {inflateSync} from 'node:zlib'
 import {readFileSync,existsSync} from 'node:fs'
 import {resolve,join,relative} from 'node:path'
 
@@ -390,78 +391,78 @@ function checkVariants(){
   return {trials,wideEdgeMeans:summary,light:light.summary,bridge:regions,stone:stone.samples,weather,basket}
 }
 
+// Recompute RGB differences independently of the original sharp pass.
+// Only accept the fixed-size, non-interlaced RGBA frames from capture.mjs.
+function rgba(stem){
+  assert(digests.has(stem+'.png'))
+  const png=readFileSync(join(root,stem+'.png'))
+  assert.equal(png.toString('hex',0,16),'89504e470d0a1a0a0000000d49484452')
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),...png.subarray(24,29)],[1280,720,8,6,0,0,0])
+  const chunks=[]
+  for(let i=8;i<png.length;){
+    const len=png.readUInt32BE(i)
+    assert(i+12+len<=png.length)
+    if(png.toString('ascii',i+4,i+8)==='IDAT')chunks.push(png.subarray(i+8,i+8+len))
+    i+=12+len
+  }
+  const pitch=1280*4+1, size=pitch*720
+  const data=inflateSync(Buffer.concat(chunks),{maxOutputLength:size})
+  assert.equal(data.length,size)
+  for(let row=0;row<size;row+=pitch){
+    const filter=data[row]
+    if(!filter)continue
+    assert(filter<=4)
+    for(let i=row+1;i<row+pitch;i++){
+      const a=i>row+4?data[i-4]:0, b=row?data[i-pitch]:0
+      if(filter===1)data[i]+=a
+      else if(filter===2)data[i]+=b
+      else if(filter===3)data[i]+=(a+b)>>1
+      else{
+        const c=row&&i>row+4?data[i-pitch-4]:0
+        const pa=Math.abs(b-c),pb=Math.abs(a-c),pc=Math.abs(a+b-2*c)
+        data[i]+=pa<=pb&&pa<=pc?a:pb<=pc?b:c
+      }
+    }
+  }
+  return data
+}
+const offset=(x,y)=>5121*y+1+4*x
+function compare(a,b,expected){
+  const [x0,y0,x1,y1]=expected.box
+  assert(x0>=0&&x0<x1&&x1<=1280&&y0>=0&&y0<y1&&y1<=720)
+  let count=0,peak=0,total=0
+  for(let y=y0;y<y1;y++){
+    for(let i=offset(x0,y);i<offset(x1,y);i+=4){
+      const red=Math.abs(a[i]-b[i]),green=Math.abs(a[i+1]-b[i+1]),blue=Math.abs(a[i+2]-b[i+2])
+      if(!(red+green+blue))continue
+      count++
+      peak=Math.max(peak,red,green,blue)
+      total+=red+green+blue
+    }
+  }
+  assert.equal(count,expected.count)
+  if('peak' in expected)assert.deepEqual([peak,total],[expected.peak,expected.total])
+}
+// Runtime UUIDs vary on every load. Assign each one a stable ordinal
+// in capture order, preserving aliases across the four phases. Do not
+// strip UUID fields: swapping references would then go undetected.
+function surfaces(version,key,revision,record=vis('trials'+version+'/source/'+key+'-sources')){
+  assert.deepEqual([record.map,record.view,record.sha.slice(0,8),record.identical],[key,'medium',revision,true])
+  assert.deepEqual(record.surfaces.map(s=>s.phase),['baseline','classic','hq','restored'])
+  const ids=new Map()
+  return record.surfaces.map(s=>{
+    const canonical=JSON.stringify(s).replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g,uuid=>{
+      if(!ids.has(uuid))ids.set(uuid,'id'+ids.size)
+      return ids.get(uuid)
+    })
+    return createHash('sha256').update(canonical).digest('hex')
+  })
+}
+
 // Keep the excluded trials separate from the two-way production benchmark.
 async function checkTerrace(){
   const dir='trials80/', base=dir+'probes/'
   const hash=path=>digests.get('artifacts/visual-regression/'+path+'.png')
-  // Recompute RGB differences independently of the original sharp pass.
-  // Only accept the fixed-size, non-interlaced RGBA frames from capture.mjs.
-  const {inflateSync}=await import('node:zlib')
-  function rgba(stem){
-    assert(digests.has(stem+'.png'))
-    const png=readFileSync(join(root,stem+'.png'))
-    assert.equal(png.toString('hex',0,16),'89504e470d0a1a0a0000000d49484452')
-    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),...png.subarray(24,29)],[1280,720,8,6,0,0,0])
-    const chunks=[]
-    for(let i=8;i<png.length;){
-      const len=png.readUInt32BE(i)
-      assert(i+12+len<=png.length)
-      if(png.toString('ascii',i+4,i+8)==='IDAT')chunks.push(png.subarray(i+8,i+8+len))
-      i+=12+len
-    }
-    const pitch=1280*4+1, size=pitch*720
-    const data=inflateSync(Buffer.concat(chunks),{maxOutputLength:size})
-    assert.equal(data.length,size)
-    for(let row=0;row<size;row+=pitch){
-      const filter=data[row]
-      if(!filter)continue
-      assert(filter<=4)
-      for(let i=row+1;i<row+pitch;i++){
-        const a=i>row+4?data[i-4]:0, b=row?data[i-pitch]:0
-        if(filter===1)data[i]+=a
-        else if(filter===2)data[i]+=b
-        else if(filter===3)data[i]+=(a+b)>>1
-        else{
-          const c=row&&i>row+4?data[i-pitch-4]:0
-          const pa=Math.abs(b-c),pb=Math.abs(a-c),pc=Math.abs(a+b-2*c)
-          data[i]+=pa<=pb&&pa<=pc?a:pb<=pc?b:c
-        }
-      }
-    }
-    return data
-  }
-  const offset=(x,y)=>5121*y+1+4*x
-  function compare(a,b,expected){
-    const [x0,y0,x1,y1]=expected.box
-    assert(x0>=0&&x0<x1&&x1<=1280&&y0>=0&&y0<y1&&y1<=720)
-    let count=0,peak=0,total=0
-    for(let y=y0;y<y1;y++){
-      for(let i=offset(x0,y);i<offset(x1,y);i+=4){
-        const red=Math.abs(a[i]-b[i]),green=Math.abs(a[i+1]-b[i+1]),blue=Math.abs(a[i+2]-b[i+2])
-        if(!(red+green+blue))continue
-        count++
-        peak=Math.max(peak,red,green,blue)
-        total+=red+green+blue
-      }
-    }
-    assert.equal(count,expected.count)
-    if('peak' in expected)assert.deepEqual([peak,total],[expected.peak,expected.total])
-  }
-  // Runtime UUIDs vary on every load. Assign each one a stable ordinal
-  // in capture order, preserving aliases across the four phases. Do not
-  // strip UUID fields: swapping references would then go undetected.
-  function surfaces(version,key,revision,record=vis('trials'+version+'/source/'+key+'-sources')){
-    assert.deepEqual([record.map,record.view,record.sha.slice(0,8),record.identical],[key,'medium',revision,true])
-    assert.deepEqual(record.surfaces.map(s=>s.phase),['baseline','classic','hq','restored'])
-    const ids=new Map()
-    return record.surfaces.map(s=>{
-      const canonical=JSON.stringify(s).replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g,uuid=>{
-        if(!ids.has(uuid))ids.set(uuid,'id'+ids.size)
-        return ids.get(uuid)
-      })
-      return createHash('sha256').update(canonical).digest('hex')
-    })
-  }
   const history={}
   for(const key of 'ABCDEFGHIJKL'){
     const current=surfaces(80,key,'fe2bc041')
