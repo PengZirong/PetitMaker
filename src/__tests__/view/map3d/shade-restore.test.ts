@@ -22,6 +22,35 @@ it('retains the shadow range, supports simultaneous scenes and restores the exac
   }
 });
 
+it('keeps the foreground, horizon and weather intact when opening daylight haze', () => {
+  addLights(new THREE.Scene());
+  const fog = THREE.ShaderChunk.fog_fragment;
+  addLights(new THREE.Scene());
+  expect(THREE.ShaderChunk.fog_fragment).toBe(fog);
+  expect(fog.match(/float clearAir/g)).toHaveLength(1);
+  const start = fog.indexOf('#ifdef HQ_SUN');
+  expect(start).toBeGreaterThan(fog.indexOf('float fogFactor = smoothstep('));
+  const part = fog.slice(start, fog.indexOf('gl_FragColor.rgb'));
+  expect(part.indexOf('float clearAir')).toBeGreaterThan(part.indexOf('float pierAir'));
+  const gate = /#if NUM_DIR_LIGHTS > 0[^#]+directionalLights\[0\]\.color\.g > ([\d.]+)/.exec(part)!;
+  const active = environments.filter(name =>
+    new THREE.Color(weather[name].sun).multiplyScalar(weather[name].energy).g > Number(gate[1]));
+  expect(active).toEqual(['day']);
+
+  // Read coefficients from the installed shader. For x = fog - start
+  // in [0,r], the removed weight is gain*x²*(r-x)². Its maximum slope
+  // magnitude is gain*r³/(3*sqrt(3)), so fog ordering cannot invert.
+  const amount = /float clearAir = max\(0\.,fogFactor-([\d.]+)\)\*\(1\.-fogFactor\);/.exec(part)!;
+  const scale = /fogFactor -= ([\d.]+)\*clearAir\*clearAir;/.exec(part)!;
+  const threshold = Number(amount[1]), gain = Number(scale[1]), r = 1 - threshold;
+  const mapped = (f: number) => f - gain * (Math.max(0, f - threshold) * (1 - f)) ** 2;
+  expect(mapped(.10)).toBe(.10);
+  expect(mapped(1)).toBe(1);
+  expect(mapped(.50)).toBeCloseTo(.38, 4);
+  expect(gain * r ** 4 / 16).toBeLessThan(.125);
+  expect(gain * r ** 3 / (3 * Math.sqrt(3))).toBeLessThan(.43);
+});
+
 it('primes only the target lights without drawing an extra full frame or compiling hidden meshes', () => {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
   addLights(scene);
