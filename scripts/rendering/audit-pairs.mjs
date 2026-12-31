@@ -49,6 +49,9 @@ if(fourth){
   assert.equal(new Set(orders.flatMap(row=>row.slice(1).map((n,i)=>10*row[i]+n))).size,12)
 }
 const read=path=>JSON.parse(readFileSync(path+'.json'))
+// Check the immutable Classic references before starting any browsers.
+// A missing file must not be discovered only after a timed sequence.
+const originals=new Map([...selection].map(key=>[key,read(join(root,'..','audit51',key+'-medium-classic'))]))
 const median=a=>{const b=a.slice().sort((x,y)=>x-y);return (b[count/2-1]+b[count/2])/2}
 function exchange(c,command){
   const reply=once(c.child,'message').then(([m])=>m)
@@ -122,7 +125,7 @@ try{
       writeFileSync(join(root,key+'-bindings.json'),JSON.stringify({stockPaint,hq,materials},null,2))
       console.log('BINDINGS',key,materials.map(m=>[m.round,m.groups,m.changes.length]))
     }
-    const original=read(join(root,'..','audit51',key+'-medium-classic'))
+    const original=originals.get(key)
     for(const k of ['objects','time','renderer','width','height','matrix','projection','lite','calls','triangles']){
       assert.deepEqual(stock[k],original[k],key+' Classic '+k)
     }
