@@ -307,7 +307,7 @@ if (uWaterFlags.x > .5) {
   // Reuse the filtered swell so foreshortened upper pools keep some
   // bed relief without a second sample or distant caustic shimmer.
   pool += litWater*vec3(.11,.15,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
-  float recess = 0.;
+  float recess = 0., bedRecess = 0.;
   float lip = vLip*uWaterFlags.z*smoothstep(.08,.66,speed);
   // At a flush pour into ground-level water, the neighbouring jet
   // can start a quarter cell upstream. Its rim then ends against the
@@ -329,6 +329,17 @@ if (uWaterFlags.x > .5) {
     // Concentrate the reflected bank under the turf overhang. Remap
     // only inland water, leaving the shore-depth estimate and sea untouched.
     float overhang = shore + (.84+.68*(1.-shore))*shore*(1.-shore)*(1.-sea);
+    // The path to the bed is independent of which bank the eye sees.
+    bedRecess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
+    // A right angle has two half-strength dry components. Recover
+    // part of the missing shade, less on a tip open on three sides.
+    // Cast the turf's reflection farther on shallow, bank-facing rays.
+    // Its width follows the same wave normal as the sky reflection.
+    float turnShade = min(abs(vWaterField.x),abs(vWaterField.y))*(.61-.21*occupancy);
+    float grazing = smoothstep(-.19,.61,facing-.61*reflection.y);
+    float reach = (grazing-.39)*1.32*bank*overhang*(1.-overhang);
+    float bankView = uWaterFlags.w*swellDetail*(1.-sea)*(1.-smoothstep(.13,.54,vLip));
+    overhang = clamp(overhang-bankView*(turnShade+reach),0.,1.);
     float shadeBank = (1.-smoothstep(.17,.93,overhang-.32*grad.x-.18*grad.y));
     recess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
     pool *= 1. - vec3(.21,.24,.12) * recess * (.64+.69*swell);
@@ -555,7 +566,7 @@ if (uWaterFlags.x > .5) {
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
   pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky*light;
   outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
-  float layers = 1.65*path + 3.2*recess + 5.*foam;
+  float layers = 1.65*path + 3.2*bedRecess + 5.*foam;
   // Looking downstream, a ray through the headwater can miss the bed
   // before reaching the lip. On a recessed ledge both the water depth
   // and the run from the previous vertex are .75 cells, so the projected
