@@ -887,6 +887,29 @@ function checkTrials85(base,prefix){
   }
 }
 
+// The short fall and the downstream channel are separate in the F save.
+// Keep the land row between them. Sample points come from audit-district-landing.cjs.
+function checkLanding85(){
+  const save=read('twelve/F')
+  const cells=save.cells.split(',').flatMap(run=>{
+    const parts=run.split('*')
+    return parts.length===2?Array(Number(parts[0])).fill(parts[1]):parts
+  })
+  assert.equal(cells.length,169*140)
+  const segment=y=>cells.slice(y*169+60,y*169+63)
+  assert.deepEqual(segment(31),['t2:2','t2:2','t2:2'])
+  assert.deepEqual(segment(32),['t1:1','t1:1','t1:1'])
+  assert.deepEqual(segment(33),['t2:1','t2:1','t1:1'])
+  const points=[[813,203],[810,217],[803,235]]
+  const samples=['51/F-medium-classic','84/F-medium-hq','85/F-medium-hq'].map(key=>{
+    const image=rgba('artifacts/visual-regression/audit'+key)
+    return points.map(([x,y])=>Array.from(image.subarray(offset(x,y),offset(x,y)+3)))
+  })
+  for(const row of samples)assert(row[1][1]>row[1][0]&&row[1][1]>row[1][2])
+  for(const i of [0,2])assert.deepEqual(samples[1][i],samples[2][i])
+  return {points,samples}
+}
+
 function checkEvidence85(){
   const base='trials85/probes/',prefix='artifacts/visual-regression/'
   const history={},doorLight=[],data=vis('trials85/effects')
@@ -940,7 +963,7 @@ function checkEvidence85(){
   }
   const weather=checkMarketWeather(base,doorLight)
   const pan=[...'ABCDEFGHIJKL'].map(k=>checkPan85('audit-pairs85/',k,true))
-  return {history,weather,doorLight,crops:checkCrops85(data,versions),pan}
+  return {history,weather,doorLight,crops:checkCrops85(data,versions),pan,landing:checkLanding85()}
 }
 
 function checkCrops85(data,versions){
