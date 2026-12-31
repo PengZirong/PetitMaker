@@ -8,6 +8,7 @@ import { visibilityView } from '../../../view/map3d/geometry/terrain/visibility-
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
 import { groundControls } from '../../../view/map3d/draw/ground-material';
+import { weather } from '../../../view/map3d/atmosphere/weather';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
 import { RoadSurfaces3D } from '../../../view/map3d/layers/road-surfaces';
 import type { MeshData } from '../../../view/map3d/geometry/types';
@@ -234,6 +235,42 @@ describe('terrain preview', () => {
     expect(wall).toContain('reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux');
     // No inverse pigment gain, additional texture taps or replacement colour.
     expect(wall).not.toMatch(/diffuseColor(?:[.][rgba]+)?\s*[*+/-]?=|\/\s*(?:max\([^;]*)?diffuseColor|texture\w*\(|meadowNoise\(/);
+    layer.dispose();
+  });
+
+  it('confines open-sky return to the exposed cut in graded daytime lighting', () => {
+    const state = terrainOf(['M1 M2']);
+    const layer = new TerrainLayer3D({
+      scene: new THREE.Scene(), meshState: () => state, hiddenLayers: () => new Set(),
+      numbersShown: () => false, gridUniforms: createGridUniforms(),
+    });
+    layer.drape();
+    const compile = () => {
+      const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      layer.opaqueMat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      return shader.fragmentShader;
+    };
+    const classic = compile();
+    expect(classic).not.toContain('cutExposure');
+    layer.setPreview(true, { value: 0 });
+    const fragment = compile();
+    // Only the full terrace path assigns exposure after the pool strip.
+    // Exclude the shared slab, submerged foot, and flat landing.
+    expect(fragment.match(/cutExposure =/g)).toHaveLength(2);
+    expect(fragment).toContain('float cutExposure = 0.;');
+    const shelf = fragment.slice(fragment.indexOf('float base = p.y - landing;'), fragment.indexOf('float sub ='));
+    expect(shelf).toContain('if (base > 0.)');
+    expect(shelf).toContain('cutExposure = .56 + .24*opening + .20*clearance');
+    const gate = /cutExposure > 0\. && uSceneStyle\.x > \.5 && directionalLights\[0\]\.color\.g > ([.0-9]+)/.exec(fragment)!;
+    expect(gate.index).toBeGreaterThan(fragment.indexOf('if (exposed > 0.)'));
+    const active = Object.entries(weather).filter(([,preset]) =>
+      new THREE.Color(preset.sun).multiplyScalar(preset.energy).g > Number(gate[1]));
+    expect(active.map(([name]) => name)).toEqual(['day']);
+    const fill = fragment.slice(gate.index, fragment.indexOf('reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux'));
+    expect(fill).toContain('returnFlux *= mix(1.,cutExposure,daylight);');
+    expect(fill).not.toMatch(/diffuseColor|vColor|texture|meadowNoise|discard/);
+    layer.setPreview(false, { value: 0 });
+    expect(compile()).toEqual(classic);
     layer.dispose();
   });
 
