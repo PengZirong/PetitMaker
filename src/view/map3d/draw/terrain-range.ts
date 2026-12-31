@@ -74,9 +74,12 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
   // passes. Keep its width, length and attribute identity fixed throughout.
   const source = index.array, shadow = mesh.onBeforeShadow;
   let scratch: IndexScratch | undefined;
-  let compact = false, uploaded = false;
+  let pending = false, compact = false, uploaded = false;
   const canonical = () => {
-    if (uploaded) index.needsUpdate = true;
+    if (!uploaded) return;
+    // A partial update cannot restore an entire packed prefix.
+    if (index.updateRanges.length) index.clearUpdateRanges();
+    index.needsUpdate = true;
     uploaded = false;
   };
   if (pack) mesh.onBeforeShadow = function (...args) {
@@ -94,7 +97,11 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
       return;
     }
     clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
-    if (!boxes || !previous.equals(clip)) {
+    // First use (including a rebuilt chunk) can pack on its initial upload.
+    // During a pan keep the original index buffer and trim only the ends.
+    // A camera cut is always drawn using the new lens, even for one frame.
+    const moved = !!boxes && !previous.equals(clip);
+    if (!boxes || moved) {
       boxes ??= blockBounds(geo.getAttribute('position'),index);
       previous.copy(clip);
       frustum.setFromProjectionMatrix(clip);
@@ -104,19 +111,20 @@ export function trimTerrain(mesh: THREE.Mesh, pack = false): () => void {
       first = Math.min(index.count, head / 6 * stride);
       count = Math.min(index.count, tail / 6 * stride) - first;
       compact = false;
-      if (pack && count > minSaving && !geo.groups.length) {
-        const positions = geo.getAttribute('position');
-        scratch ??= { packed: source.slice(), masks: new Uint8Array(positions.count) };
-        const kept = visibleIndices(positions, source, scratch, first, count);
-        // Keep small or completely empty edge cases on the existing range
-        // path. Only compact when an internal gap repays an index upload.
-        if (kept && count - kept >= minSaving) {
-          first = 0;
-          count = kept;
-          compact = true;
-          index.needsUpdate = true;
-          uploaded = true;
-        }
+      pending = pack && count > minSaving && !geo.groups.length;
+    }
+    if (pending && !moved) {
+      pending = false;
+      // This frustum is scratch space shared by every mesh. A different
+      // chunk may have left its own transform here since the moving frame.
+      frustum.setFromProjectionMatrix(clip);
+      const positions = geo.getAttribute('position');
+      scratch ??= { packed: source.slice(), masks: new Uint8Array(positions.count) };
+      const kept = visibleIndices(positions, source, scratch, first, count);
+      if (kept && count - kept >= minSaving) {
+        first = 0;
+        count = kept;
+        compact = true;
       }
     }
     if (compact) {

@@ -105,7 +105,12 @@ it('compacts interleaved terrain only for the colour pass, preserving clipped tr
     if (compact) {
       expect(geo.drawRange).toEqual({start:0,count:128*6});
       expect([...geo.index!.array.slice(0,128*6)]).toEqual(Array.from({length:128},()=>[0,1,2,6,7,8]).flat());
-    } else expect(geo.index!.array).toBe(source);
+    } else {
+      expect(geo.index!.array).toBe(source);
+      if (mat === material && geo.index === original) {
+        expect(geo.drawRange).toEqual({start:0,count:indices.length});
+      }
+    }
     mesh.onAfterRender(renderer,scene,camera,geo,mat,group);
     expect(geo.drawRange).toEqual({start:0,count:Infinity});
     expect(geo.index!.array).toBe(source);
@@ -126,11 +131,68 @@ it('compacts interleaved terrain only for the colour pass, preserving clipped tr
   render(true);
   const ray = new THREE.Raycaster(new THREE.Vector3(5.25,.25,6),new THREE.Vector3(0,0,-1));
   expect(ray.intersectObject(mesh).filter(hit => hit.face?.a === 3)).toHaveLength(128);
+  const moving = original.version;
+  for (const step of [.125,.125,.125,.125,-.125,-.125,-.125,-.125]) {
+    camera.position.x += step;
+    camera.updateMatrixWorld();
+    render(false);
+    expect(original.version).toBe(moving+1); // restore once, no further index writes
+  }
+  mesh.onBeforeShadow(renderer,scene,camera,new THREE.OrthographicCamera(),geo,material,group);
+  render(false,override);
+  expect(original.version).toBe(moving+1);
+  // The next colour pass must reconstruct its own clipping planes.
+  const other = setup();
+  other.draw(36);
+  render(true);
+  render(true);
+  expect(original.version).toBe(moving+2);
+  other.restore();
+  other.geo.dispose();
+  other.mat.dispose();
+
+  // A projection-only cut must show the previously excluded triangle
+  // immediately. No new compact upload is needed for this wider view.
+  camera.fov = 120;
+  camera.updateProjectionMatrix();
+  render(false);
+  render(false);
+  expect(original.version).toBe(moving+3);
+  camera.fov = 65;
+  camera.updateProjectionMatrix();
+  render(false);
+  render(true);
+  expect(original.version).toBe(moving+4);
+
+  // An external partial write while packed must restore the full buffer.
+  original.addUpdateRange(0,3);
+  mesh.onBeforeShadow(renderer,scene,camera,new THREE.OrthographicCamera(),geo,material,group);
+  expect(original.updateRanges).toHaveLength(0);
+  expect(original.version).toBe(moving+5);
+  render(true);
+  expect(original.version).toBe(moving+6);
   camera.position.z = 20;
   camera.updateMatrixWorld();
   render(false);
   restore();
   expect(mesh.onBeforeShadow).toBe(shadow);
+  // Edits replace a chunk even while the old one is waiting to settle.
+  // No missing prefix may leak into the new geometry's initial frame.
+  const edited = geo.clone();
+  const replacement = new THREE.Mesh(edited,material);
+  const fresh = trimTerrain(replacement,true);
+  const full = edited.index!.array;
+  camera.position.z = 6;
+  camera.updateMatrixWorld();
+  replacement.onBeforeRender(renderer,scene,camera,edited,material,group);
+  expect(edited.drawRange).toEqual({start:0,count:128*6});
+  replacement.onAfterRender(renderer,scene,camera,edited,material,group);
+  expect(edited.index!.array).toBe(full);
+  expect([...full]).toEqual(indices);
+  const packedVersion = edited.index!.version;
+  fresh();
+  expect(edited.index!.version).toBe(packedVersion+1);
+  edited.dispose();
   geo.dispose();
   material.dispose();
   override.dispose();
