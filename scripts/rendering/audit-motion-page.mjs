@@ -13,9 +13,9 @@ assert(input&&output&&resolve(input)!==resolve(output),'Expected two different p
 const data=JSON.parse(readFileSync(input,'utf8'))
 const {trial,release}=data.study??{trial:data}
 const round=data.round??86
-assert([86,87].includes(round))
+assert([86,87,88].includes(round))
 assert(trial||release)
-if(round===87)assert(release&&!trial)
+if(round>=87)assert(release&&!trial)
 const names={A:'河谷',B:'庭院',C:'密林',D:'海岸',E:'阶地住宅',F:'大型街区',G:'果园步道',H:'池畔聚落',I:'林间营地',J:'花市广场',K:'溪谷栈桥',L:'海滨花街'}
 const keys=Object.keys(names)
 const add=xs=>xs.reduce((n,x)=>n+x,0)
@@ -143,7 +143,9 @@ function interactive({trial,release,names,round}){
   }
   function overview(batch){
     const {totals,pan,fixedSamples,movingSamples,settleSamples}=batch
-    byId('batch').textContent=round===87
+    byId('batch').textContent=round===88
+      ?'原始存档在固定光照下沿同一路线往返两格，分别核对两版的相机、索引更新、提交和读回时间。'
+      :round===87
       ?'短距离横移试用更宽的地形索引范围，返回原机位时复用上一次裁剪结果。表中仅列两版正式渲染的交错实测。'
       :states.mode==='trial'
       ?'地形试验单独调整了地形索引的更新时间。移动时保留完整索引，停稳后再筛选。'

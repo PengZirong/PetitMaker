@@ -622,6 +622,10 @@ for(const map of maps){
        const {default:inspectWork}=await import('./audit-work.mjs')
        const {png:check,...events}=await page.evaluate(inspectWork)
        work={...events,identical:check===png}
+       if(process.env.CHECK_VISIBILITY==='1'){
+         const {default:probe}=await import('./audit-visibility88.mjs')
+         work.visibility=await page.evaluate(probe)
+       }
      }
      request=await exchange({bindings:await bindings(),meadow,work})
    }
@@ -655,6 +659,13 @@ for(const map of maps){
    const identical=before.equals(Buffer.from(archive.split(',')[1],'base64'))
    writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))
    console.log('SOURCES',map,identical,surfaces.map(s=>[s.phase,s.errors.length,s.review.length]))
+ }
+ if(closeViews&&process.env.CHECK_SUBJECT==='1'){
+   const {captureSubject}=await import('./audit-subject.mjs')
+   await captureSubject({page,map,view,mode,sha,out,snapshot,inventory,saveFrame})
+   if(mode==='classic'&&modes.includes('hq'))await page.evaluate(({fov,pitch,distance})=>{
+     if(!liveScene().calibrate({fov,pitch,distance}))throw Error('Failed to restore diagnostic lens')
+   },lens)
  }
  if(closeViews&&mode==='hq'&&process.env.CHECK_STREET==='1'){
    // Return to the uncalibrated angle first. Otherwise the saved pose

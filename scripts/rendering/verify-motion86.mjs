@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 // PNG scanlines with a leading filter byte. WebGL readPixels is bottom-up.
 export function checkMotion86({vis,rgba},options={}){
   const {
-    range=false,unchanged=false,trial=true,visual=!trial,defer=true,cut=true,reverse=false,
+    stableRange=false,range=false,unchanged=false,trial=true,visual=!trial,defer=true,cut=true,reverse=false,
     keys='ABCDEFGHIJKL',batches=trial?['G','FEDJCKLBHAI']:undefined,
     pairs=trial?'trials86/probes/settle/':'audit-pairs86/',
     shots=trial?pairs:'audit86/',retry='audit-pairs86-reverse/',
@@ -16,7 +16,9 @@ export function checkMotion86({vis,rgba},options={}){
   const sha84='ebd894b19ebef7a0e91001b795a118726e5e3511'
   const sha51='e2a582f64681765fe6d34721b9de4ef37b0a43ae'
   const sha86='bf9a4602f89f4d5c1552e91e83e7203c5c4e3e01'
-  const ids=range?[86,87]:[85,86],shas=[range?sha86:sha85,revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
+  if(stableRange)assert(range&&!trial)
+  const sha87='371dedf9f50b8a67626f240506c228695d1d95dd'
+  const ids=stableRange?[87,88]:range?[86,87]:[85,86],shas=[stableRange?sha87:range?sha86:sha85,revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
   assert.match(revision,/^[0-9a-f]{40}$/)
   assert.notEqual(revision,shas[0])
   assert.match(keys,/^[A-L]+$/)
@@ -179,8 +181,8 @@ export function checkMotion86({vis,rgba},options={}){
       assert.equal(expectedRange[key][9].tested,0)
     }
     assert.equal(prior.key,key)
-    assert.deepEqual(prior.sha,range?[sha85,sha86]:[sha84,sha85])
-    assert.deepEqual(prior.rounds,range?[85,86]:[84,85])
+    assert.deepEqual(prior.sha,stableRange?[sha86,sha87]:range?[sha85,sha86]:[sha84,sha85])
+    assert.deepEqual(prior.rounds,stableRange?[86,87]:range?[85,86]:[84,85])
     assert.deepEqual(prior.steps,steps)
     assert.deepEqual(prior.framesByVersion.map(xs=>xs.length),[8,8])
     const refHash=pixels(stems[0])
@@ -206,7 +208,11 @@ export function checkMotion86({vis,rgba},options={}){
         assert((f.writes===0)===(f.indexBytes===0)&&f.indexBytes>=6*f.writes)
         if(range){
           const forecast=expectedRange[key][j]
-          if(unchanged&&i===1){
+          if(stableRange){
+            // Both versions keep the compacted R87 index spans even when
+            // their leaf lighting (and thus their output pixels) differs.
+            fields(f,forecast,['triangles','writes','indexBytes'],key+' range '+j)
+          }else if(unchanged&&i===1){
             fields(f,paths[0][j],compare,key+' identical work '+j)
           }else if(i===1){
             fields(f,forecast,['triangles','writes','indexBytes'],key+' replay '+j)
@@ -215,7 +221,7 @@ export function checkMotion86({vis,rgba},options={}){
           }
           if(j<8){
             const baseline=prior.framesByVersion[1][j]
-            fields(f,baseline,camera,key+' R86 step '+j)
+            fields(f,baseline,camera,key+' R'+ids[0]+' step '+j)
             if(i===0)fields(f,baseline,compare,key+' baseline step '+j)
             if(!visual)assert.equal(f.hash,paths[0][j].hash,key+' range pixels '+j)
             if(j<3)assert.equal(f.hash,pan[6-j].hash,key+' retrace '+j)

@@ -1675,8 +1675,8 @@ for(const row of report.list){
   assert(weight>0)
   score=Math.round(score*10/weight)/100
   assert.equal(score,row.score,key+' rating')
-  if(n===87){
-    const prior=read('judge87/prior/'+key),historical=read('judge86/'+key)
+  if(n===87||n===88){
+    const prior=read('judge'+n+'/prior/'+key),historical=read('judge'+(n-1)+'/'+key)
     const rated=({scores})=>{
       assert.equal(scores.length,9)
       let sum=0,divisor=0
@@ -1692,8 +1692,8 @@ for(const row of report.list){
     assert(prior.note?.length>0)
     const identical=row.data.map(x=>x.view).filter(view=>{
       const sha=id=>digests.get('artifacts/visual-regression/audit'+id+'/'+key+'-'+view+'-hq.png')
-      assert(sha(86)&&sha(87))
-      return sha(86)===sha(87)
+      assert(sha(n-1)&&sha(n))
+      return sha(n-1)===sha(n)
     })
     assert.deepEqual(row.paired,{scores:prior.scores,note:prior.note,repeated:rated(prior),identical})
   }
@@ -1726,7 +1726,7 @@ for(const row of report.list){
     assert.equal(hq.lite,false)
     assert.equal(hq.profile.remodel,false)
     assert.equal(hq.sha,versions[1])
-    if(n>=85&&n<=87){
+    if(n>=85&&n<=88){
       const previous=shot(n-1,'hq')
       assert.equal(previous.sha,versions[0])
       sameRender85(previous,hq,key+' '+view)
@@ -1838,7 +1838,7 @@ for(const row of report.list){
   // with the order reversed regardless of the first R81 timing.
   // Repeat the four R81 maps with mixed timing evidence, plus the slower wet sand control.
   // R83 also repeats the six regressions seen in both orders at R82 plus the other three scenes in the two trials.
-  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=87
+  const retry=delta>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=88
   assert.equal(existsSync(join(root,'artifacts/visual-regression/'+extra+'.json')),retry)
   let repeat=null
   if(retry){
@@ -1846,12 +1846,18 @@ for(const row of report.list){
     assert.deepEqual(second,perf.reverse)
     repeat=measure(second,12,true).delta
   }
-  const sensitivity=n===84||n>=85&&n<=87?timingSensitivity([raw,perf.reverse]):undefined
+  const sensitivity=n===84||n>=85&&n<=88?timingSensitivity([raw,perf.reverse]):undefined
   results.push({key,score,classic:raw.classic.median,previous:a,current:b,delta,faster,repeat,sensitivity})
 }
 assert.equal(views,32)
 if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+2*assets.roadBatches)
 let study
+if(n===88){
+  const {verify88}=await import('./verify-study88.mjs')
+  study=verify88({vis,read,rgba,surfaces,digests})
+  assert.equal(study.release.fixedSamples,total)
+  assert.equal(study.release.fixedWins,wins)
+}
 if(n===87){
   const {verify87}=await import('./verify-study87.mjs')
   study=verify87({vis,read,rgba,surfaces,digests})

@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
-fs.mkdirSync('artifacts/production87',{recursive:true})
+const root='artifacts/production'+(process.env.PROD_ROUND==='88'?'88':'87')
+fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 const p=await b.newPage({viewport:{width:1350,height:800},reducedMotion:'reduce',locale:'en-US'})
 p.setDefaultTimeout(300000)
@@ -24,7 +25,7 @@ await p.waitForFunction(()=>document.querySelectorAll('button').length>10)
 console.log("loaded",await ui())
 const intro=p.locator('button:has-text("Got it")').first()
 try{await intro.waitFor({timeout:90000});await intro.click();console.log("intro dismissed")}catch{if(await intro.isVisible())throw Error('Intro still visible')}
-await p.screenshot({path:'artifacts/production87/editor.png'});await p.locator('[aria-label^="Switch view"]').first().click()
+await p.screenshot({path:root+'/editor.png'});await p.locator('[aria-label^="Switch view"]').first().click()
 const button=name=>p.getByRole('button',{name,exact:true})
 const settle=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
 // Compare the scenery only, excluding the rail, popup and top bar. Small changes in waves,
@@ -46,7 +47,14 @@ async function street(mode,original){
  console.log('STREET87_BUTTON',mode)
  const shot=async phase=>{
    await settle()
-   return p.screenshot({path:'artifacts/production87/street-'+mode+'-'+phase+'.png',timeout:120000})
+   return p.screenshot({path:root+'/street-'+mode+'-'+phase+'.png',timeout:120000})
+ }
+ if(process.env.PROD_ROUND==='88'){
+   const object=panel.getByTestId('preview-subject')
+   assert.equal(await object.innerText(),'Frame object')
+   await object.click()
+   await status.filter({hasText:/Select a taller object|FOV/}).waitFor({timeout:30000})
+   console.log('OBJECT88',mode,await status.innerText())
  }
  await action.click()
  await status.filter({hasText:/FOV|No clear view|Check free camera/}).waitFor({timeout:30000})
@@ -71,7 +79,7 @@ for(const [n,name] of ['Classic','HQ','Ultra','Classic'].entries()){
  if(n)await button.click()
  await p.locator('button[aria-pressed="true"]').filter({hasText:new RegExp('^'+name+'$')}).first().waitFor()
  await settle()
- const original=await p.screenshot({path:'artifacts/production87/'+n+name+'.png',timeout:120000})
+ const original=await p.screenshot({path:root+'/'+n+name+'.png',timeout:120000})
  console.log(name,'passed')
  if(n<2) await street(name,original)
  if(n===1) console.log('STREET87_MODE_SWITCH Classic->HQ')
@@ -82,7 +90,7 @@ for (const name of ['River','Courtyard','Forest','Coast']) {
  await p.getByRole('status').filter({hasText:'FOV'}).waitFor()
  console.log(name,await p.getByRole('status').filter({hasText:'FOV'}).innerText())
 }
-await p.screenshot({path:'artifacts/production87/lens.png',timeout:120000})
+await p.screenshot({path:root+'/lens.png',timeout:120000})
 const sections=p.locator('summary').filter({hasText:'Neighbourhoods'})
 await sections.click()
 const settings=JSON.parse(fs.readFileSync('src/state/display/district-lenses.json','utf8'))
@@ -96,7 +104,7 @@ for(const [key,label] of Object.entries({E:'Terrace',G:'Orchard',H:'Pond',F:'Dis
    console.log(name,await status.innerText())
  }
 }
-await p.screenshot({path:'artifacts/production87/neighbourhoods.png'})
+await p.screenshot({path:root+'/neighbourhoods.png'})
 await sections.click()
 await p.locator('summary').filter({hasText:'Close-ups'}).click()
 for(const [name,distance] of [['House',13],['Beach',16],['Pier',17],['Surf',16],['Approach',16.85],['Entrance',10.6],['Inlet',12.4],['Landing',13.3]]){
@@ -105,7 +113,7 @@ for(const [name,distance] of [['House',13],['Beach',16],['Pier',17],['Surf',16],
  await status.waitFor({timeout:120000})
  console.log(name,await status.innerText())
 }
-await p.screenshot({path:'artifacts/production87/closeups.png'})
+await p.screenshot({path:root+'/closeups.png'})
 await button('Restore').click()
 await p.getByText('Camera restored',{exact:true}).waitFor()
 console.log('lens restored')

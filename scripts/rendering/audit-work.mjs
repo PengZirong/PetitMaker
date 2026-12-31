@@ -15,6 +15,11 @@ export default function auditWork(){
     restore.push(()=>{if(own)Object.defineProperty(gl,key,own);else delete gl[key]})
   }
   try{
+    events.clears=[]
+    watch('clear',([mask])=>events.clears.push({
+      canvas:renderer.getRenderTarget()===null,
+      color:!!(mask&gl.COLOR_BUFFER_BIT),depth:!!(mask&gl.DEPTH_BUFFER_BIT),
+    }))
     const shadows=s.sun.shadow.map
     const draw=()=>{
       events.draws++

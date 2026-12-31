@@ -89,16 +89,16 @@ for(let n=single?end:58;n<=end;n++){
   if(existsSync(retry))collect(retry,/^[A-L](?:-bindings)?[.]json$/)
   for(const key of 'ABCDEFGHIJKL'){
     add('artifacts/judge'+n+'/'+key+'.json')
-    if(n===87){
-      add('artifacts/judge86/'+key+'.json')
-      add('artifacts/judge87/prior/'+key+'.json')
-      for(const version of [86,87])collect(join(base,'audit'+version),new RegExp('^'+key+'-(?:medium|side|player|focus)-hq[.]png$'))
+    if(n===87||n===88){
+      add('artifacts/judge'+(n-1)+'/'+key+'.json')
+      add('artifacts/judge'+n+'/prior/'+key+'.json')
+      for(const version of [n-1,n])collect(join(base,'audit'+version),new RegExp('^'+key+'-(?:medium|side|player|focus)-hq[.]png$'))
     }
     add(join(base,'audit-board'+n,key+'.json'))
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
-    if(n>=85&&n<=87)add(join(pairs,key+'-pan.json'))
-    if(n===86||n===87){
+    if(n>=85&&n<=88)add(join(pairs,key+'-pan.json'))
+    if(n>=86&&n<=88){
       add(join(pairs,key+'-settle.json'))
       for(const path of [pairs,retry])for(const rev of [n-1,n]){
         add(join(path,'R'+rev,key+'-medium-hq.json'))
@@ -108,7 +108,7 @@ for(let n=single?end:58;n<=end;n++){
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=87,key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=88,key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -280,7 +280,7 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n>=81&&n<=87){
+    if(n>=81&&n<=88){
       // Bind the separate video players to their frame logs and actual MP4s.
       const html=readFileSync('artifacts/PetitMaker-R'+n+'-review.html','utf8')
       const movies=[...html.matchAll(/data:video\/mp4;base64,([A-Za-z0-9+/=]+)/g)]
@@ -294,9 +294,25 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
+    if(n===88){
+      const trial=join(dir,'probes')
+      for(const name of ['verify-study88','verify-sources87','verify-motion86','verify-subject88','verify-leaves88','verify-visibility88']){
+        const path=join('artifacts',name+'.mjs')
+        writeFileSync(path,readFileSync(new URL('./'+name+'.mjs',import.meta.url)))
+        add(path)
+      }
+      collect(trial,/\.(md|mjs|patch|png|bundle)$/)
+      add(join(base,'trials85/probes/terrain.json'))
+      add(join(base,'trials87/probes/range-study/prediction.json'))
+      add(join(base,'audit51/J-medium-classic.png'))
+      for(const key of 'ABCDEFGHIJKL'){
+        add(join(base,'trials87/source',key+'-sources.json'))
+        add(join(base,'audit-pairs87',key+'-pan.json'))
+      }
+    }
     if(n===87){
       const trial=join(dir,'probes')
-      for(const name of ['verify-study87.mjs','verify-motion86.mjs','verify-canopy87.mjs']){
+      for(const name of ['verify-study87.mjs','verify-sources87.mjs','verify-motion86.mjs','verify-canopy87.mjs']){
         writeFileSync(join('artifacts',name),readFileSync(new URL('./'+name,import.meta.url)))
         add(join('artifacts',name))
       }
