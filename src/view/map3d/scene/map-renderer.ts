@@ -770,6 +770,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       if (step === 'enter-lite') {
         this.lite = true;
         this.instances.requalify();
+        this.walk.stale();
         this.presenter.enterLite();
       }
       if (step) this.onResize();
