@@ -275,6 +275,14 @@ for(let n=single?end:58;n<=end;n++){
       assert.deepEqual(heads.trim().split('\n').map(s=>s.slice(0,8)).sort(),
         ['321806e9','4220bacd','66d0e8e3','7b215584','83251a5c','d198bc92'])
       add('artifacts/PetitMaker-R81-effects.html')
+      // Include every control, even when the crop comparison uses a
+      // different camera or the batch classifier left the scene untouched.
+      for(const arm of ['cost','perf']){
+        for(const {png,hashes} of load(join(trial,arm,'results'))){
+          verify(join(base,'audit80',png),hashes[0])
+          verify(join(trial,arm,png),hashes[1])
+        }
+      }
       // Bind the separate video players to their frame logs and actual MP4s.
       const html=readFileSync('artifacts/PetitMaker-R81-review.html','utf8')
       const movies=[...html.matchAll(/data:video\/mp4;base64,([A-Za-z0-9+/=]+)/g)]
