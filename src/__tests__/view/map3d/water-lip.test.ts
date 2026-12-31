@@ -73,7 +73,23 @@ it('traces K-focus across two unequal falling jets, without an intervening bank'
   const left = sample(782,279), right = sample(783,279);
   expect(left.x).toBeLessThan(-22);
   expect(right.x).toBeGreaterThan(-22);
-  expect(left.y-right.y).toBeCloseTo(.032,2);
+  // R83 reached .039 cell across this run. Check all ten rows so
+  // simply moving the step away from row 279 cannot pass.
+  expect(left.y).toBeGreaterThan(right.y);
+  let sum = 0;
+  for (let y=275;y<285;y++) {
+    const gap = Math.abs(sample(782,y).y-sample(783,y).y);
+    expect(gap).toBeLessThan(.023);
+    sum += gap;
+  }
+  expect(sum/10).toBeLessThan(.019);
+  // Preserve the R83 shoulder, the transition and the last segment
+  // above the splash. Moving earlier arc samples altered these rays.
+  for (const [x,y,height] of [
+    [779,262,.74630],[780,262,.68267],[781,263,.66771],
+    [781,267,.68769],[782,267,.62303],[787,269,.57875],[788,269,.57119],
+    [784,295,.22411],
+  ] as const) expect(sample(x,y).y).toBeCloseTo(height,4);
   // The upper dark stripe is a separate part of the fold. The old
   // softened envelope misses the recessed jet there. The neighbouring
   // free jet must stay below both bounds.

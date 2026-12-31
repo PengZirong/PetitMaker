@@ -113,6 +113,19 @@ describe('adjacent waterfall profiles', () => {
           return signs.every(s=>s>=0) || signs.every(s=>s<=0);
         });
         expect(intersections).toHaveLength(1);
+        // Intersect the real panel edges at one world height, not
+        // equal arc indices (the two jets have different flight times).
+        const middle: number[] = [];
+        for (const tri of panels) {
+          tri.forEach(([h,d],i) => {
+            const [y,z] = tri[(i+1)%3]!;
+            if ((h > .52) !== (y > .52)) middle.push(d+(.52-h)*(z-d)/(y-h));
+          });
+        }
+        expect(middle.length).toBeGreaterThanOrEqual(2);
+        const span = Math.max(...middle) - Math.min(...middle);
+        expect(span).toBeGreaterThan(0);
+        expect(span).toBeLessThan(.017);
         // The gap remains open at the lip but narrows once the two
         // columns reach the dry bank, in all four flow directions.
         const bank = panels.flat().filter(([h]) => h === GROUND_SLAB_Y).map(([,d]) => d);

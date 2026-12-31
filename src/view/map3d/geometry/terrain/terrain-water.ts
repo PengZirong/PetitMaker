@@ -79,7 +79,8 @@ function cascade(
       return (peer.lip[0] - p[0])*out[0] + (peer.lip[1] - p[1])*out[1];
     };
     const startGap = setback(0), endGap = setback(1);
-    const column = (p: Pt, impact: number, end: number, gap = 0, coupled = false) => {
+    // Coupling runs from zero in the interior to one on the shared edge.
+    const column = (p: Pt, impact: number, end: number, gap = 0, coupling = 0) => {
       const across = p[0] * out[1] - p[1] * out[0];
       const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
       const seed = top * 4.18 + lip * 1.82;
@@ -88,7 +89,11 @@ function cascade(
       const reach = landingOffset(top - impact, jet) * width;
       const crown = crownOffset(top - impact, jet) * width;
       return Array.from({ length: steps + 1 }, (_, j) => {
-        const t = j / steps;
+        // Concentrate one existing sample at the turn into the vertical
+        // sheet. Keep all three shoulder segments and the final segment
+        // feeding the splash at their original positions.
+        const turn = coupling === 1 && j === steps - 2;
+        const t = (turn ? j - .5 : j) / steps;
         // Start horizontal. Keep a fuller shoulder under the strongest
         // jets, easing back to the original landing height and slope.
         const descent = t*t * (1 + .87*(.5-jet)*(1-t)*(1-t));
@@ -97,7 +102,12 @@ function cascade(
         // jet catch up after the crown, before the aerated part of the
         // fall. Leave clearance for the joining panel down to the foot.
         let sweep = gap * (.09 + .55*t*t);
-        if (coupled) {
+        if (turn) {
+          // The lower jet has a longer free throw. Compensate for the
+          // shorter flight at the joint, in proportion to the bank step.
+          const lead = (reach - crown) * t*(1-t) / (top - impact + gap);
+          sweep = gap * (.99 + lead);
+        } else if (coupling > 0) {
           const f = Math.min(1, Math.max(0, 2*t - 1/3));
           sweep = gap * (.09 + .90*f*f*(3-2*f));
         }
@@ -119,7 +129,7 @@ function cascade(
       const coupled = gap > 0 && top - landing <= 1 && peer !== undefined &&
         Math.abs(landing - peer.landing - gap) < 1e-6;
       const weight = coupled ? Math.abs(2*u - 1) : (2*u - 1)**2;
-      return column(p,landing,drop.tuck[0]*(1-u)-drop.tuck[1]*u,gap*weight,coupled);
+      return column(p,landing,drop.tuck[0]*(1-u)-drop.tuck[1]*u,gap*weight,coupled ? weight : 0);
     });
     foot = rows.map((row): Pt => [row[steps]![0], row[steps]![2]]);
     // Keep the pool edge unsplit. The pulse varies by at most .587 over

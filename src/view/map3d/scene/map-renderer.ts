@@ -324,7 +324,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
   };
 
   /** The shadow map is frozen between frames; whatever moves a caster or a receiver recasts it. */
-  private recastShadows(): void { this.renderer.shadowMap.needsUpdate = true; }
+  private recastShadows(): void {
+    this.presenter.invalidateSun();
+    this.renderer.shadowMap.needsUpdate = true;
+  }
 
   private onContextRestored = (): void => {
     this.contextLost = false;
@@ -509,7 +512,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.frames.onNextPaint(cb);
   }
 
-  private present = (): void => this.presenter.present(this.scene, this.camera);
+  private present = (): void => this.presenter.present(this.scene, this.camera, this.sun);
 
   /** Draw one frame. Every producer of a visible frame (loop, capture, intro skip) goes through
    *  here so on-screen and captured frames share one pipeline. */

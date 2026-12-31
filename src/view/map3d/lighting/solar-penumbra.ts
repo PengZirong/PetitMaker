@@ -25,15 +25,39 @@ const quadratic = /* glsl */ `
   dz = clamp(dz,vec2(-.0024),vec2(.0024));
   float refDepth = shadowCoord.z + dot(dz,.5 - offset);
   vec3 reference = refDepth + vec3(-dz.x,0.,dz.x);
-  // Static offsets keep the nine reads independent. No implicit LOD or
-  // normalisation of integer texel centres in a divergent shadow branch.
-  shadow = dot(vertical,vec3(
-    ${['x', 'y', 'z'].map((axis, i) => `dot(horizontal, step(reference ${['- dz.y', '', '+ dz.y'][i]},vec3(
-      unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.x,row.${axis}),0)),
-      unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.y,row.${axis}),0)),
-      unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.z,row.${axis}),0))
-    )))`).join(',\n    ')}
-  ));
+  #if defined(PETIT_SUN_TILES) && NUM_DIR_LIGHT_SHADOWS == 1 && NUM_SPOT_LIGHT_SHADOWS == 0
+  if (uTilesReady) {
+    // In padded coordinates the desired 3x3 starts at cell. A single
+    // 2x2 tile fetch footprint always covers these three rows and columns.
+    ivec2 origin = cell >> 1;
+    vec4 nw = texelFetch(uSunTiles,origin,0);
+    vec4 ne = texelFetch(uSunTiles,origin+ivec2(1,0),0);
+    vec4 sw = texelFetch(uSunTiles,origin+ivec2(0,1),0);
+    vec4 se = texelFetch(uSunTiles,origin+ivec2(1,1),0);
+    bool east = (cell.x & 1) == 1, south = (cell.y & 1) == 1;
+    vec3 r0 = east ? vec3(nw.y,ne.xy) : vec3(nw.xy,ne.x);
+    vec3 r1 = east ? vec3(nw.w,ne.zw) : vec3(nw.zw,ne.z);
+    vec3 r2 = east ? vec3(sw.y,se.xy) : vec3(sw.xy,se.x);
+    vec3 r3 = east ? vec3(sw.w,se.zw) : vec3(sw.zw,se.z);
+    // Preserve all nine receiver-plane tests and their evaluation order.
+    shadow = dot(vertical,vec3(
+      dot(horizontal,step(reference - dz.y, south ? r1 : r0)),
+      dot(horizontal,step(reference,        south ? r2 : r1)),
+      dot(horizontal,step(reference + dz.y, south ? r3 : r2))
+    ));
+  } else
+  #endif
+  {
+    // Static offsets keep the nine reads independent. No implicit LOD or
+    // normalisation of integer texel centres in a divergent shadow branch.
+    shadow = dot(vertical,vec3(
+      ${['x', 'y', 'z'].map((axis, i) => `dot(horizontal, step(reference ${['- dz.y', '', '+ dz.y'][i]},vec3(
+        unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.x,row.${axis}),0)),
+        unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.y,row.${axis}),0)),
+        unpackRGBAToDepth(texelFetch(shadowMap,ivec2(col.z,row.${axis}),0))
+      )))`).join(',\n    ')}
+    ));
+  }
 `;
 
 export function filterSun(chunk: string): string {
