@@ -298,6 +298,19 @@ it.each(['tree-ginkgo','tree-apple','tree-mango','tree-plum'])(
   },
 );
 
+it('shades the shelf beneath a fan without dimming its tip or open side', () => {
+  const shade = (flex: number, side: number, shelter: number) =>
+    (1-THREE.MathUtils.smoothstep(flex,.033,.067))*(.5-side)*(1-.70*shelter);
+  for (const flex of [.022,.05,.067,.092]) {
+    const closed = shade(flex,-.5,0);
+    expect(closed).toBeLessThanOrEqual(1);
+    expect(closed).toBeGreaterThanOrEqual(0);
+    expect(shade(flex,.5,0)).toBe(0);
+    if (flex >= .067) expect(closed).toBe(0);
+  }
+  expect(shade(.033,-.5,0)).toBeGreaterThan(shade(.033,-.5,1));
+});
+
 it('opens the unoccluded sky above each leaf lobe even at maximum cover', () => {
   const shelter = (rise: number) => 1-THREE.MathUtils.smoothstep(rise,-.42,.68);
   expect(shelter(-1)).toBe(1);
@@ -578,9 +591,13 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(shader.fragmentShader).not.toContain('boughCover');
     const overlap = projection.indexOf('if (aLeafPaint.y < -1.5)');
     expect(overlap).toBeGreaterThan(projection.indexOf('float gap ='));
-    expect(projection.slice(overlap)).toContain(
-      'overhang = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex))*(1.-.28*gap);');
-    expect(projection.slice(overlap)).toContain('vTreeLight.x *= 1.-.45*overhang;');
+    expect(vertex).toContain('float gapLight = smoothstep(-.37,.37,flank)-.5;');
+    expect(projection.slice(dry,overlap)).toContain(
+      'float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));');
+    expect(projection.slice(overlap)).toMatch(
+      /overhang = lowLeaf\*\(1\.-\.28\*gap\);\s*} else {/);
+    expect(projection.slice(overlap)).toMatch(
+      /overhang = lowLeaf\*\(\.5-gapLight\)\*\(1\.-\.70\*shelter\);\s*}\s*vTreeLight\.x \*= 1\.-\.45\*overhang;/);
     expect(vertex).toContain('vBranch.w *= 1.-.44*overhang;');
     expect(vertex.indexOf('vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x)'))
       .toBeGreaterThan(vertex.indexOf('vLeafPaint.x -= .31*boughCover'));

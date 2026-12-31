@@ -171,7 +171,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 31 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 33 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -302,13 +302,19 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           float shelter = 1.-smoothstep(-.42,.68,aCrownAxis.y);
           boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)*shelter;
           vTreeLight.x *= 1.-.53*boughCover;
-          // A leaf on the top of a low fruit-tree lobe can still sit
-          // under the next tier. aFlex encodes squared rest height, even
-          // with wind off. Taper from 60% to 85% of the tree height.
+          // Offset the upper tier towards the closed side of each crown.
+          // The same opening drives the existing relief and skylight.
+          // Taper out by 85% of rest height even in still air.
+          float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));
           if (aLeafPaint.y < -1.5) {
-            overhang = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex))*(1.-.28*gap);
-            vTreeLight.x *= 1.-.45*overhang;
+            // Orchard shoulders share the existing gap response.
+            overhang = lowLeaf*(1.-.28*gap);
+          } else {
+            // Fans already have a shaded lip. Cast the upper fan onto
+            // the exposed shelf beneath it, fading on the underside.
+            overhang = lowLeaf*(.5-gapLight)*(1.-.70*shelter);
           }
+          vTreeLight.x *= 1.-.45*overhang;
         }
       }
       vPlanes *= vPlanes;
