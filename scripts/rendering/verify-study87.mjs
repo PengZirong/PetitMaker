@@ -173,6 +173,21 @@ export function verify87(context){
   const sun=checkSun({...context,hash},versions,repeated)
   const detail={...context,hash}
   const lenses=checkClose87(detail,versions)
+  // The six new views can see the upper ginkgo canopy. No street
+  // surface should change with R87's isolated vegetation shading.
+  for(const lens of lenses){
+    const image=r=>context.rgba('artifacts/visual-regression/'+probe+'lens/'+r+'/'+lens.name+'-hq')
+    const a=image(86),b=image(87)
+    let count=0,last=-1,peak=0
+    for(let y=0;y<720;y++)for(let x=0;x<1280;x++){
+      const i=y*5121+1+4*x
+      const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))
+      if(d){count++;last=y;peak=Math.max(peak,d)}
+    }
+    assert.equal(count>0,lens.changed)
+    assert(last<80,lens.name+' changed below the tree line')
+    lens.rgb={count,last,peak}
+  }
   const weather=checkWeather(detail,versions)
   const canopy=checkCanopy87(detail,versions)
   assert.deepEqual(canopy.warnings,[])

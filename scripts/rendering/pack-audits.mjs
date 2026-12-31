@@ -89,6 +89,11 @@ for(let n=single?end:58;n<=end;n++){
   if(existsSync(retry))collect(retry,/^[A-L](?:-bindings)?[.]json$/)
   for(const key of 'ABCDEFGHIJKL'){
     add('artifacts/judge'+n+'/'+key+'.json')
+    if(n===87){
+      add('artifacts/judge86/'+key+'.json')
+      add('artifacts/judge87/prior/'+key+'.json')
+      for(const version of [86,87])collect(join(base,'audit'+version),new RegExp('^'+key+'-(?:medium|side|player|focus)-hq[.]png$'))
+    }
     add(join(base,'audit-board'+n,key+'.json'))
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))

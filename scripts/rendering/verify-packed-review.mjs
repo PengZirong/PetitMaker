@@ -1675,6 +1675,28 @@ for(const row of report.list){
   assert(weight>0)
   score=Math.round(score*10/weight)/100
   assert.equal(score,row.score,key+' rating')
+  if(n===87){
+    const prior=read('judge87/prior/'+key),historical=read('judge86/'+key)
+    const rated=({scores})=>{
+      assert.equal(scores.length,9)
+      let sum=0,divisor=0
+      for(const [i,v] of scores.entries())if(v!==null){
+        assert(Number.isFinite(v)&&v>=0&&v<=10)
+        sum+=weights[i]*Math.round(100*v)
+        divisor+=weights[i]
+      }
+      assert(divisor>0)
+      return Math.round(10*sum/divisor)/100
+    }
+    assert.equal(rated(historical),row.previous)
+    assert(prior.note?.length>0)
+    const identical=row.data.map(x=>x.view).filter(view=>{
+      const sha=id=>digests.get('artifacts/visual-regression/audit'+id+'/'+key+'-'+view+'-hq.png')
+      assert(sha(86)&&sha(87))
+      return sha(86)===sha(87)
+    })
+    assert.deepEqual(row.paired,{scores:prior.scores,note:prior.note,repeated:rated(prior),identical})
+  }
   sum+=score
   assert.equal(row.classicChanged,0)
   const board=vis('audit-board'+n+'/'+key)

@@ -718,8 +718,21 @@ for(const key of selection){
     matches.map(x=>x.view+' '+x.classicPixels).join(' · ')+'。</p>'
   const count=Object.values(counts).reduce((x,y)=>x+y)
   const previous=n>52?rating(read(join(stage,'judge'+(n-1),key)).scores):null
-  list.push({key,name,count,score,previous,classicChanged,audit,perf,data,...review})
-  rows+=line(['<a href="#'+key+'">'+key+' · '+name+'</a>',count,previous?.toFixed(2)??'—','<b>'+score.toFixed(2)+'</b>',perf?.classic?.median.toFixed(1)??'—',perf?perf.a.toFixed(1):'—',perf?perf.b.toFixed(1):'—',perf?(perf.delta>0?'+':'')+perf.delta.toFixed(1)+'%':'—',data[0].calls.join(' → '),data[0].triangles.join(' → ')])
+  let paired,alignment=''
+  if(n===87){
+    const {scores,note}=read(join(stage,'judge87/prior',key))
+    const repeated=rating(scores)
+    const identical=data.filter(({view})=>{
+      const shot=id=>readFileSync(join(root,'audit'+id,key+'-'+view+'-hq.png'))
+      return shot(86).equals(shot(87))
+    }).map(d=>d.view)
+    assert.equal(typeof note,'string')
+    paired={scores,note,repeated,identical}
+    alignment='<p>R86 历史评分 '+previous.toFixed(2)+'。本轮同一评审看两版，R86 为 '+repeated.toFixed(2)+
+      '，R87 为 '+score.toFixed(2)+'。两版有 '+identical.length+' / '+data.length+' 张高清静帧逐字节相同。'+esc(note)+'</p>'
+  }
+  list.push({key,name,count,score,previous,classicChanged,audit,perf,data,...review,paired})
+  rows+=line(['<a href="#'+key+'">'+key+' · '+name+'</a>',count,previous?.toFixed(2)??'—',...(paired?[paired.repeated.toFixed(2)]:[]),'<b>'+score.toFixed(2)+'</b>',perf?.classic?.median.toFixed(1)??'—',perf?perf.a.toFixed(1):'—',perf?perf.b.toFixed(1):'—',perf?(perf.delta>0?'+':'')+perf.delta.toFixed(1)+'%':'—',data[0].calls.join(' → '),data[0].triangles.join(' → ')])
   const thumb=await sharp(board+'.png').jpeg({quality:91,chromaSubsampling:'4:4:4'}).toBuffer()
   const shot=join(root,'audit'+n,key+'-medium-hq')
   const clip=readFileSync(shot+'.mp4').toString('base64')
@@ -739,7 +752,7 @@ for(const key of selection){
   }
   const parts=review.scores.map((v,i)=>'<div>'+dims[i]+'<small> × '+weights[i]+'</small><strong>'+(v===null?'—':v.toFixed(1))+'</strong></div>').join('')
   cards+='<section id="'+key+'"><a class="back" href="#top">回到总表 ↑</a><h2>'+key+'　'+name+'　'+score.toFixed(2)+'</h2>'+
-    '<div class="strip">'+parts+'</div><figure><img loading="lazy" alt="'+name+'多机位对比，可点击放大" src="data:image/jpeg;base64,'+thumb.toString('base64')+'"></figure>'+
+    alignment+'<div class="strip">'+parts+'</div><figure><img loading="lazy" alt="'+name+'多机位对比，可点击放大" src="data:image/jpeg;base64,'+thumb.toString('base64')+'"></figure>'+
     '<p>点击图片切换原尺寸。转镜为确定时钟下采集的 8 帧，不能反映实时帧率。</p>'+
     paintNote+inventory+(n>=81?movies:'')+'<div class="body"><div>'+(n>=81?'':movies)+
     (perf?'<p>完整档同步读回（毫秒）<br>Classic　'+perf.classic.times.map(t=>t.toFixed(1)).join(' · ')+
@@ -754,7 +767,7 @@ const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="
 </style><main id="top"><small>PETITMAKER　/　R${n}　·　资产一致性复核</small><h1>原版、玩家实机与高清预览</h1>
 <p>已复评 ${list.length} 景，${list.filter(d=>d.score>=95).length} 景达到 95 分。九项独立目测评分按项目权重汇总，缺测项不计入分母。评分反映本轮内部判断。玩家图来自其他存档，仅供构图、光影和细节参考。后三列来自相同地图、相机矩阵、投影、时钟与分辨率。</p>
 <p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回'+list[0].perf.times.length+'次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
-<div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+prior+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+<div class="scroll"><table><thead><tr>${['场景','存档对象',...(n===87?['R86 历史','R86 同评审']:['上轮分数']),'本轮分数','Classic 耗时','R'+prior+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
 ${terrainNote}${bankNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})
 for(const pair of document.querySelectorAll('.compare')){
   const slider=pair.querySelector('input')
