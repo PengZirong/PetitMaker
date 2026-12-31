@@ -272,3 +272,39 @@ it('clips narrow swept trees only when a common plane rejects every sector', () 
     expect(mesh.count).toBe(16);
   }
 });
+
+it('rejects empty sector corners without losing wind reach, casters or edits at the lens', () => {
+  const { camera, mesh, group, groups, cull, draw, colour } = fixture();
+  // On the right plane the box corner (-1,-1) reaches inside, while
+  // neither extremum of the triangular crown does, even in the same sector.
+  const tree = new THREE.BufferGeometry();
+  tree.setAttribute('position', new THREE.Float32BufferAttribute([
+    -1,0,-.1, -.1,0,-1, -.1,.1,-.1, 1,1,1, 1,-1,1, 1,0,0,
+  ], 3));
+  const flex = new THREE.Float32BufferAttribute(new Float32Array(6),1);
+  tree.setAttribute('aFlex',flex);
+  tree.setAttribute('aLeafPaint',new THREE.Float32BufferAttribute(new Float32Array(18),3));
+  mesh.geometry = tree;
+  const half = Math.atan(1 / camera.projectionMatrix.elements[0]!);
+  const edge = 10*Math.tan(half) + 1.16/Math.cos(half);
+  writeMatrix(group,0,moved(edge));
+  const source = mesh.instanceMatrix.array.slice();
+  cull.draw(groups,camera,() => {
+    expect(mesh.count).toBe(16); // shadow pass still has every caster
+    expect(colour()).toHaveLength(4);
+  });
+  expect(mesh.count).toBe(16);
+  expect(mesh.instanceMatrix.array).toEqual(source);
+  camera.position.x = 1;
+  expect(draw()).toHaveLength(5);
+  camera.position.x = 0;
+  expect(draw()).toHaveLength(4);
+  flex.setX(0,.3);
+  flex.needsUpdate = true;
+  expect(draw()).toHaveLength(5);
+  tree.setAttribute('aFlex',new THREE.Float32BufferAttribute(new Float32Array(6),1));
+  expect(draw()).toHaveLength(4);
+  writeMatrix(group,0,moved(0));
+  expect(draw()).toHaveLength(5);
+  tree.dispose();
+});
