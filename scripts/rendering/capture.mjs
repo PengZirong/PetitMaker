@@ -43,7 +43,7 @@ district.L={
  side:{tx:-17,tz:56,azimuth:60,pitch:29,fov:36,distance:24}
 }
 // Supplemental close views are opt-in. Keep the scored camera lists intact.
-const closeViews=views.split(',').some(view=>['detail86','oblique86'].includes(view))
+const closeViews=views.split(',').some(view=>['detail86','oblique86','detail87','oblique87'].includes(view))
 if (closeViews) {
   const probes=JSON.parse(readFileSync(new URL('./close-views.json',import.meta.url),'utf8'))
   for(const [key,lenses] of Object.entries(probes))Object.assign(district[key]??={},lenses)
@@ -300,6 +300,7 @@ for(const map of maps){
    return {counts,meshes,strict,strictNormals}
  },{strict:!!process.env.STRICT_CATALOG,strictNormals:process.env.STRICT_NORMALS==='1'})
  if(views==='audit'||closeViews||inspectSource)data.inventory=await inventory()
+ if(closeViews&&(!data.inventory?.counts||!data.inventory.meshes))throw Error('Missing close-view inventory '+map+' '+view+' '+mode)
  if(inspectSource)surfaces.push(await page.evaluate(inspectSource,{phase:mode}))
  const compareControl=async(kind,reference)=>{
    for(const k of ['calls','triangles','matrix','projection']){
@@ -487,6 +488,7 @@ for(const map of maps){
    const {png:image,...replay}=await snapshot(1)
    if(replay.width!==1920 || replay.height!==1080 || JSON.stringify([replay.matrix,replay.projection])!==pose)throw Error('HD camera mismatch')
    if(views==='audit'||closeViews)replay.inventory=await inventory()
+   if(closeViews&&(!replay.inventory?.counts||!replay.inventory.meshes))throw Error('Missing close-view HD inventory '+map+' '+view+' '+mode)
    const folder=process.env.EXTRA_HD
    mkdirSync(folder,{recursive:true})
    const archive=folder+'/'+map+'-'+view+'-'+mode
