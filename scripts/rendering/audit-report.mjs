@@ -431,7 +431,7 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
-  if(n===76){
+  if(n===76||n===77){
     if(perf){
       const timed=read(timing)
       const rows=timed.intervals.map((parts,i)=>{
@@ -445,6 +445,29 @@ for(const key of selection){
       })
       audit.intervals=timed.intervals
       audit.work=timed.work
+      if(n===77){
+        const byOrder=(run,label)=>{
+          const [before,after]=run.series
+          assert.equal(run.order.length,2*before.length)
+          const changes=before.map((a,i)=>100*(after[i]/a-1))
+          const group=first=>changes.filter((_,i)=>run.order[2*i]===first)
+          const mid=values=>{
+            assert(values.length>0&&values.length%2===0)
+            const xs=values.slice().sort((a,b)=>a-b)
+            return (xs[xs.length/2-1]+xs[xs.length/2])/2
+          }
+          const stats={pairs:changes.length,median:mid(changes),oldFirst:mid(group(n-1)),newFirst:mid(group(n))}
+          return {label,...stats}
+        }
+        audit.order=[byOrder(timed,'首测')]
+        if(perf.reverse)audit.order.push(byOrder(perf.reverse,'复测'))
+        const groupRows=audit.order.map(({label,pairs,median,oldFirst,newFirst})=>
+          line([label,pairs,...[median,oldFirst,newFirst].map(v=>(v>0?'+':'')+v.toFixed(2)+'%')]))
+        paintNote+='<details><summary>先画哪一版会影响判断吗</summary>'+
+          '<p>每对分别计算 R77 相对 R76 的耗时变化，再取中位数。总表先取两版各自的中位数再计算变化，两种算法的结果可能不同。按顺序拆开后只有 4 或 6 对，供辨别波动。</p>'+
+          '<div class="scroll"><table><thead><tr><th>批次</th><th>对数</th><th>全部</th><th>先画 R76</th><th>先画 R77</th></tr></thead><tbody>'+
+          groupRows.join('')+'</tbody></table></div></details>'
+      }
       const counts=timed.work.map((w,i)=>{
         assert.equal(w.calls,timed.calls[i])
         assert.equal(w.triangles,timed.triangles[i])
@@ -453,7 +476,7 @@ for(const key of selection){
       paintNote+='<details><summary>计时后复查一帧的 WebGL 调用</summary><p>固定时钟和机位，每版额外绘制一帧。绘制总数含最终输出，与常规场景绘制统计分开。逐字节比较该帧与计时前的 PNG。</p><div class="scroll"><table><thead><tr><th>版本</th><th>绘制</th><th>太阳阴影</th><th>缓冲区拷贝</th><th>局部上传</th><th>整块上传</th><th>纹理写入</th><th>PNG</th></tr></thead><tbody>'+counts.join('')+'</tbody></table></div></details>'
       paintNote+='<details><summary>指令提交与剩余同步耗时</summary><p>中位毫秒。提交阶段可能包含驱动等待，读回阶段包含尚未完成的工作。两个中位数不能直接相加，也不能据此推算硬件 GPU 耗时。</p><table><thead><tr><th>版本</th><th>绘制提交</th><th>同步读回</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></details>'
     }
-    const dir=join(root,'trials76')
+    const dir=join(root,'trials'+n)
     const inputs=read(join(dir,'source','summary')).find(s=>s.key===key)
     assert.equal(inputs.sha,evidence[0].versions[1])
     assert(inputs.identical&&inputs.extra.length===0)
@@ -470,16 +493,50 @@ for(const key of selection){
       '<p>按存档逐格检查平地。草地 '+ground.checked.grass+' 格，沙地 '+ground.checked.sand+' 格，每格两个三角形的顶点位置和底色均匹配。另在内存中对调一对草沙样本，两版都检出了两处错色。</p>'+
       '<p>本项未覆盖海面 '+ground.omitted.sea+' 格、外缘 '+ground.omitted.rim+' 格、交界或边缘 '+ground.omitted.edgeOrTransition+' 格、带地形或切角的区域 '+ground.omitted.terrainOrCut+' 格。检查的是底色，受光、岸色混合和道路铺装会改变屏幕颜色。</p>'+
       '<p>按存档重建已验证 '+slabs+' 批完全埋在山体下的底板、'+beds+' 批圆角水底。高清仍使用专用的光照和树叶着色，并在岸边混合原始地表色。这些差异保留在报告中。</p></details>'
-    audit.highlights=read(join(stage,'catalog-audit','highlights-R76')).filter(r=>r.lens[0]===key)
+    audit.highlights=read(join(stage,'catalog-audit','highlights-R'+n)).filter(r=>r.lens[0]===key)
     if(audit.highlights.length){
       const tab=audit.highlights.map(({label,shots,lens,rect})=>{
         assert.deepEqual(shots.slice(-2).map(s=>s.sha),evidence[0].versions)
         return line([label+' · '+lens+'<br>'+rect.join(', '),...shots.map(s=>s.nearPct.toFixed(2)+'%<br>'+s.sd.toFixed(2))])
       }).join('')
       paintNote+='<h3>亮色区域</h3><p>上行显示红通道达到 254 或 255 的占比，下行显示亮度标准差（0.2126 R + 0.7152 G + 0.0722 B）。两项均不直接计分。</p>'+
-        '<div class="scroll"><table><thead><tr><th>样区</th><th>Classic</th><th>R74</th><th>R75</th><th>R76</th></tr></thead><tbody>'+tab+'</tbody></table></div>'
+        '<div class="scroll"><table><thead><tr><th>样区</th><th>Classic</th><th>R74</th><th>R'+(n-1)+'</th><th>R'+n+'</th></tr></thead><tbody>'+tab+'</tbody></table></div>'
     }
-    if('EBCG'.includes(key)){
+    if(n===77){
+      const margin=read(join(dir,'source','margin')).results.find(r=>r.key===key)
+      assert.equal(margin.capture,ground.capture)
+      assert.deepEqual(margin.coverage,{...ground.omitted,flat:ground.checked.grass+ground.checked.sand})
+      assert(margin.passes.every(p=>p.wrong===0&&p.control.rejected===2))
+      audit.margin=margin
+      const batches=margin.passes.map((p,i)=>line([i?'高清':'Classic',p.cells,p.triangles,p.splitRims,p.slopeCells,p.riverCuts,p.buried,p.wrong])).join('')
+      paintNote+='<details open><summary>补查全图底板和边界分色</summary>'+
+        '<p>逐格重建地面、岸壁和海底。按位置核对底色，单列完全被挡住的底板。对调同一格两个分区的颜色，两版均检出两处错色。此项不包括山体上层、地图之外的海框和着色后的颜色。</p>'+
+        '<div class="scroll"><table><thead><tr><th>模式</th><th>格数</th><th>三角形</th><th>分色格</th><th>沙坡格</th><th>水面切割格</th><th>埋藏略过</th><th>异常</th></tr></thead><tbody>'+
+        batches+'</tbody></table></div></details>'
+      const shore=read(join(dir,'shore')).filter(x=>x.id.startsWith(key+'-'))
+      assert.deepEqual(shore.map(x=>x.id),evidence.map(e=>key+'-'+e.view))
+      for(const row of shore)assert.deepEqual(row.shots.slice(1).map(s=>s.sha),evidence[0].versions)
+      audit.shore=shore
+      const tab=shore.map(({id,all,region})=>line([id,all.rgb,all.strong,all.peak,
+        region?region.name+' '+region.rgb+' / '+region.pixels:'—'])).join('')
+      paintNote+='<details open><summary>同机位像素变化 · R76 与 R77</summary>'+
+        '<p>逐像素比较 1280 × 720 原图。像素数用于检查变化范围，不直接计分。最后一列为指定区域内不同像素数与总数。</p>'+
+        '<div class="scroll"><table><thead><tr><th>画面</th><th>RGB 有变化</th><th>通道差超过 6</th><th>最大差值</th><th>局部检查</th></tr></thead><tbody>'+
+        tab+'</tbody></table></div></details>'
+    }
+    if(n===77&&'HECBG'.includes(key)){
+      const trial=read(join(dir,'offset','results')).find(r=>r.key===key)
+      const [control,test]=trial.results
+      assert.equal(control.sha,evidence[0].versions[0])
+      assert.equal(test.hash,control.hash)
+      assert.equal(test.changed,0)
+      audit.trials=[trial]
+      paintNote+='<details open><summary>独立试验 · 太阳阴影的九次采样</summary>'+
+        '<p>R76 '+control.median.toFixed(1)+' 毫秒，固定偏移候选 '+test.median.toFixed(1)+' 毫秒，变化 '+
+        test.pct.toFixed(2)+'%，较快 '+test.wins+'/8 次。中景 PNG 完全相同。候选提交 '+test.sha.slice(0,8)+
+        '，独立计时不计入上表。</p></details>'
+    }
+    if(n===76&&'EBCG'.includes(key)){
       audit.trials=['fog','edge'].map(k=>read(join(dir,k,'results')).find(r=>r.key===key))
       const tab=audit.trials.map(({results:[control,test]})=>{
         assert.equal(control.sha,evidence[0].versions[0])
@@ -487,7 +544,7 @@ for(const key of selection){
       }).join('')
       paintNote+='<details><summary>独立性能试验</summary><p>分两批测试，每批单独采集 R75。两候选均未合入。</p><div class="scroll"><table><thead><tr><th>试验</th><th>R75 毫秒</th><th>候选毫秒</th><th>耗时变化</th><th>较快次数</th><th>差异像素</th></tr></thead><tbody>'+tab+'</tbody></table></div></details>'
     }
-    if(key==='I'){
+    if(n===76&&key==='I'){
       const fire=read(join(dir,'fire','results'))
       assert(fire.checks.complete&&fire.checks.frames===12)
       const tab=['hq','night'].flatMap(mode=>['grassNear','logFront','controlGrass'].map((region,i)=>{

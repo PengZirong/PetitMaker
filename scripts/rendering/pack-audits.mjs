@@ -93,7 +93,7 @@ for(let n=single?end:58;n<=end;n++){
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
-    if(n===76){
+    if(n===76||n===77){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
       assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2,key+' reverse run')
@@ -161,33 +161,33 @@ for(let n=single?end:58;n<=end;n++){
     }
     assert.equal(seen.size,96)
   }
-  if(n===76){
-    const dir=join(base,'trials76')
+  if(n===76||n===77){
+    const dir=join(base,'trials'+n)
     const load=p=>JSON.parse(readFileSync(p+'.json'))
     const verify=(file,digest)=>{
       assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex'),digest,file)
       add(file)
     }
-    const ramps=load('artifacts/catalog-audit/highlight-ramp-R76')
+    const ramps=load('artifacts/catalog-audit/highlight-ramp-R'+n)
     assert.equal(ramps.length,16)
     for(const r of ramps){
       assert.equal(r.ramps,12)
       assert(r.error<=1&&!r.reversed&&!r.below)
       assert.equal(r.changed>0,r.hdr&&r.variant==='day')
     }
-    add('artifacts/catalog-audit/highlight-ramp-R76.json')
-    const highlights=load('artifacts/catalog-audit/highlights-R76')
+    add('artifacts/catalog-audit/highlight-ramp-R'+n+'.json')
+    const highlights=load('artifacts/catalog-audit/highlights-R'+n)
     assert.equal(highlights.length,8)
     for(const row of highlights){
       assert.equal(row.shots.length,4)
       for(const [i,r] of row.shots.entries()){
         assert(r.near>=r.red&&r.near<=r.n)
-        const stem=join(base,'audit'+[51,74,75,76][i],row.lens+'-'+r.mode)
+        const stem=join(base,'audit'+[51,74,n-1,n][i],row.lens+'-'+r.mode)
         assert.equal(load(stem).sha,r.sha)
         verify(stem+'.png',r.hash)
       }
     }
-    add('artifacts/catalog-audit/highlights-R76.json')
+    add('artifacts/catalog-audit/highlights-R'+n+'.json')
     const summary=load(join(dir,'source','summary'))
     assert.deepEqual(summary.map(row=>row.key),[...'ABCDEFGHIJKL'])
     const local=load(join(dir,'source','local'))
@@ -210,36 +210,90 @@ for(let n=single?end:58;n<=end;n++){
     for(const row of summary){
       const {surfaces,sha,identical}=load(join(dir,'source',row.key+'-sources'))
       assert.equal(sha,row.sha)
-      assert.equal(sha,load(join(base,'audit76',row.key+'-medium-hq')).sha)
+      assert.equal(sha,load(join(base,'audit'+n,row.key+'-medium-hq')).sha)
       assert.deepEqual(surfaces.map(s=>s.phase),['baseline','classic','hq','restored'])
       assert.deepEqual(surfaces.map(s=>s.summary),row.phases)
       assert(identical&&row.identical&&!row.extra.length)
       assert.deepEqual(surfaces.flatMap(s=>s.review).sort(),row.resolved.map(r=>r.note).sort())
       for(const s of surfaces)assert.deepEqual(s.errors,[])
     }
-    for(const name of ['edge','fog']){
-      const trial=join(dir,name)
+    if(n===77){
+      const margin=load(join(dir,'source','margin'))
+      assert.deepEqual(margin.palette,{grass:'#b1e291',sand:'#ffe793',rim:'#f7c68c',floor:'#3f9ec9'})
+      assert.deepEqual(margin.results.map(r=>r.key),summary.map(r=>r.key))
+      for(const [i,r] of margin.results.entries()){
+        const flat=local.results[i]
+        for(const field of ['key','sha','save','capture','width','height','total'])assert.equal(r[field],flat[field])
+        assert.deepEqual(r.coverage,{...flat.omitted,flat:flat.checked.grass+flat.checked.sand})
+        assert.deepEqual(r.passes.map(p=>p.phases),flat.passes.map(p=>p.phases))
+        for(const [j,p] of r.passes.entries()){
+          assert.equal(p.batches,flat.passes[j].batches)
+          assert.equal(p.cells,flat.total)
+          assert.equal(p.wrong,0)
+          assert.equal(p.control.rejected,2)
+          assert.equal(Object.values(p.faces).reduce((a,b)=>a+b,0),p.triangles)
+          assert.equal(Object.values(p.corners).reduce((a,b)=>a+b,0),3*p.triangles)
+        }
+      }
+      const shore=load(join(dir,'shore'))
+      const seen=new Set()
+      for(const {id,shots,region} of shore){
+        seen.add(id)
+        assert.equal(shots.length,3)
+        for(const [i,shot] of shots.entries()){
+          const path=join(base,'audit'+[51,76,77][i],id+'-'+(i?'hq':'classic'))
+          assert.equal(shot.sha,load(path).sha)
+          if(region)verify(path+'.png',shot.hash)
+        }
+        if(id==='L-side'||id==='D-player')assert.equal(region.rgb,0)
+      }
+      assert.equal(seen.size,32)
+      assert.equal(shore.filter(r=>r.region).length,4)
+      const trial=join(dir,'offset')
       const results=load(join(trial,'results'))
-      assert.deepEqual(results.map(r=>r.key),[...'EBCG'])
+      const textures=load(join(trial,'offsets'))
+      assert.equal(textures.length,6)
+      for(const [i,r] of textures.entries()){
+        const span=1024<<Math.floor(i/2)
+        assert.deepEqual([r.w,r.h],i%2?[4,span]:[span,4])
+        assert.equal(r.cells,(r.w+1)*(r.h+1))
+        assert.equal(r.mismatches,0)
+      }
+      assert.deepEqual(results.map(r=>r.key),[...'HECBG'])
       for(const {key,results:shots} of results){
-        const raw=load(join(trial,'audit-pairs76',key))
+        const raw=load(join(trial,'audit-pairs77',key))
+        checkPairWork(raw,raw,8)
         assert.deepEqual(shots.map(x=>x.sha),raw.sha)
-        assert.deepEqual(raw.sha.map(x=>x.slice(0,8)),['32c784c4',name==='fog'?'5cbf6bee':'a0519b55'])
+        assert.deepEqual(raw.sha.map(x=>x.slice(0,8)),['b3a9a5f7','8b670736'])
         assert.deepEqual(shots.map(x=>x.median),raw.medians)
         assert(shots.every(x=>x.hash===shots[0].hash&&x.changed===0))
-        // All trial and control PNGs are identical. Preserve just one
-        // archive entry for each view, with the independent metadata.
-        const file=key+'-medium-hq.png'
-        verify(join(base,'audit75',file),shots[0].hash)
+        verify(join(base,'audit76',key+'-medium-hq.png'),shots[0].hash)
       }
-    }
-    const fire=load(join(dir,'fire','results'))
-    assert(fire.checks.complete&&fire.frames.length===12)
-    for(const f of fire.frames){
-      const path=join(dir,'fire',f.name)
-      assert.equal(f.sha,load(path).sha)
-      verify(path+'.png',f.pngSHA256)
-      verify(path+'.json',f.metadataSHA256)
+    }else{
+      for(const name of ['edge','fog']){
+        const trial=join(dir,name)
+        const results=load(join(trial,'results'))
+        assert.deepEqual(results.map(r=>r.key),[...'EBCG'])
+        for(const {key,results:shots} of results){
+          const raw=load(join(trial,'audit-pairs76',key))
+          assert.deepEqual(shots.map(x=>x.sha),raw.sha)
+          assert.deepEqual(raw.sha.map(x=>x.slice(0,8)),['32c784c4',name==='fog'?'5cbf6bee':'a0519b55'])
+          assert.deepEqual(shots.map(x=>x.median),raw.medians)
+          assert(shots.every(x=>x.hash===shots[0].hash&&x.changed===0))
+          // All trial and control PNGs are identical. Preserve just one
+          // archive entry for each view, with the independent metadata.
+          const file=key+'-medium-hq.png'
+          verify(join(base,'audit75',file),shots[0].hash)
+        }
+      }
+      const fire=load(join(dir,'fire','results'))
+      assert(fire.checks.complete&&fire.frames.length===12)
+      for(const f of fire.frames){
+        const path=join(dir,'fire',f.name)
+        assert.equal(f.sha,load(path).sha)
+        verify(path+'.png',f.pngSHA256)
+        verify(path+'.json',f.metadataSHA256)
+      }
     }
     collect(dir,/\.(json|patch)$/)
   }
@@ -464,6 +518,11 @@ for(let n=single?end:58;n<=end;n++){
   collect(join(base,'audit'+n),/\.json$/)
 }
 const stem='artifacts/PetitMaker-'+(single?'':'R58-')+'R'+end+'-data'
+if(single&&end===77){
+  const tool=stem+'-verify.mjs'
+  writeFileSync(tool,readFileSync(new URL('./verify-packed-review.mjs',import.meta.url)))
+  add(tool)
+}
 const entries=[...files].sort()
 writeFileSync(stem+'.sha256',entries.map(file=>createHash('sha256').update(readFileSync(file)).digest('hex')+'  '+file+'\n').join(''))
 // Build afresh to avoid stale entries if a source was removed on a rerun.
