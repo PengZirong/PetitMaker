@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
+import {createHash} from 'node:crypto'
 import sharp from 'sharp'
 import {auditPrograms} from './audit-programs.mjs'
 import {compare as compareRoads} from './audit-road-bindings.mjs'
@@ -699,11 +700,23 @@ for(const key of selection){
   const clip=readFileSync(shot+'.mp4').toString('base64')
   const track=read(shot+'-video')
   assert.equal(track.frames.length,8)
+  const video=(src,label)=>'<div><b>'+label+'</b><video aria-label="'+label+'" controls muted playsinline preload="none" src="data:video/mp4;base64,'+src+'"></video></div>'
+  let movies=video(clip,'R'+n)
+  if(n>=81){
+    const previousShot=join(root,'audit'+prior,key+'-medium-hq')
+    const earlier=read(previousShot+'-video')
+    for(const field of ['map','view','mode','width','height','fps','seconds','sweep','frames'])assert.deepEqual(track[field],earlier[field],key+' movie '+field)
+    assert.equal(track.fps,4)
+    const older=readFileSync(previousShot+'.mp4').toString('base64')
+    list.at(-1).movieHashes=[older,clip].map(src=>createHash('sha256').update(src,'base64').digest('hex'))
+    movies='<div class="compare"><div class="movies">'+video(older,'R'+prior+' 高清')+video(clip,'R'+n+' 高清')+'</div>'+
+      '<label>两版逐帧对照 <input type="range" min="0" max="7" value="0" step="1" aria-label="'+name+'两版转镜帧"><output>1 / 8</output></label></div>'
+  }
   const parts=review.scores.map((v,i)=>'<div>'+dims[i]+'<small> × '+weights[i]+'</small><strong>'+(v===null?'—':v.toFixed(1))+'</strong></div>').join('')
   cards+='<section id="'+key+'"><a class="back" href="#top">回到总表 ↑</a><h2>'+key+'　'+name+'　'+score.toFixed(2)+'</h2>'+
     '<div class="strip">'+parts+'</div><figure><img loading="lazy" alt="'+name+'多机位对比，可点击放大" src="data:image/jpeg;base64,'+thumb.toString('base64')+'"></figure>'+
     '<p>点击图片切换原尺寸。转镜为确定时钟下采集的 8 帧，不能反映实时帧率。</p>'+
-    paintNote+inventory+'<div class="body"><div><video controls playsinline preload="none" src="data:video/mp4;base64,'+clip+'"></video>'+
+    paintNote+inventory+(n>=81?movies:'')+'<div class="body"><div>'+(n>=81?'':movies)+
     (perf?'<p>完整档同步读回（毫秒）<br>Classic　'+perf.classic.times.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+prior+'　'+perf.previousTimes.map(t=>t.toFixed(1)).join(' · ')+
     '<br>R'+n+'　'+perf.times.map(t=>t.toFixed(1)).join(' · ')+'<br>平均 '+perf.fps.toFixed(3)+' FPS　P95 / P99　'+perf.p95.toFixed(1)+' / '+perf.p99.toFixed(1)+' 毫秒<br>与上版同轮对照，'+perf.wins+' 次更快</p>':'')+
@@ -712,11 +725,31 @@ for(const key of selection){
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PetitMaker · R${n} 原资产复核</title><style>
 *{box-sizing:border-box}html{background:#e8efeb;color:#18332d;font-family:system-ui,"Noto Sans CJK SC",sans-serif}body{max-width:1720px;margin:auto;padding:2.8vw}table{width:100%;border-collapse:collapse;background:#fff}td,th{text-align:right;padding:10px 14px;border-bottom:1px solid #d8e3df;white-space:nowrap}th,figure{background:#102723;color:#fff}td:first-child,th:first-child{text-align:left}a{color:#097462;text-decoration:none}p,li{line-height:1.65}li{margin-bottom:7px}section{margin:48px auto;padding:2vw;background:#fff}h1,h2{letter-spacing:.02em}h3{font-weight:600}.back{float:right}figure,.scroll{overflow:auto;margin:0}img,video{display:block;width:100%}img{cursor:zoom-in}img.zoom{width:auto;max-width:none;cursor:zoom-out}.strip{display:flex;gap:16px;flex-wrap:wrap;margin:18px auto}.strip div{flex:1;white-space:nowrap}small{color:#597369}strong{display:block;font-size:1.45rem}.body{display:grid;grid-template-columns:39% auto;gap:2vw}.body>ul{margin-top:0}details{padding:14px;background:#f3f7f4;margin:14px 0 24px}summary{cursor:pointer;color:#17624b}video{background:#122c27;aspect-ratio:16/9}@media(max-width:820px){.body{display:block}section{padding:16px}h1{font-size:1.6rem}.strip div{flex:1 1 27%;font-size:.77rem}}
+.compare{margin:20px auto;background:#102723;color:white;padding:16px}.movies{display:grid;grid-template-columns:1fr 1fr;gap:12px}.compare label{display:flex;align-items:center;gap:8px;margin-top:14px}.compare input{flex:1;accent-color:#b2e5ac}.compare output{min-width:45px}.movies b{display:block;margin-bottom:6px}@media(max-width:700px){.movies{grid-template-columns:1fr}}
 </style><main id="top"><small>PETITMAKER　/　R${n}　·　资产一致性复核</small><h1>原版、玩家实机与高清预览</h1>
 <p>已复评 ${list.length} 景，${list.filter(d=>d.score>=95).length} 景达到 95 分。九项独立目测评分按项目权重汇总，缺测项不计入分母。评分反映本轮内部判断。玩家图来自其他存档，仅供构图、光影和细节参考。后三列来自相同地图、相机矩阵、投影、时钟与分辨率。</p>
 <p>完整档 · 1280 × 720 · Chromium / SwiftShader 软件渲染。耗时单位为毫秒。${process.env.PRELIMINARY?'独占计时尚未完成。':'每版预热后轮换顺序，同步读回'+list[0].perf.times.length+'次中景，表内取中位数。高清交替结束后，同机位切回 Classic 再预热和计时。样本较少，P95 与 P99 均为最大样本，无法推断硬件 GPU 帧率。'}</p>
 <div class="scroll"><table><thead><tr>${['场景','存档对象','上轮分数','本轮分数','Classic 耗时','R'+prior+' 耗时','R'+n+' 耗时','耗时变化','绘制调用','三角形'].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-${terrainNote}${bankNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})</script></html>`
+${terrainNote}${bankNote}${cards}</main><script>document.addEventListener('click',e=>{if(e.target.tagName==='IMG')e.target.classList.toggle('zoom')})
+for(const pair of document.querySelectorAll('.compare')){
+  const slider=pair.querySelector('input')
+  slider.addEventListener('input',()=>{
+    const frame=slider.valueAsNumber
+    pair.querySelector('output').textContent=(frame+1)+' / 8'
+    for(const clip of pair.querySelectorAll('video')){
+      clip.pause()
+      // Seek inside the selected sample so rounding at a boundary
+      // cannot show a neighbouring frame on one of the two players.
+      const seek=()=>{clip.currentTime=(slider.valueAsNumber+.5)/4}
+      if(clip.readyState)seek()
+      else{
+        clip.addEventListener('loadedmetadata',seek,{once:true})
+        if(clip.preload==='none'){clip.preload='auto';clip.load()}
+      }
+    }
+  })
+}
+</script></html>`
 const target=join(stage,'PetitMaker-R'+n+(process.env.PRELIMINARY?'-progress':'-review'))
 writeFileSync(target+'.json',JSON.stringify({weights,dims,terrain,banks,optics,list},null,2))
 writeFileSync(target+'.html',html)
