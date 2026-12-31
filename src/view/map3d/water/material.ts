@@ -594,7 +594,8 @@ if (uWaterFlags.z > .5) {
   // Each streamline carries a distinct discharge. Fix its phase to
   // the lip so the forward arc cannot stretch a streak across a seam.
   float surge = smoothstep(.14,.88,vPulse.x);
-  float stream = sqrt(max(0.,h)+.041) * (4.14+1.17*spacing) + past*.63 - t*3.9 + offset;
+  float descent = sqrt(max(0.,h)+.041);
+  float stream = descent * (4.14+1.17*spacing) + past*.63 - t*3.9 + offset;
   float ribbon = meadowNoise(vec2(along*1.28 + offset*2.54, offset*1.4));
   float shear = .14*sin(2.7*along+offset*5.) * min(1.,h);
   float curtain = meadowNoise(vec2((along+shear)*3.65+offset,stream*.44));
@@ -651,6 +652,18 @@ if (uWaterFlags.z > .5) {
   froth += foldMix*(.029+.141*silk)*bend;
   sheet *= .82+.23*sheetSeed+.17*curtain;
   sheet = mix(sheet,light*vec3(.63,.928,1.08),froth);
+  // A recessed jet is swept forward to meet its neighbour. Where it
+  // runs beyond a free jet, carry diffuse spray through that fold into
+  // the gaps between the bright threads. Leave the landing untouched.
+  if (rim > 0. && air < .28 && froth < .08) {
+    // Envelope from fall-profile and cascade: crown + (reach-crown)
+    // times the flight fraction. Descent is at least .7825*t^2 of
+    // the drop, so .46*1.28/sqrt(.7825) < .67 even on the fastest arc.
+    float freeRun = .04+.49*(.11+.204*vPulse.x)+.67*(.06+.626*vPulse.x)*descent;
+    float swept = smoothstep(.005,.081,past-freeRun);
+    float gaps = (1.-smoothstep(.025,.08,froth))*(1.-smoothstep(.06,.28,air));
+    air += .39*rim*surge*swept*gaps*(1.-air);
+  }
   // A translucent backing lies behind the brighter, scalloped fronts.
   sheet = mix(sheet,litWater*vec3(.43,.75,.73),air*(.36+.29*pocket));
   float bubbles = foot*mix(.55+.24*scallop*fine+.21*surge,.86+.11*scallop,rim);
