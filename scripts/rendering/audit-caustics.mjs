@@ -19,9 +19,15 @@ const candidate = extract(current, 'vec2 riverSite(').replace('vec2 id =', 'visi
 assert(candidate.includes('visits++'))
 // Exercise the real post-Lambert bodies independently of the game's lighting.
 const direction = readFileSync('src/view/map3d/render-profiles/daylight.ts', 'utf8').match(/direction: \[([^\]]+)\]/)[1]
+const coords = readFileSync('src/view/map3d/geometry/coords.ts', 'utf8')
+const recess = coords.match(/export const WATER_RECESS\s*=\s*(\d+\.\d+);/)?.[1]
+assert(recess, 'Expected the shared water recess in world coordinates')
 function block(name) {
   const code = current.split('const ' + name + ' = /* glsl */ `')[1].split('\n`;')[0]
-  return code.replace("${daylight.direction.join(',')}", direction)
+  const glsl = code.replaceAll("${daylight.direction.join(',')}", direction)
+    .replaceAll('${WATER_RECESS}', recess)
+  assert(!glsl.includes('${'), 'Unresolved shader expression in ' + name)
+  return glsl
 }
 const optics = ['spillColour','bedFunctions','water','fall'].map(block)
 // If a larger support is introduced, review the pruning rule and the thresholds below.
