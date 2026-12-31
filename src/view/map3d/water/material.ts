@@ -459,7 +459,6 @@ if (uWaterFlags.x > .5) {
         float waveTip = 1.-smoothstep((.074+.051*group)*curlWidth,(.314+.125*group)*curlWidth+aa,gap);
         float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
         float bubbles = mix(.11+.32*lace,.65,bubbleNet);
-        float breakerFoam = max(.95*waveTip,wake*bubbles)*(.13+.87*crestLight);
         // A narrowing line between adjacent returning tongues.
         float shoreLip = waveCoast-.78-.28*ebb-.32*grad.y;
         float ribbonWidth = .49+.72*lace+.17*ebb;
@@ -472,6 +471,15 @@ if (uWaterFlags.x > .5) {
                           1.-smoothstep(.21,1.52,abs(signedGap-.35)));
         float raft = 0.;
         if (group > 0. && (nearBeach < 1.48 || apron > 0.)) raft = group*foamRaft(p,t,footprint);
+        // Water drains through the face of an offshore curl where the
+        // counter-current pulls the bubbles apart. Keep the cell walls
+        // bright and thin the margins first. Use the same tip coverage
+        // in the distant glint so it cannot refill the openings.
+        float counter = smoothstep(-.56,.78,ebb-.42*grad.x);
+        float drain = smoothstep(1.48,2.42,nearBeach)*swellDetail
+          * (.23+.57*counter)*(1.-max(raft,bubbleNet));
+        waveTip *= 1.-drain*(1.-.29*waveTip);
+        float breakerFoam = max(.95*waveTip,wake*bubbles)*(.13+.87*crestLight);
         // The outermost fork ends before 1.48, even with maximum
         // gradient and blur: .641+.09+.35+.082*.743+.107+.21 < 1.46.
         if (nearBeach < 1.48) {
