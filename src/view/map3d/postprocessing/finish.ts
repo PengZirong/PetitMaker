@@ -91,8 +91,13 @@ uniform bool uNative, uHighlights;
 // after ambient occlusion, glow and exposure have contributed.
 vec3 daylightHighlights(vec3 rgb) {
   if (!uHighlights) return rgb;
-  const float knee = .76;
-  const float span = 1.-knee;
+  // Raise the knee when two channels are bright, so a single hot
+  // channel cannot weaken its own roll-off. The median is continuous
+  // across hue changes. Below the knee all gradients remain untouched.
+  float paired = max(min(rgb.r,rgb.g),min(max(rgb.r,rgb.g),rgb.b));
+  float knee = mix(.76,.968,smoothstep(.53,.81,paired));
+  // Leave half an sRGB code value of headroom for quantization.
+  float span = .994-knee;
   vec3 high = max(rgb-knee,vec3(0.));
   return min(rgb,vec3(knee)) + span * high / (span + high);
 }
