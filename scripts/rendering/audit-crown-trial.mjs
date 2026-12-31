@@ -31,7 +31,9 @@ function metrics(data,[x0,y0,x1,y1]){
 
 const results=[]
 let reference
-for(const label of ['69','70-facets','70']){
+const end=Number(process.argv[2]||70)
+assert(end===70||end===72)
+for(const label of (end===70?['69','70-facets','70']:['70','71','72'])){
   const prefix=join(root,'visual-regression','audit'+label,'C-player-hq')
   const meta=JSON.parse(readFileSync(prefix+'.json'))
   reference??=meta
@@ -47,4 +49,4 @@ for(const label of ['69','70-facets','70']){
     fruitContrast:Math.abs(regions.left.mean-regions.right.mean)})
   console.log(label,regions.ginkgo.jumpPercent,regions.ginkgo.saturation,results.at(-1).fruitContrast)
 }
-writeFileSync(join(root,'catalog-audit','crown-trial-R70.json'),JSON.stringify({windows,results},null,2))
+writeFileSync(join(root,'catalog-audit','crown-trial-R'+end+'.json'),JSON.stringify({windows,results},null,2))

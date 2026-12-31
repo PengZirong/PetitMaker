@@ -345,7 +345,19 @@ for(const map of maps){
    if(s.profile.remodel===false){
      for(const [key,group] of s.instances.groups){
        if(!key.startsWith('m:tree-')||!group.mesh.count)continue
-       if(layer.catalog.get(group.geo)!==group.mesh.geometry)throw Error('Catalog tree missing: '+key)
+       const entry=layer.catalog.get(group.geo)
+       const geometry=entry?.isBufferGeometry?entry:entry?.geometry
+       if(!geometry||geometry!==group.mesh.geometry)throw Error('Catalog tree missing: '+key)
+       // Since R71 the cache also records whether the needle and blossom
+       // selectors vanish. Verify that decision against the live streams.
+       if(!entry.isBufferGeometry){
+         const paint=geometry.getAttribute('aLeafPaint'),light=geometry.getAttribute('aTreeLight')
+         if(!paint?.count||paint.count!==light?.count)throw Error('Invalid tree masks: '+key)
+         let plain=true
+         for(let i=0;i<paint.count;i++)if(!(paint.getY(i)<=0)||light.getY(i)!==0){plain=false;break}
+         const mats=plain?[layer.broadleafMat,layer.broadleafSolid]:[layer.catalogMat,layer.catalogSolid]
+         if(entry.broadleaf!==plain||!mats.includes(group.mesh.material))throw Error('Inconsistent tree program: '+key)
+       }
      }
      return
    }

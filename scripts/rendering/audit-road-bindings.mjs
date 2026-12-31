@@ -116,6 +116,23 @@ export default async function inspect() {
       else if (alpha>0 && alpha<1) partial++
       else if (alpha!==0) errors.push(id+': invalid coverage')
     }
+    // Integrate the piecewise-linear vertex alpha on the horizontal plane.
+    // This counts overlapping triangles separately. It deliberately excludes
+    // the artwork alpha and the fragment shader's subsequent edge modulation.
+    let area=0, weighted=0
+    for(let j=0;j<g.index.count;j+=3){
+      const a=g.index.getX(j), b=g.index.getX(j+1), c=g.index.getX(j+2)
+      const x=position.getX(a), z=position.getZ(a)
+      const triangle=.5*Math.abs((position.getX(b)-x)*(position.getZ(c)-z)
+        -(position.getX(c)-x)*(position.getZ(b)-z))
+      area+=triangle
+      weighted+=triangle*(color.getW(a)+color.getW(b)+color.getW(c))/3
+    }
+    const attributes={}
+    for(const [k,attr] of Object.entries({position,uv,color,index:g.index})){
+      attributes[k]=await sha(attr.array)
+    }
+    r.footprint={area,weighted,attributes,world:mesh.matrixWorld.toArray()}
     Object.assign(r,{maxUvError,badRgb,full,partial})
     if (!(maxUvError<.00003) || badRgb || !full) errors.push(id+': UV, tint or full coverage')
   }

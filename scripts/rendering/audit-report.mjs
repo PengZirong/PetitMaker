@@ -262,6 +262,40 @@ for(const key of selection){
           }
         }
       }
+      if(n===72){
+        const {rows,pixelsPerCell}=read(join(stage,'catalog-audit','road-alpha-R72'))
+        const samples=rows.filter(row=>row.map===key)
+        assert.equal(pixelsPerCell,32)
+        assert.deepEqual(samples.map(x=>x.batch).sort(),hq.roads.length?['all',...key==='F'?hq.roads.map(x=>x.id):[]].sort():['no roads'])
+        audit.roadAlpha=samples
+        if(hq.roads.length){
+          for(const row of samples){
+            assert.equal(row.changed,row.lost+row.gained)
+            assert(row.pixels>=row.changed&&row.maxDelta<=255)
+          }
+          paintNote+='<details open><summary>道路透明度复查 · '+samples.find(r=>r.batch==='all').changed+' 个采样点不同</summary>'+
+            '<p>按每格 32 像素分别俯视 Classic 与高清的整幅道路，保留实际贴图和混合，关闭抗锯齿，排除场景遮挡。all 为合并结果，各材质另测时可能重叠。非零覆盖数包含半透明边缘。此项差异仍未解决。</p>'+
+            '<div class="scroll"><table><thead><tr><th>批次</th><th>非零覆盖数</th><th>透明度值变化</th><th>Alpha 降低</th><th>Alpha 增加</th><th>最大级差</th></tr></thead><tbody>'+
+            samples.map(x=>line([esc(x.batch),x.classic+' → '+x.hq,x.changed,x.lost,x.gained,x.maxDelta])).join('')+'</tbody></table></div></details>'
+        }
+      }
+      if(n>=71&&hq.roads.length){
+        const changes=[]
+        for(const r of hq.roads){
+          const c=classic.roads.find(v=>v.id===r.id)
+          const a=c.footprint,b=r.footprint
+          assert.deepEqual(a.world,b.world)
+          for(const x of [a,b])assert(x.area>0&&x.weighted>0&&x.weighted<=x.area+1e-6)
+          const fields=Object.keys(a.attributes).filter(k=>a.attributes[k]!==b.attributes[k])
+          changes.push({id:r.id,fields,triangles:[c.triangles,r.triangles],weighted:[a.weighted,b.weighted]})
+        }
+        audit.roadGeometry=changes
+        paintNote+='<details open><summary>道路轮廓 · '+changes.filter(x=>x.fields.length).length+' 批顶点或索引有变化</summary>'+
+          '<p>对比同批 Classic 与本版高清的地面投影面积，按顶点透明度积分，单位为格²。重叠部分逐三角形累计，不计贴图透明度和片元边缘扰动。顶点位置、颜色、UV 和索引按缓冲区字节核对，顶点顺序改变也会计入。</p>'+
+          '<div class="scroll"><table><thead><tr><th>路面</th><th>三角形</th><th>加权面积</th><th>变化的缓冲区</th></tr></thead><tbody>'+
+          changes.map(x=>line([esc(x.id),x.triangles.join(' → '),x.weighted.map(v=>v.toFixed(2)).join(' → '),x.fields.join(' / ')||'无'])).join('')+
+          '</tbody></table></div></details>'
+      }
       audit.roads={...result,solid,flags:[...flags],batches:hq.roads,classic:classic.roads}
       paintNote+='<p>道路层独立检查　中景原画与采样参数检查 '+ids(hq).length+' 批，额外实体 '+solid+' 个三角形。'+
         (result.errors.length?'需复查 '+result.errors.map(esc).join(' · ')+'。':'未发现贴图、采样、着色或额外实体异常。')+
@@ -381,6 +415,39 @@ for(const key of selection){
   const controls=data.filter(x=>x.inland)
   if(controls.length)paintNote+='<p>将内陆地块恢复为完整岸线着色后重绘。各机位依次列出切换批次数、RGB 差异像素数、最大通道差。此项不计入性能采样。<br>'+
     controls.map(({view,inland:c})=>view+'　'+c.batches+' / '+c.changed+' / '+c.maxError).join('　·　')+'。</p>'
+  if(n===71&&'CG'.includes(key)){
+    const {experiments,rows}=read(join(root,'audit71-components','results'))
+    const split=rows.find(row=>row.key===key)
+    assert.deepEqual(experiments.map(e=>e.name),['control','shade','cloud','both'])
+    assert.deepEqual(experiments.slice(0,2).map(e=>e.sha),evidence[0].versions)
+    assert.equal(split.tests.length,2*data.length)
+    const names=['R70','仅树冠','仅云影','两者同时']
+    paintNote+='<details><summary>独立试验 · 树冠和云影的耗时</summary><p>四种方案轮换顺序，各测 8 帧。下表以同批 R70 为基线，与十二景首测分开。单位为毫秒，负变化更快。</p>'+
+      '<div class="scroll"><table><thead><tr><th>方案</th><th>中位耗时</th><th>变化</th><th>更快次数</th><th>像素差异总数</th></tr></thead><tbody>'+
+      names.map((name,i)=>line([name,split.medians[i].toFixed(1),i?split.changePct[i].toFixed(2)+'%':'—',i?split.wins[i]+'/8':'—',
+        split.tests.reduce((s,f)=>s+f.metrics[i].changed,0)])).join('')+
+      '</tbody></table></div><p>逐像素检查以上机位的 Classic 和高清静帧。只将树冠优化纳入 R71。</p></details>'
+    audit.treeTrials={experiments,...split}
+  }
+  if(n===71){
+    const motion=read(join(stage,'catalog-audit','tree-motion-R71')).results.find(r=>r.key===key)
+    if(motion){
+      assert.deepEqual(motion.versions.map(v=>v.sha),evidence[0].versions)
+      assert.equal(motion.frames.length,8)
+      audit.motion=motion
+      paintNote+='<details><summary>转镜差异 · 编码前与解码后</summary><p>独立录制的机位、时刻和输出视频已与正式录制核对。以下分别统计 768 × 432 的无损帧和视频解码帧，坐标原点为左上角。高清中景静帧有 '+motion.still.pixels+' 个像素变化。</p>'+
+        '<div class="scroll"><table><thead><tr><th>帧序号</th><th>编码前差异像素</th><th>最大通道差</th><th>峰值坐标</th><th>解码后差异像素</th><th>最大通道差</th></tr></thead><tbody>'+
+        motion.frames.map(({i,raw,decoded})=>line([i+1,raw.pixels,raw.peak,raw.at?.join(', ')||'—',decoded.pixels,decoded.peak])).join('')+
+        '</tbody></table></div></details>'
+    }
+  }
+  if(n===72&&key==='C'){
+    const {results}=read(join(stage,'catalog-audit','crown-trial-R72'))
+    assert.deepEqual(results.slice(1).map(r=>r.sha),evidence[0].versions)
+    audit.crown=results
+    paintNote+='<p>玩家机位中央银杏，取横向 519 至 664、纵向 371 至 496 的无损像素。上下相邻灰度差至少 15 级的比例依次为 '+
+      results.map(r=>'R'+r.label+' 的 '+r.regions.ginkgo.jumpPercent.toFixed(2)+'%').join('、')+'。叶片纹理也会产生跳变，需结合画面判读。</p>'
+  }
   const classicChanged=data.find(x=>x.view==='medium').classicPixels
   const matches=data.filter(x=>x.classicPixels!==undefined)
   if(matches.length)paintNote+='<p>本版 Classic 与 R51 Classic 的 RGB 差异像素数（每张 921600 像素）　'+

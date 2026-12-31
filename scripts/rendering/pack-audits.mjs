@@ -6,7 +6,7 @@ import {existsSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 
-const end=Number(process.argv[2]||70)
+const end=Number(process.argv[2]||72)
 assert(Number.isInteger(end)&&end>=62)
 const files=new Set()
 const add=(path)=>{
@@ -39,7 +39,7 @@ if(end>=63){
 for(const n of [51,57])collect(join(base,'audit'+n),/\.json$/)
 for(let n=58;n<=end;n++){
   add('artifacts/PetitMaker-R'+n+'-review.json')
-  const timing=n<=60?58:n===64?63:n===66?65:n===68?67:n
+  const timing=n<=60?58:n===64?63:n===66?65:n===68?67:n===72?71:n
   const pairs=join(base,'audit-pairs'+timing)
   const retry=join(base,'audit-pairs'+n+'-reverse')
   if(existsSync(retry))collect(retry,/^[A-L](?:-bindings)?[.]json$/)
@@ -50,10 +50,10 @@ for(let n=58;n<=end;n++){
     add(join(pairs,key+'-bindings.json'))
     const raw=JSON.parse(readFileSync(join(pairs,key+'.json')))
     const samples=raw.series[raw.rounds.indexOf(n)]
-    const count=[63,65,67].includes(timing)?6:8
+    const count=[63,65,67,71].includes(timing)?6:8
     assert.equal(samples.length,count)
     assert.equal(raw.classic.times.length,count)
-    if(n>=69){
+    if(n>=69&&count===8){
       assert.deepEqual(raw.rounds,[n-1,n])
       assert.equal(raw.order.length,2*count)
       for(let i=0;i<2*count;i+=4){
@@ -64,22 +64,49 @@ for(let n=58;n<=end;n++){
     }
     if(count===6){
       assert.deepEqual(raw.rounds,[timing-1,timing,timing+1])
-      const orders=Array.from({length:count},(_,i)=>raw.order.slice(i*3,i*3+3).join(','))
-      assert.equal(new Set(orders).size,6)
+      assert.equal(raw.order.length,3*count)
+      const orders=Array.from({length:count},(_,i)=>raw.order.slice(i*3,i*3+3))
+      for(const order of orders)assert.deepEqual([...order].sort((a,b)=>a-b),raw.rounds)
+      assert.equal(new Set(orders.map(order=>order.join(','))).size,6)
     }
     if(count===6||n>=69){
       for(const round of raw.rounds)add(join(pairs,'R'+round,key+'-medium-hq-roads.json'))
       add(join(pairs,'R'+(timing-1),key+'-medium-classic-roads.json'))
     }
   }
-  if(n===70){
-    const hashes=JSON.parse(readFileSync('artifacts/catalog-audit/capture-hashes-R70.json'))
-    const stock=hashes.filter(x=>x.original)
-    assert.equal(stock.length,32)
-    for(const x of stock){
+  if(n===72){
+    add('artifacts/catalog-audit/road-alpha-R72.json')
+    add('artifacts/catalog-audit/crown-trial-R72.json')
+    for(const id of [71,72])add(join(base,'audit'+id,'C-player-hq.png'))
+  }
+  if(n===71){
+    add("artifacts/catalog-audit/tree-motion-R71.json")
+    for(const id of [70,71])collect(join(base,"audit"+id+"-raw"),/^[A-L]-medium-hq(?:-raw-[0-7][.]png|-video[.]json|[.]mp4|[.]png)$/)
+    const dir=join(base,'audit71-components')
+    const trials=JSON.parse(readFileSync(join(dir,'results.json')))
+    assert.deepEqual(trials.rows.map(r=>r.key),['C','G'])
+    for(const row of trials.rows){
+      assert.equal(row.medians.length,4)
+      for(const frame of row.tests){
+        for(const [i,metric] of frame.metrics.entries()){
+          const name=join(dir,'audit'+(70+i),frame.name+'.png')
+          assert.equal(createHash('sha256').update(readFileSync(name)).digest('hex'),metric.digest)
+        }
+      }
+    }
+    collect(dir,/\.(?:json|png|patch)$/)
+    add(join(dir,'both.patch'))
+  }
+  if(n>=70){
+    const baseline=JSON.parse(readFileSync('artifacts/catalog-audit/capture-hashes-R'+n+'.json'))
+    const originals=baseline.filter(x=>x.original)
+    assert.equal(originals.length,32)
+    for(const x of originals){
       assert(x.name.endsWith('-classic.png'))
       assert.equal(x.original.digest,x.current,x.name+' differs from Classic R51')
     }
+  }
+  if(n===70){
     for(const dir of ['audit70-coverage','audit70-warm-coverage']){
       for(const ext of ['.json','.png'])add(join(base,dir,'K-medium-classic'+ext))
       if(dir.includes('warm'))for(const mode of ['classic','hq'])add(join(base,dir,'A-medium-'+mode+'.json'))

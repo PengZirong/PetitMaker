@@ -45,6 +45,14 @@ const details=end>=65 ? [
   ['I-focus',[763,337,791,391],[],'logs'],
 ] : []
 for(const [lens,rect,points,region] of [
+  ...(end>=72?[
+    ['C-player',[519,371,665,497],[],'ginkgo'],
+    ['J-focus',[80,5,309,135],[],'tiles'],
+    ['F-focus',[316,439,531,566],[],'feet'],
+    ['E-focus',[321,104,433,222],[],'arch'],
+    ['A-player',[533,313,834,493],[],'logs'],
+    ['K-focus',[249,479,1025,719],[],'bridge'],
+  ]:[]),
   ...relief,
   ...jets,
   ...details,
