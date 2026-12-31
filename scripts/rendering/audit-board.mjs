@@ -51,6 +51,7 @@ for(const key of selection){
     const stock=path(51,'classic'), prior=path(previous,'hq'), next=path(current,'hq')
     const [classic,before,after]=[stock,prior,next].map(read)
     if(close){
+      for(const frame of [classic,before,after])assert(frame.inventory?.counts,base+' missing live inventory '+frame.sha)
       for(const id of [previous,current]){
         const original=readFileSync(stock+'.png')
         assert(original.equals(readFileSync(path(id,'classic')+'.png')),base+'Classic changed')
