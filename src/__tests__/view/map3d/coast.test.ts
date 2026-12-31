@@ -194,6 +194,43 @@ it('only bypasses the shelf past its last possible contribution including river 
   layer.dispose();
 });
 
+it('rounds the projected film inside a cove while preserving the dry cutoff and submerged toe', () => {
+  const field = new CoastField(makeState(8,8));
+  const mat = new THREE.MeshLambertMaterial();
+  field.bind(mat,false);
+  const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<typeof mat.onBeforeCompile>[0];
+  mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  const source = shader.fragmentShader;
+  const sand = Number(/float beachReach = beach \+ ([.\d]+) \+ washOffset/.exec(source)?.[1]);
+  const sea = Number(/float seaReach = atSea \+ ([.\d]+);/.exec(source)?.[1]);
+  const radius = Number(/const float radius = ([.\d]+);/.exec(source)?.[1]);
+  const threshold = Number(/beachReach > -([.\d]+)/.exec(source)?.[1]);
+  expect(source).toContain('smoothstep(-.26,.26,front)');
+  expect(threshold).toBe(.26);
+  expect(source).toContain('min(beachReach,seaReach) - overlapWidth*overlapWidth*(.25/radius)');
+  expect(source).toContain('(.13*eddy + .08*sandGrain - .12*runup)*(1.-slope)');
+  expect(source.match(/coastDistance\(plane\)/g)).toHaveLength(1);
+
+  const front = (a: number, b: number) =>
+    Math.min(a,b) - Math.max(0,radius-Math.abs(a-b))**2/(4*radius);
+  // At the crossing the two limits must be interchangeable and have
+  // equal influence. On a straight run preserve the nearer one exactly.
+  const h = 1e-5;
+  expect(front(h,0)).toBe(front(0,h));
+  expect((front(h,0)-front(0,0))/h).toBeCloseTo(.5,4);
+  expect((front(0,0)-front(-h,0))/h).toBeCloseTo(.5,4);
+  expect(front(.1,.9)).toBe(.1);
+  expect(front(.9,.1)).toBe(.1);
+  // A one-cell return can undershoot both fields by a fraction of
+  // a cell. Keep partial cover there at rest and full cover on the toe.
+  expect(front(sand-.35,sea-.05)).toBeGreaterThan(-threshold);
+  expect(front(sand+.39,sea+.39)).toBeGreaterThan(threshold);
+  const maximum = (.13+.08)*.5 + .12*(.014+.418+.154+.055);
+  expect(sand+maximum-.77).toBeLessThan(-threshold);
+  field.dispose();
+  mat.dispose();
+});
+
 it('keeps the moving swash continuous on sand and sea, including at the shorter fork cutoff', () => {
   const state = makeState(8,8);
   const layer = new TerrainLayer3D({
