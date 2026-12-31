@@ -313,6 +313,22 @@ function checkVariants(){
   }
   assert.deepEqual(failures,light.summary.failures)
   assert.equal(light.summary.criteriaMet,!failures.length)
+  const basket={}
+  for(const mode of ['classic','hq']){
+    const batch=vis(dir+'basket/E-'+mode+'-batches')
+    assert(batch.blit&&batch.necessary&&batch.sufficient)
+    assert.equal(batch.rows[batch.suspect].key,'m:greenery-colorful-daisy-box')
+    assert.deepEqual(batch.primitive,{zeroBased:862,only:true})
+    for(const {name,points,bad} of batch.frames){
+      const count=/^triangles-0-(\d+)$/.exec(name)
+      const expected=count?Number(count[1])>862:!['before','omit'].includes(name)
+      assert.equal(bad,expected,name)
+      if(expected)assert.deepEqual(points[0].slice(0,3),[-32752,-32752,-32752])
+      else assert(points[0].slice(0,3).every(v=>v>0))
+    }
+    assert.deepEqual(batch.frames.at(-1).points,batch.frames[0].points)
+    basket[mode]={draw:batch.suspect,primitive:batch.primitive.zeroBased}
+  }
   const {regions,sources}=vis(dir+'bridge')
   for(const {path,png} of sources)assert.equal(sha(path+'.png'),png)
   for(const r of Object.values(regions)){
@@ -371,7 +387,7 @@ function checkVariants(){
     if(mode==='hq')assert(door>0&&counter>0)
     else assert.deepEqual([door,counter],[0,0])
   }
-  return {trials,wideEdgeMeans:summary,light:light.summary,bridge:regions,stone:stone.samples,weather}
+  return {trials,wideEdgeMeans:summary,light:light.summary,bridge:regions,stone:stone.samples,weather,basket}
 }
 
 const report=read('PetitMaker-R'+n+'-review')
