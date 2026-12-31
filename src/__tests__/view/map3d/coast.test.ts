@@ -283,6 +283,21 @@ it('keeps the moving swash continuous on sand and sea, including at the shorter 
   expect(waves).toContain('sin(direction*.71+.67*t)');
   expect(waves).toMatch(/float shoreLip = [^;]*ebb/);
   expect(waves).toContain('waveTip*crestLight');
+  // The shared swash ends at 1.48. Only thin the offshore crest after
+  // both bubble networks are available, before either tip contribution.
+  const drain = waves.indexOf('float drain = smoothstep(1.48,2.42,nearBeach)*swellDetail');
+  expect(drain).toBeGreaterThan(waves.indexOf('raft = group*foamRaft'));
+  expect(waves.slice(drain)).toContain('1.-max(raft,bubbleNet)');
+  const thin = waves.indexOf('waveTip *= 1.-drain');
+  expect(thin).toBeGreaterThan(drain);
+  expect(waves.indexOf('max(.95*waveTip,wake*bubbles)')).toBeGreaterThan(thin);
+  expect(waves.indexOf('waveTip*crestLight')).toBeGreaterThan(thin);
+
+  // The apron cut must not switch off the coarse bubbles while the
+  // brightest possible tip is still visible, even at the leading edge.
+  const widest = .66+.77+.19*gx;
+  const extent = (.314+.125)*widest+aa;
+  expect(extent+.35).toBeLessThan(1.52);
   expect(waves.match(/\b(?:cos|sin)\(/g)).toHaveLength(6);
   expect(waves+shared).not.toMatch(/\b(?:texture\w*|meadowNoise|coastDistance)\s*\(/);
 

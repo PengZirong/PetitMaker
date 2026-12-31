@@ -459,7 +459,6 @@ if (uWaterFlags.x > .5) {
         float waveTip = 1.-smoothstep((.074+.051*group)*curlWidth,(.314+.125*group)*curlWidth+aa,gap);
         float wake = smoothstep(-.19,.14,signedGap)*(1.-smoothstep(.15,.845+aa,signedGap));
         float bubbles = mix(.11+.32*lace,.65,bubbleNet);
-        float breakerFoam = max(.95*waveTip,wake*bubbles)*(.13+.87*crestLight);
         // A narrowing line between adjacent returning tongues.
         float shoreLip = waveCoast-.78-.28*ebb-.32*grad.y;
         float ribbonWidth = .49+.72*lace+.17*ebb;
@@ -472,6 +471,15 @@ if (uWaterFlags.x > .5) {
                           1.-smoothstep(.21,1.52,abs(signedGap-.35)));
         float raft = 0.;
         if (group > 0. && (nearBeach < 1.48 || apron > 0.)) raft = group*foamRaft(p,t,footprint);
+        // Water drains through the face of an offshore curl where the
+        // counter-current pulls the bubbles apart. Keep the cell walls
+        // bright and thin the margins first. Use the same tip coverage
+        // in the distant glint so it cannot refill the openings.
+        float counter = smoothstep(-.56,.78,ebb-.42*grad.x);
+        float drain = smoothstep(1.48,2.42,nearBeach)*swellDetail
+          * (.23+.57*counter)*(1.-max(raft,bubbleNet));
+        waveTip *= 1.-drain*(1.-.29*waveTip);
+        float breakerFoam = max(.95*waveTip,wake*bubbles)*(.13+.87*crestLight);
         // The outermost fork ends before 1.48, even with maximum
         // gradient and blur: .641+.09+.35+.082*.743+.107+.21 < 1.46.
         if (nearBeach < 1.48) {
@@ -664,13 +672,25 @@ if (uWaterFlags.z > .5) {
   // runs beyond a free jet, carry diffuse spray through that fold into
   // the gaps between the bright threads. Leave the landing untouched.
   if (rim > 0. && air < .28 && froth < .08) {
-    // Envelope from fall-profile and cascade: crown + (reach-crown)
-    // times the flight fraction. Descent is at least .7825*t^2 of
-    // the drop, so .46*1.28/sqrt(.7825) < .67 even on the fastest arc.
+    // The outer spray follows a broad free trajectory, using the
+    // same softened descent as the flowing highlights.
     float freeRun = .04+.49*(.11+.204*vPulse.x)+.67*(.06+.626*vPulse.x)*descent;
     float swept = smoothstep(.005,.081,past-freeRun);
     float gaps = (1.-smoothstep(.025,.08,froth))*(1.-smoothstep(.06,.28,air));
-    air += .39*rim*surge*swept*gaps*(1.-air);
+    float mist = .39*rim*surge*swept;
+    // Near the crown the softened descent overestimates the reach of a
+    // short free jet. Bound it with the actual fall distance instead.
+    // The spray field can lift the landing by at most one recess.
+    if (h < .186) {
+      float drop = max(0., h+vWaterField.x+${WATER_RECESS});
+      float crown = .04+min(.49,.46*sqrt(drop))*(.11+.204*vPulse.x);
+      // On the six arc segments, the largest free throw per sqrt(h)
+      // occurs at the first nonzero sample of the fastest jet.
+      float reach = crown+.68*(.06+.626*vPulse.x)*sqrt(max(0.,h));
+      float shoulder = smoothstep(.005,.049,past-reach)*(1.-smoothstep(.086,.186,h));
+      mist = mix(mist,.68*rim*surge,shoulder);
+    }
+    air += mist*gaps*(1.-air);
   }
   // A translucent backing lies behind the brighter, scalloped fronts.
   sheet = mix(sheet,litWater*vec3(.43,.75,.73),air*(.36+.29*pocket));
