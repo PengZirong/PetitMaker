@@ -171,7 +171,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 30 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 31 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -257,6 +257,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
       vPlanes = aCrownAxis*aCrownAxis;
       vec3 site = position * vec3(.46,.37,.46);
       float boughCover = 0.;
+      float overhang = 0.;
       if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.) {
         // A ginkgo fan is wider than it is tall. The three orchard
         // crowns have smaller, rounder blades. Keep mango fruit on
@@ -301,6 +302,13 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           float shelter = 1.-smoothstep(-.42,.68,aCrownAxis.y);
           boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)*shelter;
           vTreeLight.x *= 1.-.53*boughCover;
+          // A leaf on the top of a low fruit-tree lobe can still sit
+          // under the next tier. aFlex encodes squared rest height, even
+          // with wind off. Taper from 60% to 85% of the tree height.
+          if (aLeafPaint.y < -1.5) {
+            overhang = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex))*(1.-.28*gap);
+            vTreeLight.x *= 1.-.45*overhang;
+          }
         }
       }
       vPlanes *= vPlanes;
@@ -322,6 +330,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // Attenuate the final gain, including flutter. A fixed offset
         // here could push a shaded leaf below zero in a headwind.
         vLeafPaint.x -= .31*boughCover*(1.+vLeafPaint.x);
+        // Attenuate positive irradiance without changing the rest-space
+        // relief, pigment or silhouette. Leave sky-facing tips unfiltered.
+        vBranch.w *= 1.-.44*overhang;
+        vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x);
       }
       // Tilt the existing aperture for scattering and transmission.
       // The trunk-to-leaf offset separates adjacent crowns, the local

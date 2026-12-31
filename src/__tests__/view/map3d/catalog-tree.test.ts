@@ -576,6 +576,15 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(vertex.indexOf('vLeafPaint.x -= .31*boughCover*(1.+vLeafPaint.x)'))
       .toBeGreaterThan(vertex.indexOf('vLeafPaint.x += (11.*aFlex-.54)'));
     expect(shader.fragmentShader).not.toContain('boughCover');
+    const overlap = projection.indexOf('if (aLeafPaint.y < -1.5)');
+    expect(overlap).toBeGreaterThan(projection.indexOf('float gap ='));
+    expect(projection.slice(overlap)).toContain(
+      'overhang = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex))*(1.-.28*gap);');
+    expect(projection.slice(overlap)).toContain('vTreeLight.x *= 1.-.45*overhang;');
+    expect(vertex).toContain('vBranch.w *= 1.-.44*overhang;');
+    expect(vertex.indexOf('vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x)'))
+      .toBeGreaterThan(vertex.indexOf('vLeafPaint.x -= .31*boughCover'));
+    expect(shader.fragmentShader).not.toContain('overhang');
     const opening = vertex.slice(vertex.indexOf('if (uCrownSun.y > 0.)'),vertex.indexOf('#include <morphtarget_vertex>'));
     expect(opening).toContain('position.xz + .56*aCrownAxis.xz');
     expect(opening).toContain('instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y');
