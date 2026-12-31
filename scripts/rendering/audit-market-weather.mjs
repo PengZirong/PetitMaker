@@ -1,25 +1,31 @@
-// R79 daylight isolation. Compare decoded RGB in the same protected
+// Daylight isolation. Compare decoded RGB in the same protected
 // rectangles used for the regular market and ground audits, in five modes.
 import sharp from 'sharp'
 import {readFileSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 const base=process.argv[2]??'artifacts/visual-regression/trials79/control/weather'
+const last=Number(process.argv[3]??79)
+assert(Number.isInteger(last)&&last>=79)
+const rounds=[last-1,last]
+const revisions=rounds.map(n=>JSON.parse(readFileSync('artifacts/visual-regression/audit'+n+'/J-focus-hq.json')).sha)
+if(last===79)assert.deepEqual(revisions.map(s=>s.slice(0,8)),['e2abc10a','d298fe64'])
+assert.notEqual(revisions[0],revisions[1])
 sharp.cache(false)
 sharp.concurrency(1)
 const rows=[]
 for(const mode of ['night','sunset','snow','ungraded','hq']){
- const stems=[78,79].map(n=>base+'/'+n+'/J-focus-'+mode)
+ const stems=rounds.map(n=>base+'/'+n+'/J-focus-'+mode)
  const meta=stems.map(s=>JSON.parse(readFileSync(s+'.json')))
  const [a,b]=meta
  assert.deepEqual([a.mode,a.map,a.view,a.width,a.height],[mode,'J','focus',1280,720])
- assert.deepEqual(meta.map(m=>m.sha.slice(0,8)),['e2abc10a','d298fe64'])
+ assert.deepEqual(meta.map(m=>m.sha),revisions)
  for(const k of ['matrix','projection','renderer','time','mode','width','height','objects','profile','calls','triangles'])assert.deepEqual(a[k],b[k])
  assert.equal(a.profile.grade,mode!=='ungraded')
  assert.equal(a.profile.environment,['ungraded','hq'].includes(mode)?'day':mode)
  const hashes=stems.map(s=>createHash('sha256').update(readFileSync(s+'.png')).digest('hex'))
  if(mode==='hq'){
-   for(const [i,n] of [78,79].entries()){
+   for(const [i,n] of rounds.entries()){
      const fixed=readFileSync('artifacts/visual-regression/audit'+n+'/J-focus-hq.png')
      assert.equal(hashes[i],createHash('sha256').update(fixed).digest('hex'))
    }
