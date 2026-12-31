@@ -291,6 +291,51 @@ it('shades the lower ginkgo fans without changing the crown top, wood, motion or
   generic.dispose();
 });
 
+it('separates leaf projections without pulling fruit or wood into a tilted triangle', async () => {
+  const ids = ['tree-ginkgo','tree-apple','tree-mango','tree-plum'];
+  await loadModels(ids);
+  for (const id of ids) {
+    const tree = catalogTree(modelGeometry(id)!,id);
+    const paint = tree.getAttribute('aLeafPaint'), color = tree.getAttribute('color');
+    const light = tree.getAttribute('aTreeLight'), axis = tree.getAttribute('aCrownAxis');
+    const flex = tree.getAttribute('aFlex');
+    const pigments = new Set<number>(), pigment = new THREE.Color();
+    let improved = 0, mixed = 0, lower = 0, upper = 0, minWeight = Infinity;
+    for (let i = 0; i < paint.count; i++) {
+      // A mixed triangle could interpolate a fruit or trunk UV into
+      // the daylight tilt even if the vertex selector excluded it.
+      const leaf = paint.getZ(i) > 0 && light.getY(i) === 0 &&
+        (paint.getY(i) > -1.5 || color.getY(i) >= color.getX(i));
+      if (!leaf) continue;
+      pigments.add(pigment.setRGB(color.getX(i),color.getY(i),color.getZ(i)).getHex());
+      const start = i - i%3;
+      for (let k = start; k < start+3; k++) {
+        if (light.getZ(k) || !paint.getZ(k) || light.getY(k) ||
+          (id !== 'tree-ginkgo' && color.getY(k) < color.getX(k))) mixed++;
+      }
+      const x = axis.getX(i)**4, y = axis.getY(i)**4, z = axis.getZ(i)**4;
+      const main = Math.max(x,y,z), sum = x*x+y*y+z*z;
+      minWeight = Math.min(minWeight,sum);
+      if (main*main/sum > main/(x+y+z)+.08) improved++;
+      const offset = .24*.5*(10*flex.getX(i)-.49);
+      lower = Math.min(lower,offset);
+      upper = Math.max(upper,offset);
+    }
+    // Only the three authored greens (or the three ginkgo golds).
+    // No #e3af42 mango skin even though it matches the warm leaf test.
+    expect(pigments).toEqual(new Set(id === 'tree-ginkgo'
+      ? [0xd6a647,0xedc45e,0xb58b39] : [0x467741,0x679448,0x2d5937]));
+    expect(mixed).toBe(0);
+    expect(improved).toBeGreaterThan(0);
+    // Even after byte quantization, every barycentric combination
+    // stays far above the fragment shader's .0001 denominator floor.
+    expect(minWeight).toBeGreaterThan(.03);
+    expect(lower).toBeLessThan(0);
+    expect(upper).toBeGreaterThan(0);
+    tree.dispose();
+  }
+});
+
 it.each(['tree-peach', 'tree-mango', 'tree-flame', 'tree-avocado'])(
   'keeps the actual %s trunk and upper branches opaque while the crown filters light', async id => {
     await loadModels([id]);
@@ -470,6 +515,13 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     const shader = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const vertex = shader.vertexShader;
+    const projection = vertex.slice(vertex.indexOf('if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.)'),
+      vertex.indexOf('vBranch.xyz = site'));
+    expect(projection).toContain('uCrownSun.y > 0. && uSnowDust == 0. && vLeafPaint.z > 0. && vTreeLight.y == 0.');
+    expect(projection.indexOf('vec2 tilt = .24*opening')).toBeGreaterThan(projection.indexOf('vLeafPaint.z = 0.;'));
+    expect(projection).toContain('site.xz -= tilt*(10.*aFlex-.49)');
+    expect(projection.match(/vPlanes \*= vPlanes;/g)).toHaveLength(2);
+    expect(projection).not.toMatch(/transformed|uPlantTime|viewMatrix|objectNormal/);
     const opening = vertex.slice(vertex.indexOf('if (uCrownSun.y > 0.)'),vertex.indexOf('#include <morphtarget_vertex>'));
     expect(opening).toContain('position.xz + .56*aCrownAxis.xz');
     expect(opening).toContain('instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y');

@@ -170,7 +170,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 28 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 29 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
@@ -193,7 +193,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
     if (catalog) shader.uniforms.uCrownSun = crownSun;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\nuniform vec3 uCrownSun;' : ''}
+      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\nuniform vec3 uCrownSun;\nuniform float uSnowDust;' : ''}
       ${streams}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
@@ -270,6 +270,19 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           // the branch but their skin does not transmit leaf light.
           // Keep aLeafPaint.z intact for wind bounds and the sun pass.
           vLeafPaint.z = 0.;
+        }
+        if (uCrownSun.y > 0. && uSnowDust == 0. && vLeafPaint.z > 0. && vTreeLight.y == 0.) {
+          // Lean the relief rows towards the gap in this crown. Offset
+          // upper and lower fans in opposite directions about 73% of the
+          // tree height (aFlex = .092 * heightFraction²), even in still air.
+          vec2 tilt = .24*opening;
+          site.y += dot(position.xz,tilt);
+          site.xz -= tilt*(10.*aFlex-.49);
+          // Prefer the projection facing the bough. At sloping edges
+          // three unrelated folds otherwise average to a smooth patch.
+          // One extra square here gives eighth powers after the common
+          // square below. The fragment still normalizes all three taps.
+          vPlanes *= vPlanes;
         }
       }
       vPlanes *= vPlanes;
