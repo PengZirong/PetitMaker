@@ -49,6 +49,9 @@ class ModelBatch {
   private order: Uint32Array;
   private previous: Uint32Array;
   private depth?: Float32Array;
+  // Keep exactly the values returned by Sphere.applyMatrix4. Camera
+  // movement does not move the swept world bounds of static slots.
+  private spheres?: Float64Array;
   private trees = false;
   private packed: Float32Array;
   private version = -1;
@@ -102,8 +105,8 @@ class ModelBatch {
     const edited = this.length !== count || this.version !== instanceMatrix.version || this.source !== instanceMatrix.array;
     // Wind and moving water can request a frame while the camera and
     // every slot stand still. Their animation fits inside these bounds.
-    if (edited || this.crown !== crown || changedBox || trees !== this.trees ||
-        this.view !== view || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere)) {
+    const moved = edited || !this.world.equals(mesh.matrixWorld) || !this.bounds.equals(sphere);
+    if (moved || this.crown !== crown || changedBox || trees !== this.trees || this.view !== view) {
       this.trees = trees;
       this.crown = crown;
       this.view = view;
@@ -111,7 +114,7 @@ class ModelBatch {
       this.bounds.copy(sphere);
       if (local) this.rigidBox.copy(local);
       else this.rigidBox.makeEmpty();
-      this.select(frustum, matrix, sphere, edited);
+      this.select(frustum, matrix, sphere, edited, moved);
     }
     this.before = mesh.onBeforeRender;
     if (this.sorted) {
@@ -125,19 +128,35 @@ class ModelBatch {
     mesh.onBeforeRender = this.trim;
   }
 
-  private select(frustum: THREE.Frustum, matrix: THREE.Matrix4, sphere: THREE.Sphere, changed: boolean): void {
+  private select(frustum: THREE.Frustum, matrix: THREE.Matrix4, sphere: THREE.Sphere,
+    changed: boolean, moved: boolean): void {
     const { mesh } = this;
     const { instanceMatrix, count } = mesh;
     const order = this.order;
     if (this.trees) this.depth ??= new Float32Array(order.length);
     const depth = this.trees ? this.depth : undefined;
     const boxes = this.crown?.boxes ?? (this.rigidBox.isEmpty() ? undefined : this.rigidSupport);
+    const reuse = !moved && this.spheres;
+    if (count >= 12) this.spheres ??= new Float64Array(order.length * 4);
     let prefix = 0, back = count;
     for (let i = 0; i < count; i++) {
-      mesh.getMatrixAt(i, matrix);
-      sphere.copy(this.bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
-      if (sphere.radius > 0 && frustum.intersectsSphere(sphere) &&
-          (!boxes || inLens(boxes, matrix.premultiply(mesh.matrixWorld), frustum, sphere, this.crown))) {
+      if (reuse) {
+        sphere.center.fromArray(reuse, i*4);
+        sphere.radius = reuse[i*4+3]!;
+      } else {
+        mesh.getMatrixAt(i, matrix);
+        sphere.copy(this.bounds).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
+        if (this.spheres) {
+          sphere.center.toArray(this.spheres, i*4);
+          this.spheres[i*4+3] = sphere.radius;
+        }
+      }
+      let inside = sphere.radius > 0 && frustum.intersectsSphere(sphere);
+      if (inside && boxes) {
+        if (reuse) mesh.getMatrixAt(i, matrix);
+        inside = inLens(boxes, matrix.premultiply(mesh.matrixWorld), frustum, sphere, this.crown);
+      }
+      if (inside) {
         order[prefix++] = i;
         // Signed distance to the near plane is linear in view depth, even
         // at the edge of a wide-angle lens. Wind fits the same sphere.

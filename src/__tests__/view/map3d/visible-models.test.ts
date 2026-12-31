@@ -308,3 +308,33 @@ it('rejects empty sector corners without losing wind reach, casters or edits at 
   expect(draw()).toHaveLength(5);
   tree.dispose();
 });
+
+it('retains exact world spheres across moving lenses and invalidates on placement and bound changes', () => {
+  const { camera, group, mesh, draw, cull, groups } = fixture();
+  mesh.computeBoundingSphere();
+  const reads = vi.spyOn(mesh, 'getMatrixAt');
+  expect(draw()).toHaveLength(4);
+  expect(reads).toHaveBeenCalledTimes(16);
+  reads.mockClear();
+  camera.position.x = 58;
+  expect(draw()).toEqual([51,53,54,55,57,58,59,61,62,63,65]);
+  expect(reads).not.toHaveBeenCalled();
+  // A changed rigid support still uses the live transform of every
+  // surviving slot. Packed matrices must never become the input.
+  mesh.material.userData.rigidCatalog = true;
+  camera.position.x = 0;
+  expect(draw()).toEqual([-1.5,-.5,.5,1.5]);
+  expect(reads).toHaveBeenCalledTimes(4);
+  reads.mockClear();
+  writeMatrix(group,0,moved(.1));
+  expect(draw()).toHaveLength(5);
+  expect(reads).toHaveBeenCalledTimes(16);
+  mesh.position.x = 50;
+  expect(draw()).toHaveLength(0);
+  mesh.position.x = 0;
+  mesh.material.userData.rigidCatalog = false;
+  mesh.geometry.boundingSphere!.radius = 100;
+  expect(draw()).toHaveLength(16);
+  cull.reset(groups);
+  reads.mockRestore();
+});
