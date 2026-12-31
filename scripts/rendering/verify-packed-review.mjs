@@ -1300,6 +1300,23 @@ const report=read('PetitMaker-R'+n+'-review')
 const weights=[15,20,15,15,15,8,5,4,3]
 assert.deepEqual(report.weights,weights)
 assert.deepEqual(report.list.map(row=>row.key),[...'ABCDEFGHIJKL'])
+// Each launch can favor the version which submits first. Keep the four
+// medians separate and check whether dropping any single pair flips a sign.
+function timingSensitivity(batches){
+  const median=xs=>{
+    const sorted=[...xs].sort((a,b)=>a-b)
+    return (sorted[Math.floor((xs.length-1)/2)]+sorted[Math.floor(xs.length/2)])/2
+  }
+  const groups=batches.flatMap(({rounds,order,series:[before,after]})=>
+    rounds.map(first=>{
+      const paired=after.map((t,i)=>(t/before[i]-1)*100).filter((_,i)=>order[2*i]===first)
+      assert.equal(paired.length,before.length/2)
+      const omitted=paired.map((_,i)=>median(paired.filter((_,j)=>j!==i)))
+      return {median:median(paired),low:Math.min(...omitted),high:Math.max(...omitted)}
+    }))
+  return {medians:groups.map(g=>g.median),low:Math.min(...groups.map(g=>g.low)),high:Math.max(...groups.map(g=>g.high))}
+}
+
 const results=[]
 const challenges=[]
 let total=0,wins=0,before=0,after=0,sum=0,views=0
@@ -1429,7 +1446,8 @@ for(const row of report.list){
     assert.deepEqual(second,perf.reverse)
     repeat=measure(second,12,true).delta
   }
-  results.push({key,score,classic:raw.classic.median,previous:a,current:b,delta,faster,repeat})
+  const sensitivity=n===84?timingSensitivity([raw,perf.reverse]):undefined
+  results.push({key,score,classic:raw.classic.median,previous:a,current:b,delta,faster,repeat,sensitivity})
 }
 assert.equal(views,32)
 if(n>=82)assert.equal(challenges.flatMap(x=>x.rejected).length,4*results.length+2*assets.roadBatches)
