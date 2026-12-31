@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-export function compare([old,next]){
+export function compare([old,next],round=88){
   for(const x of [old,next]){
     assert(Number.isSafeInteger(x.active)&&x.active>0)
     assert(Number.isSafeInteger(x.capacity)&&x.capacity>=0)
@@ -22,8 +22,13 @@ export function compare([old,next]){
     assert.equal(x.frames.at(-1).reads,0)
     for(const k of ['full','prefix'])for(let i=0;i<4;i++)assert.equal(x.frames[i][k],x.frames[8-i][k])
   }
-  assert.equal(old.bytes,0)
-  for(const f of old.frames.slice(1,-1))assert.equal(f.reads,old.active)
+  if(round===88){
+    assert.equal(old.bytes,0)
+    for(const f of old.frames.slice(1,-1))assert.equal(f.reads,old.active)
+  }else{
+    assert.equal(round,89)
+    assert.deepEqual(old,next)
+  }
   if(!next.capacity)for(const f of next.frames.slice(1,-1))assert.equal(f.reads,next.active)
   assert.equal(next.bytes,next.capacity*32)
   assert.equal(old.active,next.active)
@@ -38,8 +43,10 @@ if(import.meta.main){
   const [, ,folder,keys='ABCDEFGHIJKL']=process.argv
   for(const k of keys){
     const data=JSON.parse(readFileSync(join(folder,k+'.json'),'utf8'))
-    assert.deepEqual(data.rounds,[87,88])
+    assert([88,89].includes(data.rounds.at(-1)))
+    const end=data.rounds.at(-1)
+    assert.deepEqual(data.rounds,[end-1,end])
     assert.equal(data.key,k)
-    console.log(k,compare(data.work.map(w=>w.visibility)))
+    console.log(k,compare(data.work.map(w=>w.visibility),end))
   }
 }

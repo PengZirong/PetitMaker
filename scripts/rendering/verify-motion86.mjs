@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto'
 // PNG scanlines with a leading filter byte. WebGL readPixels is bottom-up.
 export function checkMotion86({vis,rgba},options={}){
   const {
-    stableRange=false,range=false,unchanged=false,trial=true,visual=!trial,defer=true,cut=true,reverse=false,
+    stableRange=false,round=88,range=false,unchanged=false,trial=true,visual=!trial,defer=true,cut=true,reverse=false,
     keys='ABCDEFGHIJKL',batches=trial?['G','FEDJCKLBHAI']:undefined,
     pairs=trial?'trials86/probes/settle/':'audit-pairs86/',
     shots=trial?pairs:'audit86/',retry='audit-pairs86-reverse/',
@@ -18,7 +18,10 @@ export function checkMotion86({vis,rgba},options={}){
   const sha86='bf9a4602f89f4d5c1552e91e83e7203c5c4e3e01'
   if(stableRange)assert(range&&!trial)
   const sha87='371dedf9f50b8a67626f240506c228695d1d95dd'
-  const ids=stableRange?[87,88]:range?[86,87]:[85,86],shas=[stableRange?sha87:range?sha86:sha85,revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
+  const released={84:sha84,85:sha85,86:sha86,87:sha87,88:'4072bc5a67591e7d583a057946e659d2ce2dfbe8'}
+  const end=stableRange?round:range?87:86
+  if(stableRange)assert([88,89].includes(end))
+  const ids=[end-1,end],shas=[released[end-1],revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
   assert.match(revision,/^[0-9a-f]{40}$/)
   assert.notEqual(revision,shas[0])
   assert.match(keys,/^[A-L]+$/)
@@ -181,8 +184,8 @@ export function checkMotion86({vis,rgba},options={}){
       assert.equal(expectedRange[key][9].tested,0)
     }
     assert.equal(prior.key,key)
-    assert.deepEqual(prior.sha,stableRange?[sha86,sha87]:range?[sha85,sha86]:[sha84,sha85])
-    assert.deepEqual(prior.rounds,stableRange?[86,87]:range?[85,86]:[84,85])
+    assert.deepEqual(prior.sha,[released[end-2],released[end-1]])
+    assert.deepEqual(prior.rounds,[end-2,end-1])
     assert.deepEqual(prior.steps,steps)
     assert.deepEqual(prior.framesByVersion.map(xs=>xs.length),[8,8])
     const refHash=pixels(stems[0])

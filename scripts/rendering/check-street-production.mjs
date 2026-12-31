@@ -6,7 +6,9 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
-const root='artifacts/production'+(process.env.PROD_ROUND==='88'?'88':'87')
+const round=Number(process.env.PROD_ROUND??87)
+assert([87,88,89].includes(round))
+const root='artifacts/production'+round
 fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 const p=await b.newPage({viewport:{width:1350,height:800},reducedMotion:'reduce',locale:'en-US'})
@@ -49,12 +51,12 @@ async function street(mode,original){
    await settle()
    return p.screenshot({path:root+'/street-'+mode+'-'+phase+'.png',timeout:120000})
  }
- if(process.env.PROD_ROUND==='88'){
+ if(round>=88){
    const object=panel.getByTestId('preview-subject')
    assert.equal(await object.innerText(),'Frame object')
    await object.click()
    await status.filter({hasText:/Select a taller object|FOV/}).waitFor({timeout:30000})
-   console.log('OBJECT88',mode,await status.innerText())
+   console.log('OBJECT'+round,mode,await status.innerText())
  }
  await action.click()
  await status.filter({hasText:/FOV|No clear view|Check free camera/}).waitFor({timeout:30000})

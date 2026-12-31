@@ -1,3 +1,4 @@
+import {frameChanges} from './verify-pixels.mjs'
 import assert from 'node:assert/strict'
 import {checkSources87,checkRepeatSources,checkSun,checkWeather,equal} from './verify-sources87.mjs'
 import {checkMotion86} from './verify-motion86.mjs'
@@ -48,42 +49,6 @@ function checkClear({vis,hash}){
   }
   return trial
 }
-// Count RGB changes between corresponding editor frames only. An image hash
-// alone cannot distinguish a one-level shading change from a large change.
-export function frameChanges88({vis,rgba},versions){
-  const rows=[]
-  for(const key of 'ABCDEFGHIJKL'){
-    for(const {view} of vis('audit-board88/'+key).evidence){
-      const paths=[87,88].map(n=>'audit'+n+'/'+key+'-'+view+'-hq')
-      const [prev,next]=paths.map(vis)
-      assert.deepEqual([prev.sha,next.sha],versions)
-      for(const field of ['map','matrix','projection','time','width','height']){
-        assert.notEqual(prev[field],undefined)
-        assert.deepEqual(prev[field],next[field],paths[1]+' '+field)
-      }
-      const [a,b]=paths.map(p=>rgba('artifacts/visual-regression/'+p))
-      const {width,height}=prev,pitch=width*4+1
-      assert.equal(a.length,pitch*height)
-      assert.equal(a.length,b.length)
-      let changed=0,atLeast8=0,peak=0,alpha=0
-      // rgba() retains the PNG filter byte at the beginning of each row.
-      for(let row=0;row<a.length;row+=pitch){
-        for(let i=row+1;i<row+pitch;i+=4){
-          const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))
-          if(d)changed++
-          if(d>=8)atLeast8++
-          if(d>peak)peak=d
-          if(a[i+3]!==b[i+3])alpha++
-        }
-      }
-      rows.push({key,view,pixels:width*height,changed,atLeast8,peak,alpha})
-    }
-  }
-  assert.equal(new Set(rows.map(r=>r.key+'-'+r.view)).size,32)
-  assert.equal(rows.length,32)
-  return rows
-}
-
 export function verify88(context){
   const {vis,digests}=context
   const hash=stem=>{
@@ -115,6 +80,6 @@ export function verify88(context){
   }
   const release=checkMotion86(context,{trial:false,range:true,stableRange:true,revision:versions[1],visual:true,reverse:true,
     pairs:'audit-pairs88/',shots:'audit88/',retry:'audit-pairs88-reverse/',batches:['FEGDCLBKAHIJ']})
-  const changes=frameChanges88(context,versions)
+  const changes=frameChanges(context,versions,88)
   return {versions,history,repeated,sun,weather,leaves,subject,canvas,visibility,release,changes}
 }
