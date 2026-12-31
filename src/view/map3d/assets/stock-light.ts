@@ -84,7 +84,10 @@ const bonfire = /* glsl */ `
       ${bark}
       float inward = 1.-smoothstep(.49,.77,abs(wood.y));
       float axial = 1.-smoothstep(.08,.79,abs(wood.x-.136*gust));
-      float flicker = .91+.34*sin(5.2*t+3.6*p.y+3.7*wood.x);
+      // Keep the centre gain near .91. The moving axial lobe gives
+      // spatial variation while all six logs follow the ember pulse
+      // instead of flaring out of phase on opposite ends of a log.
+      float flicker = 2.6*pulse-1.4;
       float joint = 1.-smoothstep(.06,.24,abs(abs(wood.x)-.681));
       outgoingLight *= 1.-.41*joint*(1.-smoothstep(.50,.81,p.y));
       outgoingLight += vec3(.94,.28,.049)*pulse*axial*flicker*(.067+.65*inward);

@@ -256,7 +256,22 @@ it('keeps tent, fire and display contacts in the existing unpickable batch', () 
   contacts.setBreeze(3, false);
   expect(shader.uniforms.uFireTime!.value).toBe(0);
   expect(shader.vertexShader).toContain('uFireTime + seed*8.');
+  expect(shader.vertexShader).toContain('float pulse = .89+.08*rise+.067*sin(8.7*clock);');
   expect(shader.fragmentShader).toContain('length(coord-vPatch.xy)');
+  // Sample the open end of the frame, 1.22 cells from the glow centre
+  // on a 3.92-cell-wide footprint. Check the actual shader coefficients.
+  const frame = new THREE.Matrix4();
+  batch.getMatrixAt(0,frame);
+  const distance = 1.22*2/frame.elements[10];
+  const falloff = /float heat = 1\.-smoothstep\(([\d.]+),([\d.]+)\+([\d.]+)\*vGust,/.exec(shader.fragmentShader)!;
+  const day = /float light = heat \* \(shape == 21\. \? [^:]+: ([\d.]+)\+([\d.]+)\*vGust/.exec(shader.fragmentShader)!;
+  const radius = (gust: number) => Number(falloff[2])+Number(falloff[3])*gust;
+  const spill = (gust: number) => (Number(day[1])+Number(day[2])*gust) *
+    (1-THREE.MathUtils.smoothstep(distance,Number(falloff[1]),radius(gust)));
+  expect(spill(0)).toBeLessThan(.025);
+  expect(spill(1)-spill(0)).toBeGreaterThan(.22);
+  expect(spill(1)).toBeLessThan(.30);
+  expect(radius(1)+.049).toBeLessThan(1);
   contacts.update(groups,focus,true,true);
   expect(kind.getX(0)).toBe(21);
   expect(new THREE.Raycaster(new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0)).intersectObject(batch)).toEqual([]);

@@ -127,6 +127,14 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
       expect(light).toContain('float pulse = .89+.08*gust+.067*sin(8.7*t);');
       expect(light).toContain('float front = height-p.y');
       expect(light).toContain('pulse*axial*flicker');
+      // At a fixed axial location the same pulse that lights the grass
+      // must drive the wood, with no independent phase or negative gain.
+      const gain = /float flicker = ([\d.]+)\*pulse-([\d.]+);/.exec(light)!;
+      const reflected = (pulse: number) => pulse*(Number(gain[1])*pulse-Number(gain[2]));
+      expect(reflected(.89)).toBeCloseTo(.81,2);
+      expect(reflected(.89-.08-.067)).toBeGreaterThan(.35);
+      expect(reflected(.89+.08+.067)).toBeLessThan(1.4);
+      expect(reflected(.89+.08+.067)-reflected(.89-.08-.067)).toBeGreaterThan(.9);
       expect(light).not.toMatch(/gl_FragColor|opacity|transformed|position/);
     } else expect(shader.uniforms.uStockBreeze).toBeUndefined();
     if (id==='decoration-meadow-nap-tent') {

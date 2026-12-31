@@ -323,9 +323,12 @@ export class ContactLayer {
           // strongest between the two lower timbers and at the ends.
           float corners = max(edge.x,edge.y);
           float shelter = 1.-smoothstep(.39,.63,corners);
-          float heat = 1.-smoothstep(.08,.83+.11*vGust,length(coord-vPatch.xy));
+          // At a low ebb most light stops at the log frame. Let a flare
+          // reach farther into the lawn, keeping the same outer limit
+          // (.94 plus at most .049 of centre drift on either axis).
+          float heat = 1.-smoothstep(.16,.72+.22*vGust,length(coord-vPatch.xy));
           heat *= .38+.62*smoothstep(.29,.46,edge.y);
-          float light = heat * (shape == 21. ? .64+.36*vGust : .22+.35*vGust);
+          float light = heat * (shape == 21. ? .64+.36*vGust : .16+.54*vGust);
           strength = .71*shelter + light*(1.-.71*shelter);
           ink = mix(vec3(.069,.025,.012),vec3(1.,.365,.041),light/max(.001,strength));
         }
