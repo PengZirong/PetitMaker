@@ -333,6 +333,34 @@ it.each(['full','lite'] as const)('applies the %s shadow mask only where the act
   stock.dispose();
 });
 
+it('returns indirect light only to shaded lower fir sprays using their filtered needle tips', async () => {
+  const ids = ['tree-fir','tree-welcoming-pine','tree-fir-sapling','tree-peach'];
+  await loadModels(ids);
+  const { smoothstep, clamp } = THREE.MathUtils;
+  const swatch = new THREE.Color();
+  let eligible = 0, outside = 0;
+  for (const id of ids) {
+    const source = modelGeometry(id)!;
+    const tree = catalogTree(source,id);
+    const color = tree.getAttribute('color'), paint = tree.getAttribute('aLeafPaint'), light = tree.getAttribute('aTreeLight');
+    expect(color.array).toEqual(source.getAttribute('color').array);
+    for (let i = 0; i < paint.count; i++) {
+      const {r,g,b} = swatch.setRGB(color.getX(i),color.getY(i),color.getZ(i));
+      const cool = clamp(100*Math.min(g-r,b-.35*g),0,1);
+      const spray = Math.max(0,paint.getY(i))*(1-smoothstep(light.getX(i),.64,.98));
+      const tip = (alpha: number) => spray*paint.getZ(i)*cool*.40*smoothstep(alpha,.484,.57);
+      if (tip(.6) === 0) continue;
+      if (id !== 'tree-fir' || ![0x305c43,0x386743,0x3e6d48].includes(swatch.getHex()) ||
+          light.getZ(i) !== 0 || light.getX(i) >= .98 || tip(.48) !== 0 ||
+          tip(.52) >= tip(.56) || tip(.6) > .40) outside++;
+      else eligible++;
+    }
+    tree.dispose();
+  }
+  expect(eligible).toBeGreaterThan(0);
+  expect(outside).toBe(0);
+});
+
 it('specialises only zero flower and needle masks in both solid and fading catalogue passes', async () => {
   const ids = ['tree-ginkgo','tree-apple','tree-fir','tree-peach','tree-plum'];
   await loadModels(ids);
@@ -369,6 +397,7 @@ it('specialises only zero flower and needle masks in both solid and fading catal
       expect(shader.fragmentShader.includes('fadeDither')).toBe(atLens);
       expect(shader.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
       expect(shader.fragmentShader.includes('float spray')).toBe(!compact);
+      expect(shader.fragmentShader.includes('float coolNeedles')).toBe(!compact);
       expect(shader.fragmentShader.includes('bloom * transmitted')).toBe(!compact);
       if (!compact) continue;
       expect(shader.vertexShader).toContain('vRelief = vec4(vPlanes,vFoliage)');
@@ -430,6 +459,11 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(tier).toContain('vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z');
   expect(tier.indexOf('vLeafPaint.x +=')).toBeGreaterThan(tier.indexOf('if (aLeafPaint.y < -.5)'));
   const light = lit.fragmentShader.split('#include <lights_fragment_end>')[1]!;
+  const tips = light.slice(light.indexOf('float coolNeedles'),light.indexOf('outgoingLight = max'));
+  expect(tips).toContain('.40*smoothstep(.484,.57,shade.a)');
+  expect(tips).toContain('skyReturn += spray*vLeafPaint.z*coolNeedles*tipLight');
+  expect(tips).toContain('outgoingLight += reflectedLight.indirectDiffuse * skyReturn');
+  expect(tips).not.toMatch(/texture|directLight\.|diffuseColor(?:\.\w+)?\s*[*+\-/]?=/);
   const scatter = light.slice(light.indexOf('float tissue'),light.indexOf('float grainLight'));
   expect(scatter).toContain('vFoliage * (1.-vTreeLight.z)');
   expect(scatter).toContain('NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0');

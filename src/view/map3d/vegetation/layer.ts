@@ -112,7 +112,17 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   // Diffuse return through gaps underneath the crown. Use the bark
   // channel already sampled in rest space, even in dense groves.
   float bounce = .38+1.26*smoothstep(.83,1.34,grainLight);
-  outgoingLight += reflectedLight.indirectDiffuse * (bounce*vTreeLight.z-.23*(1.-shelter));
+  float skyReturn = bounce*vTreeLight.z-.23*(1.-shelter);
+  ${broadleaf ? '' : /* glsl */ `
+  // Cool green sprays below the yellow-green cap collect skylight on
+  // exposed needle tips. The authored pigment selects the response,
+  // while the mip-filtered needle relief keeps the gaps dark.
+  float coolNeedles = clamp(100.*min(diffuseColor.g-diffuseColor.r,
+                                    diffuseColor.b-.35*diffuseColor.g),0.,1.);
+  float tipLight = .40*smoothstep(.484,.57,shade.a);
+  skyReturn += spray*vLeafPaint.z*coolNeedles*tipLight;
+  `}
+  outgoingLight += reflectedLight.indirectDiffuse * skyReturn;
   outgoingLight = max(vec3(0.),outgoingLight);
   // Keep the down-facing edges of a tier from emitting an unbroken
   // strip of warm light. Use the light already sampled for each spray.
