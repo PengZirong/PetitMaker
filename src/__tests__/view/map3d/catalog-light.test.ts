@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
 import { CatalogLighting } from '../../../view/map3d/assets/catalog-light';
-import { addProximityFade, createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { addProximityFade, createProximityFade, solidSphereMaterial } from '../../../view/map3d/draw/proximity-fade';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
 import { daylightReturn } from '../../../view/map3d/lighting/daylight-return';
 import { groupModelGeometry } from '../../../view/map3d/models/build-model';
@@ -223,6 +223,35 @@ it('restricts the daisy relief to the eight original flower heads in the full ba
   expect(first.value).toBe(-1);
   indexed.dispose();
   pool.dispose();
+  source.dispose();
+});
+
+it('rejects corrupt depth and light together only on the HQ daisy box, with or without proximity fade', () => {
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide});
+  const fade = createProximityFade();
+  addProximityFade(source,fade);
+  const classic = compile(source);
+  const restore = previewMaterial(source,'object',{value:2});
+  const pool = new CatalogLighting();
+  const basket = pool.material('m:greenery-colorful-daisy-box',source) as THREE.Material;
+  const solid = solidSphereMaterial(source,basket,fade)!;
+  const output = (mat: THREE.Material) => compile(mat).fragmentShader
+    .split('#include <opaque_fragment>')[1]!.split('#include <tonemapping_fragment>')[0]!.trim();
+  const guard = output(basket);
+  expect(guard).toBe(output(solid));
+  expect(guard.replace(/\s+/g,' ')).toBe('#ifdef HQ_SUN if (!(gl_FragCoord.z >= 0. && gl_FragCoord.z <= 1.)) { ' +
+    'if (any(isnan(outgoingLight)) || any(isinf(outgoingLight)) || any(lessThan(outgoingLight,vec3(-1.)))) discard; } #endif');
+  expect(compile(solid).fragmentShader).toContain('#define HQ_SUN');
+  expect(compile(solid).fragmentShader).not.toContain('fadeDither');
+  expect(output(source)).toBe('');
+  for (const id of ids.filter(id=>id!=='greenery-colorful-daisy-box')) {
+    expect(output(pool.material('m:'+id,source) as THREE.Material),id).toBe('');
+  }
+  solid.dispose();
+  pool.dispose();
+  restore();
+  expect(compile(source).fragmentShader).toBe(classic.fragmentShader);
+  expect(compile(source).vertexShader).toBe(classic.vertexShader);
   source.dispose();
 });
 

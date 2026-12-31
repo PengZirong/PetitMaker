@@ -84,6 +84,7 @@ export function previewMaterial(mat: THREE.Material, surface: Surface, time: THR
         shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
           #include <color_fragment>
           float bladeShade = 0., landGain = 1., grassShare = 0.;
+          float cutExposure = 0.;
           vec2 slabNoise = vec2(-1.);
           {
             ${ground}

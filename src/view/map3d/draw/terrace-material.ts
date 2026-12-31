@@ -70,7 +70,18 @@ export const terraceFace = /* glsl */ `
   earth *= 1. + relief*wallDetail + .092*roots;
   earth += .26*chalk - .119*clay*wallDetail;
   earth *= 1. - .16*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
-  earth *= mix(.84,1.,smoothstep(.0,.27,base));
+  float clearance = smoothstep(.0,.27,base);
+  earth *= mix(.84,1.,clearance);
+
+  // A wall facing the open sky catches a broad return on projecting
+  // ledges, less under the mat and in the recess above the landing.
+  // Use the same filtered relief as the wall. Do not move its strata
+  // or introduce another shelf at an internal tier boundary.
+  if (base > 0.) {
+    float opening = smoothstep(.02,.215,edge-.12*roots);
+    cutExposure = .56 + .24*opening + .20*clearance + .17*chalk
+                + (.45*relief - .24*clay)*wallDetail;
+  }
   // Sparse areas of rough and smooth relief. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.
   if (footprint < .112) {
