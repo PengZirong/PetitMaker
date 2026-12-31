@@ -533,13 +533,14 @@ if (uWaterFlags.x > .5) {
   // gap in lip coordinates is the outgoing slope of the viewing ray.
   // Bound the estimate at grazing angles and preserve opposed currents.
   float carry = 0.;
+  float extraGain = 0.;
   if (lip > .32 && speed > .37) {
     float gap = clamp(-dot(eye.xz,vFlow)/max(.25,abs(eye.y)),0.,.52);
     carry = smoothstep(.37,.66,speed)*smoothstep(.02,.22,gap)
           * smoothstep(.58-.5*gap,1.-gap,lip);
   }
   if (lip > .74 || carry > 0.) {
-    float turn = max(smoothstep(.82+.09*grad.y,1.,lip),carry);
+    float turn = smoothstep(.82+.09*grad.y,1.,lip);
     #ifdef USE_SHADOWMAP
       #if NUM_DIR_LIGHTS > 0
         // The exposed crown sees direct sun even when the pool is in
@@ -549,10 +550,15 @@ if (uWaterFlags.x > .5) {
         light = max(litWater.r,max(litWater.g,litWater.b));
       #endif
     #endif
-    outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),turn);
+    outgoingLight = mix(outgoingLight,spillTint(litWater,light,p,t,uWaterFlags.w),max(turn,carry));
     layers = mix(layers,14.,turn);
-    // The short second path through spray attenuates the bed silhouette.
-    layers += waterOpacity*carry*(12.+6.*swell)*(1.+waterOpacity*layers);
+    // Mix coverage, not path lengths. A long spray path saturates well
+    // before the crown colour arrives and paints a dark upstream band.
+    // The extra path at the lip combines with (1 + 14*a) multiplicatively.
+    if (carry > 0.) {
+      float crest = 14.+waterOpacity*(12.+6.*swell)*(1.+14.*waterOpacity);
+      extraGain = opacityGain(waterOpacity,crest);
+    }
   } else if (vLip*uWaterFlags.z > .5) {
     // Opposed falls can drain a single raised row. Its flow vectors
     // cancel, but oblique rays still traverse spray at the far lip.
@@ -569,7 +575,7 @@ if (uWaterFlags.x > .5) {
       layers += spray*(1.+waterOpacity*layers);
     }
   }
-  diffuseColor.a *= opacityGain(waterOpacity,layers)*toeCover;
+  diffuseColor.a *= mix(opacityGain(waterOpacity,layers),extraGain,carry)*toeCover;
 }
 `;
 
