@@ -268,6 +268,36 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
+    if(n===80){
+      for(const version of [76,79]){
+        for(const key of 'ABCDEFGHIJKL')add(join(base,'trials'+version,'source',key+'-sources.json'))
+      }
+      const trial=join(dir,'probes')
+      const bundle=join(trial,'candidates.bundle')
+      const heads=execFileSync('git',['bundle','list-heads',bundle],{encoding:'utf8'})
+      assert.deepEqual(heads.trim().split('\n').map(s=>s.slice(0,8)).sort(),['6dec310f','72d30607','8814cd96'])
+      add(bundle)
+      collect(trial,/\.(png|sh|mjs|md)$/)
+      add('artifacts/PetitMaker-R80-terrace.html')
+      for(const key of ['B','C','J']){
+        const stem=key+'-medium-hq.png'
+        const sample=join(trial,key==='J'?'market':'canopy',stem)
+        assert(readFileSync(sample).equals(readFileSync(join(base,'audit79',stem))))
+        add(join(base,'audit79',stem))
+      }
+      const frames=load(join(dir,'terrace')).scenes
+      assert.deepEqual(frames.map(f=>f.lens),['E-focus','F-focus','J-focus'])
+      for(const f of frames){
+        for(const row of [...f.frames,f.wall,f.basket].filter(Boolean)){
+          verify(row.stem+'.png',row.hash)
+          assert.equal(load(row.stem).sha,row.sha)
+        }
+      }
+      const weather=load(join(trial,'weather','stats'))
+      for(const {mode,hashes} of weather){
+        for(const [i,n] of [79,80].entries())verify(join(trial,'weather',String(n),'J-focus-'+mode+'.png'),hashes[i])
+      }
+    }
     if(n===79){
       const trial=join(dir,'control')
       add('artifacts/PetitMaker-R79-stone.html')
