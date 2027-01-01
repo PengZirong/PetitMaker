@@ -68,7 +68,7 @@ export function trailLanding(
     const pitch = Math.max(-SCENE_VIEWS.photo.tilt, Math.min(SCENE_VIEWS.photo.tilt, down - fov * (bank ? .18 : .32)));
     if (Math.abs(down - pitch) > .44 * fov) continue;
     const sx = Math.sin(yaw), sz = Math.cos(yaw);
-    if (!visible(world, at, target, pitch, spread, sx, sz)) continue;
+    if (!visible(world, at, target, { pitch, spread, sx, sz })) continue;
     if (++sweeps > 16) break;
     if (bank) {
       // At a water's edge a first step may only be possible sideways.
@@ -97,7 +97,8 @@ function passage(world: Ground, from: WorldPoint, sx: number, sz: number, run: n
 /** Check the line to the chosen surface as well as the centre of the lens.
  * Test the shoulders at eye level within the nearest two cells. */
 function visible(
-  world: Ground, at: WorldPoint, to: WorldPoint, pitch: number, spread: number, sx: number, sz: number,
+  world: Ground, at: WorldPoint, to: WorldPoint,
+  { pitch, spread, sx, sz }: { pitch: number; spread: number; sx: number; sz: number },
 ): boolean {
   const eye = at.y + SCENE_VIEWS.photo.eye, run = gap(at, to), slope = Math.tan(RAD * pitch);
   for (let r = 0; r < run - .05; r += .2) {
