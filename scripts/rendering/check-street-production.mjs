@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 const round=Number(process.env.PROD_ROUND??87)
-assert([87,88,89,90].includes(round))
+assert([87,88,89,90,91].includes(round))
 const root='artifacts/production'+round
 fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
@@ -51,6 +51,13 @@ async function street(mode,original){
    await settle()
    return p.screenshot({path:root+'/street-'+mode+'-'+phase+'.png',timeout:120000})
  }
+ if(round>=91){
+   const front=panel.getByTestId('preview-front')
+   assert.equal(await front.innerText(),'Front detail')
+   await front.click()
+   await status.filter({hasText:/Select or centre a taller object|FOV/}).waitFor({timeout:30000})
+   console.log('FRONT'+round,mode,await status.innerText())
+ }
  if(round>=88){
    const object=panel.getByTestId('preview-subject')
    assert.equal(await object.innerText(),'Frame object')
@@ -83,7 +90,7 @@ for(const [n,name] of ['Classic','HQ','Ultra','Classic'].entries()){
  await settle()
  const original=await p.screenshot({path:root+'/'+n+name+'.png',timeout:120000})
  console.log(name,'passed')
- if(n<2) await street(name,original)
+ if(n<2||round>=91) await street(n===3 ? name+"-return" : name,original)
  if(n===1) console.log('STREET87_MODE_SWITCH Classic->HQ')
 }
 await button('Calibrate camera').click()

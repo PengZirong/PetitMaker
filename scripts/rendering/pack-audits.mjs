@@ -89,7 +89,7 @@ for(let n=single?end:58;n<=end;n++){
   if(existsSync(retry))collect(retry,/^[A-L](?:-bindings)?[.]json$/)
   for(const key of 'ABCDEFGHIJKL'){
     add('artifacts/judge'+n+'/'+key+'.json')
-    if(n>=87&&n<=90){
+    if(n>=87&&n<=91){
       add('artifacts/judge'+(n-1)+'/'+key+'.json')
       add('artifacts/judge'+n+'/prior/'+key+'.json')
       for(const version of [n-1,n])collect(join(base,'audit'+version),new RegExp('^'+key+'-(?:medium|side|player|focus)-hq[.]png$'))
@@ -97,8 +97,8 @@ for(let n=single?end:58;n<=end;n++){
     add(join(base,'audit-board'+n,key+'.json'))
     add(join(pairs,key+'.json'))
     add(join(pairs,key+'-bindings.json'))
-    if(n>=85&&n<=90)add(join(pairs,key+'-pan.json'))
-    if(n>=86&&n<=90){
+    if(n>=85&&n<=91)add(join(pairs,key+'-pan.json'))
+    if(n>=86&&n<=91){
       add(join(pairs,key+'-settle.json'))
       for(const path of [pairs,retry])for(const rev of [n-1,n]){
         add(join(path,'R'+rev,key+'-medium-hq.json'))
@@ -108,7 +108,7 @@ for(let n=single?end:58;n<=end;n++){
     if(n>=76){
       checkPairWork(raw,raw,8)
       const reverse=join(retry,key+'.json')
-      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=90,key+' reverse run')
+      assert.equal(existsSync(reverse),raw.comparisons[0].changePct>2||(n===81&&'DK'.includes(key))||(n===82&&'FIJKL'.includes(key))||(n===83&&'ACDFGHJKL'.includes(key))||n===84||n>=85&&n<=91,key+' reverse run')
       if(existsSync(reverse))checkPairWork(JSON.parse(readFileSync(reverse)),raw,12)
     }
     if(n>=73){
@@ -280,7 +280,7 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n>=81&&n<=90){
+    if(n>=81&&n<=91){
       // Bind the separate video players to their frame logs and actual MP4s.
       const html=readFileSync('artifacts/PetitMaker-R'+n+'-review.html','utf8')
       const movies=[...html.matchAll(/data:video\/mp4;base64,([A-Za-z0-9+/=]+)/g)]
@@ -294,7 +294,7 @@ for(let n=single?end:58;n<=end;n++){
         }
       }
     }
-    if(n===89||n===90){
+    if(n>=89&&n<=91){
       if(n===90)add('artifacts/catalog-audit/water-R89.json')
       const trial=join(dir,'probes')
       for(const name of ['verify-study'+n,'verify-render-study','verify-sources87','verify-motion86','verify-visibility88',...(n===89?['verify-camera89']:[]),'verify-pixels']){

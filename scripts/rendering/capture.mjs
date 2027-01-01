@@ -622,6 +622,10 @@ for(const map of maps){
        const {default:inspectWork}=await import('./audit-work.mjs')
        const {png:check,...events}=await page.evaluate(inspectWork)
        work={...events,identical:check===png}
+       if(process.env.CHECK_MEADOW_READS==='1'){
+         const {default:probe}=await import('./audit-meadow-work.mjs')
+         work.meadowReads=await page.evaluate(probe)
+       }
        if(process.env.CHECK_VISIBILITY==='1'){
          const {default:probe}=await import('./audit-visibility88.mjs')
          work.visibility=await page.evaluate(probe)

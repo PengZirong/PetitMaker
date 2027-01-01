@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs'
 import {Matrix4,Vector3} from 'three'
 
 const end=Number(process.argv[2]??89)
-assert([89,90].includes(end))
+assert([89,90,91].includes(end))
 const read=stem=>JSON.parse(readFileSync(stem+'.json'))
 const root='artifacts/visual-regression/audit'
 const rects={

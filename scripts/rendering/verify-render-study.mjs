@@ -66,7 +66,7 @@ export function renderStudy({round,previous,pilots,trialCount,paired,supplement}
     }
     return rows
   }
-  function measure({vis,hash},arm){
+  function measure({vis,hash,rgba},arm){
     const trial=[]
     for(const inverted of [false,true]){
       const base=path+arm+'/'+pairs+(inverted?'-reverse':'')+'/'
@@ -78,7 +78,16 @@ export function renderStudy({round,previous,pilots,trialCount,paired,supplement}
         assert.equal(b.sha,paired[arm][1])
         assert.equal(old.sha,previous)
         equal(b,old,['map','view','mode','objects','trees','calls','triangles','renderer','matrix','projection','width','height','time','profile','replacements'],shot)
-        assert.equal(hash(base+shot),hash(audit+shot))
+        // A lighting ablation intentionally changes pixels. Its reversed
+        // run must reproduce the same frame and measured RGB difference.
+        const difference=paired[arm][2]
+        if(difference){
+          const original=path+arm+'/'+pairs+'/'+shot
+          assert.equal(hash(base+shot),hash(original))
+          const row=sample(rgba('artifacts/visual-regression/'+audit+shot),
+            rgba('artifacts/visual-regression/'+base+shot))
+          assert.deepEqual([row.changed,row.larger,row.max],difference[key])
+        }else assert.equal(hash(base+shot),hash(audit+shot))
         assert.deepEqual(a.rounds,keys)
         assert.deepEqual(a.launch,inverted?invertedKeys:a.rounds)
         assert.deepEqual(a.order,Array.from({length:4},(_,i)=>(i+slot+Number(inverted))%2?invertedKeys:keys).flat())
@@ -141,7 +150,7 @@ export function renderStudy({round,previous,pilots,trialCount,paired,supplement}
     const weather=checkWeather(detail,versions,round)
     const trials=verifyTrials(context)
     const studies=Object.fromEntries(Object.keys(paired).map(arm=>[arm,measure(detail,arm)]))
-    const extra=supplement?.(context,versions)
+    const extra=supplement?.(detail,versions)
     const visibility=[]
     for(const key of 'ABCDEFGHIJKL'){
       const raw=vis(pairs+'/'+key)

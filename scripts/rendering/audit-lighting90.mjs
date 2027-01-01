@@ -4,7 +4,14 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import sharp from 'sharp'
 
-const crops=[
+const end=Number(process.argv[2]??90)
+assert([90,91].includes(end))
+const crops=end===91?[
+  ['G-side',40,520,'果园步道　·　树干与地面'],
+  ['I-medium',0,280,'林间营地　·　近景树干'],
+  ['B-player',880,280,'庭院　·　右侧树木'],
+  ['J-side',504,320,'花市广场　·　侧面铺装检查'],
+]:[
   ['B-player',519,53,'庭院　·　烟囱与青瓦'],
   ['E-medium',650,467,'阶地住宅　·　瓦片搭接'],
   ['G-side',40,517,'果园步道　·　树干与地面'],
@@ -21,11 +28,11 @@ const white='#f9f6e9',muted='#b6d0c7',gold='#ffcc76'
 text(20,44,27,white,'PetitMaker　/　同机位受光细节')
 text(20,80,18,muted,'左、中两列为高清实拍原像素。右列标出变化位置，蓝绿表示 RGB 最大通道差 1–7，金色表示至少 8。')
 const columns=[20,430,840]
-for(const [i,label] of ['R89','R90','变化位置'].entries())text(columns[i],128,22,gold,label)
+for(const [i,label] of ['R'+(end-1),'R'+end,'变化位置'].entries())text(columns[i],128,22,gold,label)
 for(const [i,[camera,left,y,title]] of crops.entries()){
   const top=184+i*259
   const meta=[]
-  const buffers=await Promise.all([89,90].map(async(round,j)=>{
+  const buffers=await Promise.all([end-1,end].map(async(round,j)=>{
     const path='artifacts/visual-regression/audit'+round+'/'+camera+'-hq'
     meta.push(JSON.parse(readFileSync(path+'.json')))
     const input=await sharp(path+'.png').extract({left,top:y,width,height}).removeAlpha().raw().toBuffer()
@@ -50,7 +57,7 @@ for(const [i,[camera,left,y,title]] of crops.entries()){
   console.log(camera,changed,large)
 }
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="1181" font-family="Noto Sans CJK SC">'+header+labels+'</svg>'
-const file='artifacts/PetitMaker-R90-lighting.png'
+const file='artifacts/PetitMaker-R'+end+'-lighting.png'
 await sharp(Buffer.from(svg)).composite(layers).png().toFile(file)
 for(const {input,left,top} of layers){
   const result=await sharp(file).extract({left,top,width,height}).removeAlpha().raw().toBuffer()

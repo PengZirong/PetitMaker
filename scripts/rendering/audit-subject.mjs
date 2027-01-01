@@ -5,13 +5,15 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 
 export async function captureSubject({page,map,view,mode,sha,out,snapshot,inventory,saveFrame}) {
-  const id={F:'seq1xr',J:'J29',K:'K1'}[map]
-  assert(id && view==='detail87' && (mode==='classic'||mode==='hq'))
-  const prefix=map+'-subject88-'
+  const front=process.env.CHECK_FRONT==='1'
+  const id=front?{B:'B1',J:'J29'}[map]:{F:'seq1xr',J:'J29',K:'K1'}[map]
+  assert(id && view===(front&&map==='B'?'detail86':'detail87') && (mode==='classic'||mode==='hq'))
+  const shot=front?'front91':'subject88'
+  const prefix=map+'-'+shot+'-'
   const path=join(out,prefix+mode)
   const replay=process.env.SUBJECT_SOURCE
   const source=replay?JSON.parse(readFileSync(join(replay,prefix+'hq.json'))):null
-  const proof=await page.evaluate(({id,source})=>{
+  const proof=await page.evaluate(({id,source,front})=>{
     const s=liveScene()
     if(!s.calibrate(null))throw Error('Missing original pose')
     const pose=()=>({...s.cam.pose(),fov:s.camera.fov})
@@ -28,7 +30,7 @@ export async function captureSubject({page,map,view,mode,sha,out,snapshot,invent
     const samples=[]
     for(let i=0;i<4;i++){
       const start=performance.now()
-      const lens=s.subjectLens(id)
+      const lens=front?s.subjectLens(id,'front'):s.subjectLens(id)
       samples.push({lens,ms:performance.now()-start})
     }
     const preset=samples[0].lens
@@ -38,7 +40,7 @@ export async function captureSubject({page,map,view,mode,sha,out,snapshot,invent
     if(JSON.stringify(pose())!==JSON.stringify(before))throw Error('Query moved camera')
     if(preset&&!s.calibrate(preset))throw Error('Valid subject rejected')
     return {id,before,preset,active:pose(),queryMs:samples.map(p=>p.ms),centred}
-  },{id,source:source&&{subject:source.subject,sha:source.sha}})
+  },{id,front,source:source&&{subject:source.subject,sha:source.sha}})
   if(map==='K'){
     assert.equal(proof.preset,null)
     assert.deepEqual(proof.before,proof.active)
@@ -63,6 +65,6 @@ export async function captureSubject({page,map,view,mode,sha,out,snapshot,invent
   proof.error=Math.max(...coords(proof.before).map((x,i)=>Math.abs(x-coords(proof.restored)[i])))
   assert(proof.error<1e-7)
   saveFrame(path+'.png',Buffer.from(png.split(',')[1],'base64'))
-  writeFileSync(path+'.json',JSON.stringify({sha,map,view:'subject88',mode,subject:proof,settled:true,...data},null,2))
+  writeFileSync(path+'.json',JSON.stringify({sha,map,view:shot,mode,subject:proof,settled:true,...data},null,2))
   console.log('SUBJECT',map,mode,proof.error,proof.queryMs)
 }
