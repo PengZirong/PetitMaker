@@ -142,7 +142,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v43-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v44-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));

@@ -9,6 +9,7 @@ import { hasVisiblePrefix } from '../layers/visible-models';
 import { crown, treeDetail, type TreeDetail } from './trees';
 import { crownLight, leafPaint } from './leaves';
 import { barkChip, orchardPaint } from './fruit-stock';
+import { CrownNeighbours } from './crown-neighbours';
 import { catalogTree } from './catalog-tree';
 import { varyTrees } from './variation';
 import { treeBounds, windBasis } from './wind';
@@ -29,6 +30,7 @@ interface FoliageInputs {
   time: THREE.IUniform<number>;
   wind: THREE.IUniform<number>;
   snow: THREE.IUniform<number>;
+  neighbours: CrownNeighbours;
   crownSun: THREE.IUniform<THREE.Vector3>;
   meadowFocus: THREE.IUniform<THREE.Vector3>;
 }
@@ -167,7 +169,7 @@ const meadowLight = /* glsl */ `
       ${rimLight}
 `;
 
-function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: FoliageInputs, fade?: ProximityFade,
+function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadowFocus }: FoliageInputs, fade?: ProximityFade,
   kind: 'catalog' | 'broadleaf' | 'remodel' | 'meadow' = 'remodel') {
   const broadleaf = kind === 'broadleaf';
   const catalog = kind === 'catalog' || broadleaf;
@@ -179,7 +181,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 43 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 44 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -200,10 +202,14 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
     shader.uniforms.uWind = wind;
     shader.uniforms.uMeadowFocus = meadowFocus;
     shader.uniforms.uSnowDust = snow;
-    if (catalog) shader.uniforms.uCrownSun = crownSun;
+    if (catalog) {
+      shader.uniforms.uCrownSun = crownSun;
+      shader.uniforms.uGrove = neighbours.table;
+      shader.uniforms.uGroveReady = neighbours.ready;
+    }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\nuniform vec3 uCrownSun;\nuniform float uSnowDust;' : ''}
+      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\nuniform vec3 uCrownSun;\nuniform highp sampler2D uGrove;\nuniform bool uGroveReady;\nuniform float uSnowDust;' : ''}
       ${streams}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
@@ -404,6 +410,22 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // sideLight is in [-.5,.5]. Keep the opening on the sunny
         // shoulder brighter. Scale the final gain including flutter.
         vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);
+        // The crown profile is a vertex-only lighting input. Work in
+        // world directions, with the existing rest-space bough and height.
+        if (uGroveReady && uSnowDust == 0. && vLeafPaint.z > 0. &&
+            vTreeLight.y == 0. && vTreeLight.z == 0.) {
+          ivec2 extent = textureSize(uGrove,0);
+          ivec2 cell = ivec2(floor(plant)) + extent/2;
+          vec4 mask = texelFetch(uGrove,clamp(cell,ivec2(0),extent-1),0);
+          vec2 weight = mix(mask.yw,mask.xz,greaterThanEqual(bough,vec2(0.)));
+          vec2 arc = bough*bough;
+          float facing = dot(weight,arc)/max(.24,arc.x+arc.y);
+          float low = 1.-smoothstep(.039,.087,aFlex);
+          float blocked = facing * low * vLeafPaint.z * (.90-.20*sideLight);
+          vTreeLight.x *= 1.-.48*blocked;
+          vBranch.w *= 1.-.36*blocked;
+          vLeafPaint.x -= .30*blocked*(1.+vLeafPaint.x);
+        }
       }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
@@ -696,6 +718,7 @@ function stockTreeSurface(m: THREE.Material | THREE.Material[]): boolean {
 export class VegetationLayer {
   private range = new GroveRange();
   private snow = { value: 0 };
+  private neighbours = new CrownNeighbours();
   private crownSun = { value: new THREE.Vector3() };
   private wind = { value: 0 };
   private meadowMat: THREE.MeshLambertMaterial;
@@ -725,7 +748,7 @@ export class VegetationLayer {
 
   constructor(private scene: THREE.Scene, private fade: ProximityFade, time: THREE.IUniform<number>) {
     const inputs = { paint: this.paint, time, wind: this.wind, snow: this.snow,
-      crownSun: this.crownSun, meadowFocus: this.meadowFocus };
+      neighbours: this.neighbours, crownSun: this.crownSun, meadowFocus: this.meadowFocus };
     this.meadowMat = foliageMaterial(inputs, fade, 'meadow');
     this.meadowSolid = foliageMaterial(inputs, undefined, 'meadow');
     this.mat = foliageMaterial(inputs, fade);
@@ -754,6 +777,9 @@ export class VegetationLayer {
       this.meadow = undefined;
       this.remodel = !!options.remodel;
     }
+    if (options.trees && !this.remodel && sun && !options.snow) {
+      this.neighbours.update(groups,state.template.width,state.template.height);
+    } else this.neighbours.dispose();
     if (options.trees) {
       this.range.reset();
       const camera = this.fade.uniforms.uFadeMode.value === 0 ? options.camera : undefined;
@@ -869,6 +895,7 @@ export class VegetationLayer {
 
   dispose(): void {
     this.animated = false;
+    this.neighbours.dispose();
     this.restoreTrees();
     this.meadow?.dispose();
     this.meadow = undefined;
