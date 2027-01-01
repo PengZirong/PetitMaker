@@ -6,12 +6,12 @@ import sharp from 'sharp'
 // The two trail review commands keep the original R95 positional arguments.
 export function trailArgs(args){
   const option=args[0]?.startsWith('--round=')?args[0]:null
-  if(option&&!/^--round=(?:9[5-9]|100)$/.test(option))throw Error('Expected --round=95 through --round=100')
+  if(option&&!/^--round=(?:9[5-9]|10[01])$/.test(option))throw Error('Expected --round=95 through --round=101')
   return {round:option?Number(option.slice(8)):95,paths:option?args.slice(1):args}
 }
 
 export async function renderReview(round,[root,report,dir='artifacts']){
-  if(!Number.isInteger(round)||round<93||round>100)throw Error('Unsupported review')
+  if(!Number.isInteger(round)||round<93||round>101)throw Error('Unsupported review')
   const walking=round>=94,previous=round-1,trail=round>=95
   const templateRound=trail?95:round
   const {extra,suffix}={

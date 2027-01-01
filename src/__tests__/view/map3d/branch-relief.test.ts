@@ -131,7 +131,7 @@ it('bounds the gain of an inward facing lip', () => {
 
 it('splits sky-facing caps at the same openings as the skirts without reversing the gain', () => {
   // At maximum exposure retain the original peak and baked sky return.
-  const gain = (y: number, gap: number, sky = 0, tier = 1, opening = .5, side = .5) =>
+  const gain = (y: number, gap: number, sky = 0, tier = 1, {opening = .5, side = .5} = {}) =>
     1+Math.max(0,y)*((.68+.24*opening)*gap-.61 + (.28+.24*side)*sky*tier*(1-gap));
   expect(gain(1,0,1)).toBeCloseTo(.79);
   expect(gain(1,0,1,0)).toBe(gain(1,0));
@@ -141,23 +141,23 @@ it('splits sky-facing caps at the same openings as the skirts without reversing 
   expect(gain(1,0)).toBeCloseTo(.39);
   expect(gain(1,1)).toBeCloseTo(1.19);
   expect(gain(.5,0)).toBeGreaterThan(gain(1,0));
-  expect(gain(1,1,1,1,-.5,-.5)).toBeCloseTo(.95);
-  expect(gain(1,0,1,1,-.5,-.5)).toBeCloseTo(.55);
+  expect(gain(1,1,1,1,{opening:-.5,side:-.5})).toBeCloseTo(.95);
+  expect(gain(1,0,1,1,{opening:-.5,side:-.5})).toBeCloseTo(.55);
   // The aperture changes the exposed peak. Side light changes only
   // the covered orchard return, and never darkens a fully open gap.
   for (const opening of [-.5,0,.5]) {
     for (const side of [-.5,0,.5]) {
-      const open = gain(1,1,1,1,opening,side);
-      const shut = gain(1,0,1,1,opening,side);
-      expect(open).toBe(gain(1,1,0,1,opening));
-      expect(shut).toBe(gain(1,0,1,1,0,side));
-      expect(gain(1,0,1,0,opening,side)).toBeCloseTo(.39);
-      expect(gain(1,0,0,1,opening,side)).toBeCloseTo(.39);
+      const open = gain(1,1,1,1,{opening,side});
+      const shut = gain(1,0,1,1,{opening,side});
+      expect(open).toBe(gain(1,1,0,1,{opening}));
+      expect(shut).toBe(gain(1,0,1,1,{opening:0,side}));
+      expect(gain(1,0,1,0,{opening,side})).toBeCloseTo(.39);
+      expect(gain(1,0,0,1,{opening,side})).toBeCloseTo(.39);
       expect(open).toBeGreaterThan(shut);
       expect(open).toBeLessThanOrEqual(1.19 + Number.EPSILON);
       expect(shut).toBeGreaterThanOrEqual(.55 - Number.EPSILON);
-      expect(gain(1,.5,1,1,opening,side)).toBeCloseTo((open+shut)/2);
-      for (const y of [-1,-.5,0]) expect(gain(y,.5,1,1,opening,side)).toBe(1);
+      expect(gain(1,.5,1,1,{opening,side})).toBeCloseTo((open+shut)/2);
+      for (const y of [-1,-.5,0]) expect(gain(y,.5,1,1,{opening,side})).toBe(1);
     }
   }
   for (const y of [-1,-.5,0]) {

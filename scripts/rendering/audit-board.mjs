@@ -11,7 +11,7 @@ assert(Number.isInteger(current) && current > 51)
 const root = process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const maps = process.env.SCENES || 'artifacts/twelve'
 const close=process.argv.includes('--close')
-const trailRound=current>=95&&current<=100
+const trailRound=current>=95&&current<=101
 const lens=join(root,'trials'+round,'probes','lens')
 if(close)assert((trailRound && /^[CDGK]+$/.test(selection))||(current===94 && /^[BEJ]+$/.test(selection))||([92,93].includes(current) && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
 const output = close?join(lens,'boards'):join(root, 'audit-board'+round)

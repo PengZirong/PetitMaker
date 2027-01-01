@@ -16,7 +16,8 @@ function extract(source, signature) {
 }
 const previous = extract(original, 'vec4 riverCells(').replace('riverCells(', 'exhaustive(')
 const candidate = extract(current, 'vec2 riverSite(').replace('vec2 id =', 'visits++; vec2 id =')
-assert(candidate.includes('visits++'))
+  .replace('vec2 samplePoint =', 'motions++; vec2 samplePoint =')
+assert(candidate.includes('visits++') && candidate.includes('motions++'))
 // Exercise the real post-Lambert bodies independently of the game's lighting.
 const direction = readFileSync('src/view/map3d/render-profiles/daylight.ts', 'utf8').match(/direction: \[([^\]]+)\]/)[1]
 const coords = readFileSync('src/view/map3d/geometry/coords.ts', 'utf8')
@@ -65,7 +66,7 @@ try {
       precision highp float;
       uniform vec4 sampleGrid;
       out vec4 result;
-      int visits = 0;
+      int visits = 0, motions = 0;
       ${previous}
       ${candidate}
       void main() {
@@ -77,7 +78,7 @@ try {
         result = vec4(float(a.x != b.x || a.z != b.z),
                       float(min(a.y, support) != min(b.y, support)),
                       float(min(a.w, .119) != min(b.w, .119)),
-                      float(visits)/255.);
+                      float(visits+16*motions)/255.);
       }`)
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
@@ -86,7 +87,7 @@ try {
     const grid = gl.getUniformLocation(program, 'sampleGrid')
     const pixels = new Uint8Array(size * size * 4)
     const errors = [0, 0, 0], histogram = Array(10).fill(0)
-    let samples = 0, sites = 0
+    let samples = 0, sites = 0, animated = 0
     const blurs = [0, .05, .10, .15, .2]
     for (const step of [1 / 64, .125, .733]) for (const [i,time] of [0, 1.57, 3.14159, 4.7, 45.1].entries()) {
       gl.uniform4f(grid, step, step === .125 ? .5 : 0, time, blurs[i])
@@ -95,8 +96,10 @@ try {
       if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw Error('Readback failed')
       for (let i = 0; i < pixels.length; i += 4) {
         for (let j = 0; j < 3; j++) errors[j] += Number(pixels[i + j] !== 0)
-        const count = pixels[i + 3]
-        if (count < 1 || count > 9) throw Error('Invalid site count')
+        // Both counters are at most nine. Keep the original seed histogram.
+        const count = pixels[i + 3] & 15, motion = pixels[i + 3] >> 4
+        animated += motion
+        if (motion < 1 || motion > count || count > 9) throw Error('Invalid site count')
         histogram[count]++
         sites += count
         samples++
@@ -151,7 +154,7 @@ try {
       return { kind, green: [row[1],row[5]], alpha: [row[3],row[7],row[11]],
         opacitySweep: Array.from({length: 6}, (_,j) => row[11+j*4]) }
     })
-    return { samples, errors, histogram, meanSites: sites / samples, blurs, source }
+    return { samples, errors, histogram, meanSites: sites / samples, animated, blurs, source }
   }, { previous, candidate, optics })
   console.log(JSON.stringify(result))
   assert.deepEqual(result.errors, [0, 0, 0])

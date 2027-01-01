@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs'
 import sharp from 'sharp'
 
 const end=Number(process.argv[2]??90)
-assert(Number.isInteger(end)&&end>=90&&end<=100)
+assert(Number.isInteger(end)&&end>=90&&end<=101)
 const crops=end>=99?crops99:end>=95?[
   ['C-player',372,310,'密林　·　银杏扇叶'],
   ['C-medium',340,268,'密林　·　视线远处'],
