@@ -137,7 +137,11 @@ export function verifyOriginals(root,n,bytes=readFileSync){
     const [prior,current]=rounds.map((r,i)=>{
       const source=read('trials'+r+'/source/'+key+'-sources')
       if(crown)checkCrownStreams(source,crown,r===95)
-      if(r===97)grove[key]=verifyGrove97(source,paving.transforms)
+      if(r===97 || r===98){
+        const checked=verifyGrove97(source,paving.transforms)
+        if(grove[key])assert.deepEqual(checked,grove[key],key+' changed crown table')
+        grove[key]=checked
+      }
       return inspect(source,key,versions[i])
     })
     assert.deepEqual(current,prior,key+' source stages')
@@ -201,5 +205,5 @@ export function verifyOriginals(root,n,bytes=readFileSync){
   const baseline=digest(JSON.stringify(checks))
   assert.equal(baseline,'236bec24df681cf8520a136d857d218a813bc022879c0c40b84787f4dece8125',
     'R51 cameras and pixels or the approved R92 asset bindings changed')
-  return {original,versions,baseline,...totals,perScene,...(rounds.includes(97)?{grove}:{})}
+  return {original,versions,baseline,...totals,perScene,...(rounds.some(r=>r===97||r===98)?{grove}:{})}
 }

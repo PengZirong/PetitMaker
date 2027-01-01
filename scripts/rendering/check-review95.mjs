@@ -44,7 +44,7 @@ try{
       assert((await page.locator('#title').innerText()).startsWith('ABCDEFGHIJKL'[i]))
       assert.equal(await page.locator('#scores tbody tr').count(),9)
       assert.equal(await page.locator('#bars .cost').count(),3)
-      assert.equal(await page.locator('#raw p').count(),(round===97?'ABCDEFGHIJKL':round===96?'FCDGAB':'FCDG').includes('ABCDEFGHIJKL'[i])?6:3)
+      assert.equal(await page.locator('#raw p').count(),(round>=97?'ABCDEFGHIJKL':round===96?'FCDGAB':'FCDG').includes('ABCDEFGHIJKL'[i])?6:3)
       await page.locator('#modes button').first().click()
       const poses=page.locator('#views button')
       const count=await poses.count()
