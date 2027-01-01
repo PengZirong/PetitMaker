@@ -37,7 +37,7 @@ export function photoLanding(
       const eye = { x: px, y: floor.y + SCENE_VIEWS.photo.eye, z: pz };
       // Give a tall facade a little headroom. Looking up a terrace
       // already opens the sky above it, so fade this bias with level change.
-      const rise = Math.max(0, Math.min(.32 - .45 * Math.abs(floor.y - min.y), (h - 3.2) * .45));
+      const rise = Math.max(0, Math.min(.35 - .45 * Math.abs(floor.y - min.y), (h - 3.2) * .73));
       const face = min.y + Math.min(h / 2, SCENE_VIEWS.photo.eye + rise);
       const slope = (eye.y - face) / gap;
       const pitch = Math.atan(slope) / RAD;
