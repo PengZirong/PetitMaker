@@ -2,9 +2,14 @@
 // groups. These figures are marginal costs and cannot be summed or used
 // in place of a full-quality measurement.
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {baseline32} from './verify-history102.mjs'
 
 export async function auditDrawGroups(page,baseline,metrics){
-  const {restored,rows}=await page.evaluate(()=>{
+  // Only the historical R32 editor predates the opt-in remodel switch.
+  const legacy=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()===baseline32
+  if(legacy)assert(!Object.hasOwn(metrics.profile,'remodel'))
+  const {restored,rows}=await page.evaluate(legacy=>{
     const scene=liveScene(),renderer=scene.renderer,gl=renderer.getContext()
     const direct=renderer.renderBufferDirect
     const tags=new Map()
@@ -24,7 +29,7 @@ export async function auditDrawGroups(page,baseline,metrics){
     const draw=()=>{
       scene.renderFrame()
       gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel)
-      if(gl.isContextLost()||scene.streamTime.value!==2||scene.lite||scene.profile.remodel!==false)throw Error('Invalid frame')
+      if(gl.isContextLost()||scene.streamTime.value!==2||scene.lite||scene.profile.remodel!==(legacy?undefined:false))throw Error('Invalid frame')
     }
     try{
       renderer.renderBufferDirect=function(camera,world,geometry,material,object,group){
@@ -44,7 +49,7 @@ export async function auditDrawGroups(page,baseline,metrics){
     }finally{renderer.renderBufferDirect=direct}
     draw()
     return {restored:renderer.domElement.toDataURL(),rows}
-  })
+  },legacy)
   assert(restored===baseline,'Diagnostic must restore the captured frame')
   const groups=[...new Set(rows.map(r=>r.omit))]
   assert.equal(groups.length,6)

@@ -6,7 +6,7 @@ import {createRequire} from 'node:module'
 import {resolve} from 'node:path'
 
 const [file,n='103']=process.argv.slice(2)
-assert(file && ['102','103','104'].includes(n))
+assert(file && ['102','103','104','105'].includes(n))
 assert(statSync(file).size<=15*1024*1024)
 const {chromium}=createRequire(resolve('package.json'))('playwright')
 const html=readFileSync(file,'utf8')
@@ -121,12 +121,12 @@ try{
     await pixels(2,n!=='102')
     await choose('spots',2)
     await choose('zoom',3)
-    await pixels(3,n!=='102')
+    await pixels(3,n!=='102'&&n!=='105')
     await choose('zoom',1)
     for(const [key,ref,sourceWidth,frameWidth] of [['B','P7',1032,1032],['G','P10',1920,1280],['G-wide','P10',1920,1280]]){
       await choose('scene',key)
       await fit()
-      await pixels(1,n==='103'?true:undefined)
+      await pixels(1,n==='103'||n==='105'?true:undefined)
       if(n==='103'&&key!=='B'){
         await choose('zoom',3)
         await pixels(3,true)
