@@ -156,39 +156,49 @@ vec2 riverSite(vec2 tile, vec2 cell, vec2 uv, float time) {
   return vec2(dot(uv-samplePoint, uv-samplePoint),r.x);
 }
 
+// best.xyz holds the three squared distances, best.w the nearest seed.
+// An earlier neighbour takes an exact tie, a later one leaves it alone.
+void riverNeighbour(inout vec4 best, vec2 tile, vec2 uv, float time, vec2 margin,
+                    vec2 cell, float gapSq, bool earlier) {
+  float d = best.x;
+  // Retain all possible third-site junctions (.119 in squared distance)
+  // and second-site glow or foam within the current linear support.
+  float reach = min(2.*d+margin.x,1.5*d+margin.y);
+  float limit = max(d+.120,min(best.y,reach));
+  if (gapSq > limit) return;
+  vec2 site = riverSite(tile,cell,uv,time);
+  best.z = min(best.z,max(site.x,best.y));
+  best.y = min(best.y,max(site.x,d));
+  bool wins = earlier ? site.x <= d : site.x < d;
+  best.w = wins ? site.y : best.w;
+  best.x = min(d,site.x);
+}
+
 vec4 riverCells(vec2 coord, float time, float lensBlur) {
   vec2 tile = floor(coord);
   vec2 uv = fract(coord);
   vec2 centre = riverSite(tile,vec2(0.),uv,time);
-  // Widths below .312 matter at close range. For linear support R,
-  // (sqrt(d)+R)^2 <= 2*d+2*R^2. Round outward for edge pixels.
+  vec4 best = vec4(centre.x,10.,10.,centre.y);
+  // (sqrt(d)+R)^2 is bounded by both 2*d+2*R^2 and 1.5*d+3*R^2.
+  // The second is tighter when d > 2*R^2. Round outwards at the rim.
   float support = .112 + lensBlur;
-  float margin = 2.*support*support + .002;
-  float nearest = 10., nextSite = 10., third = 10., seed = .5;
-  for(int row=-1;row<=1;row++) for(int col=-1;col<=1;col++) {
-    vec2 site = centre;
-    if (row != 0 || col != 0) {
-      vec2 cell = vec2(float(col),float(row));
-      // Each animated site stays within [.06,.94] in both axes.
-      // Reject a candidate only when it cannot affect either a third
-      // site (.119 in squared distance) or the second-site glow/foam.
-      vec2 gap = max(abs(uv-cell-.5)-.441,vec2(0.));
-      float d = min(nearest,centre.x);
-      float limit = max(d+.120,min(nextSite,2.*d+margin));
-      if (dot(gap,gap) > limit) continue;
-      site = riverSite(tile,cell,uv,time);
-    }
-    float distSq = site.x;
-    // Carry the third Voronoi site through the same search. A caustic
-    // junction is where all three distances coincide.
-    third = min(third, max(distSq,nextSite));
-    // Keep ties with the earlier seed. A nearer sample displaces the
-    // current nearest into second place without branching per site.
-    nextSite = min(nextSite, max(distSq,nearest));
-    seed = distSq < nearest ? site.y : seed;
-    nearest = min(nearest,distSq);
-  }
-  return vec4(sqrt(nearest),sqrt(nextSite)-sqrt(nearest),seed,third-nearest);
+  vec2 margin = vec2(2.,3.)*support*support + .002;
+  // Animated sites stay inside [.06,.94] per axis. Share the four
+  // squared axis bounds and use zero along a shared row or column.
+  vec2 lo = uv+.059, hi = 1.059-uv;
+  lo *= lo;
+  hi *= hi;
+  // Expand the fixed stencil. Walk outwards from the centre in both
+  // directions of the original row-major order, preserving tie priority.
+  riverNeighbour(best,tile,uv,time,margin,vec2(-1., 0.),lo.x,     true);
+  riverNeighbour(best,tile,uv,time,margin,vec2( 1., 0.),hi.x,     false);
+  riverNeighbour(best,tile,uv,time,margin,vec2( 1.,-1.),hi.x+lo.y,true);
+  riverNeighbour(best,tile,uv,time,margin,vec2(-1., 1.),lo.x+hi.y,false);
+  riverNeighbour(best,tile,uv,time,margin,vec2( 0.,-1.),lo.y,     true);
+  riverNeighbour(best,tile,uv,time,margin,vec2( 0., 1.),hi.y,     false);
+  riverNeighbour(best,tile,uv,time,margin,vec2(-1.,-1.),lo.x+lo.y,true);
+  riverNeighbour(best,tile,uv,time,margin,vec2( 1., 1.),hi.x+hi.y,false);
+  return vec4(sqrt(best.x),sqrt(best.y)-sqrt(best.x),best.w,best.z-best.x);
 }
 `;
 

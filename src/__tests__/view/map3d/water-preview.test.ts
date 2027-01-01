@@ -63,6 +63,34 @@ describe('water preview', () => {
     drop.undo();
   });
 
+  it('bounds each caustic neighbour and preserves the first seed for every nearest-site tie', () => {
+    const material = new THREE.MeshLambertMaterial();
+    const undo = previewMaterial(material,'water',{ value: 0 });
+    const shader = {...THREE.ShaderLib.lambert,uniforms:{}} as Parameters<typeof material.onBeforeCompile>[0];
+    material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    undo();
+    const source = shader.fragmentShader.replace(/\s/g,'');
+    expect(source).toContain('boolwins=earlier?site.x<=d:site.x<d;');
+    const order = [{ id: 4, earlier: false }];
+    const calls = /riverNeighbour\(best,tile,uv,time,margin,vec2\((-?\d+\.),(-?\d+\.)\),([^,]+),(true|false)\);/g;
+    for (const [,col,row,gap,earlier] of source.matchAll(calls)) {
+      const x = Number(col), y = Number(row);
+      const axis = (offset: number, name: string) => offset === 0 ? '' : (offset < 0 ? 'lo.' : 'hi.')+name;
+      expect(gap).toBe([axis(x,'x'),axis(y,'y')].filter(Boolean).join('+'));
+      order.push({ id: 4+x+3*y, earlier: earlier === 'true' });
+    }
+    expect(order.map(site => site.id).sort()).toEqual([0,1,2,3,4,5,6,7,8]);
+    // Each nonempty subset of the nine sites can share the minimum.
+    // The exhaustive shader keeps the first such site in row-major order.
+    for (let mask = 1; mask < 512; mask++) {
+      let winner = -1;
+      for (const { id, earlier } of order) {
+        if ((mask & (1 << id)) && (winner < 0 || earlier)) winner = id;
+      }
+      expect(winner).toBe(31-Math.clz32(mask & -mask));
+    }
+  });
+
   it('uses the real drop height and flow and retains the classic water footprint', () => {
     const state = valley(), sheets: FallSheet[] = [];
     const classic = buildChunkTerrain(state,0,0);
