@@ -17,12 +17,14 @@ const clear = () => true;
 it('enters Photo at standing height on the chosen side and respects the current lens', () => {
   const front = photoLanding(house, { aspect: 16 / 9, lens: 1, azimuth: 0 }, flat, (eye, aim) => {
     expect(eye.y).toBe(SCENE_VIEWS.photo.eye);
-    expect(aim).toEqual({ x: 0, y: eye.y, z: 0 });
+    expect(aim.x).toBe(0);
+    expect(aim.y).toBeGreaterThan(eye.y);
     return true;
   })!;
   expect(front.at.z).toBeGreaterThan(house.max.z + 2);
   expect(front.yaw).toBe(0);
-  expect(front.pitch).toBe(0);
+  expect(front.pitch).toBeLessThan(0);
+  expect(front.pitch).toBeGreaterThan(-4);
   expect(photoLanding(house, { aspect: 16 / 9, lens: 2, azimuth: 0 }, flat, clear)!.at.z).toBeGreaterThan(front.at.z);
   const side = photoLanding(house, { aspect: 1, lens: 1, azimuth: 90 }, flat, clear)!;
   expect(side.at.x).toBeGreaterThan(house.max.x + 2);
@@ -54,6 +56,8 @@ it('cuts directly into the walk, keeps the saved orbit and returns to the previo
   const scene = stagedViews(world());
   const views = scene.camera.sceneViews!;
   try {
+    expect(scene.camera.calibrate({ fov: 36, pitch: 34, distance: 11.4, azimuth: 17,
+      pivot: { x: -29.500000000000007, y: .08000000000000002, z: -28 } })).toBe(true);
     const before = scene.pose(), angle = scene.camera.getCurrentAngle();
     const at = { x: 2, y: 1, z: 3 };
     views.setView('photo', { at, yaw: 0, pitch: 10 });
@@ -66,7 +70,8 @@ it('cuts directly into the walk, keeps the saved orbit and returns to the previo
     expect(views.owns()).toBe(false);
     scene.pose().at.forEach((x, i) => expect(x).toBeCloseTo(before.at[i]!, 7));
     scene.pose().looks.forEach((x, i) => expect(x).toBeCloseTo(before.looks[i]!, 7));
-    expect(scene.pose().fov).toBe(before.fov);
+    expect(scene.pose()).toEqual(before);
+    expect(scene.camera.getCurrentAngle()).toEqual(angle);
     expect(views.guidedOrbit()).toBeNull();
     scene.go('photo');
     expect(views.guidedOrbit()).toBeNull();

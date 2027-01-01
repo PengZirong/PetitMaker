@@ -24,7 +24,7 @@ export function photoLanding(
   const tan = Math.tan(lensFov(lens) * RAD / 2);
   // Fit the lower storey or counter. This is a walk up to the facade,
   // not a request to fit the roof or a wide plaza into the frame.
-  const span = Math.max(2.8, Math.min(3.8, h), Math.min(w, d, 2) / aspect);
+  const span = Math.max(3.1, Math.min(3.8, h), Math.min(w, d, 2) / aspect);
   const ideal = Math.min(10, span / (2 * tan));
   for (const turn of [0, -10, 10, -20, 20, -30, 30]) {
     const yaw = (azimuth + turn) * RAD, s = Math.sin(yaw), c = Math.cos(yaw);
@@ -35,7 +35,10 @@ export function photoLanding(
       const floor = world.standFresh(px, pz);
       if (!floor) continue;
       const eye = { x: px, y: floor.y + SCENE_VIEWS.photo.eye, z: pz };
-      const face = min.y + Math.min(h / 2, SCENE_VIEWS.photo.eye);
+      // Give a tall facade a little headroom. Looking up a terrace
+      // already opens the sky above it, so fade this bias with level change.
+      const rise = Math.max(0, Math.min(.32 - .45 * Math.abs(floor.y - min.y), (h - 3.2) * .45));
+      const face = min.y + Math.min(h / 2, SCENE_VIEWS.photo.eye + rise);
       const slope = (eye.y - face) / gap;
       const pitch = Math.atan(slope) / RAD;
       if (Math.abs(pitch) > SCENE_VIEWS.photo.tilt || world.roofed(px, pz, eye.y - .2)) continue;

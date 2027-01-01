@@ -17,7 +17,7 @@ export async function capturePhoto({page,map,view,mode,sha,out,snapshot,inventor
     const target={B:'B1',J:'J29',E:[...state.gridState.objects.values()].find(o=>o.catalogId==='building-pine-cabin')?.id}[map]
     const object=state.gridState.objects.get(target)
     if(!object)throw Error('Missing study object '+map)
-    const before={...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle()}
+    const before={...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle(),rotation:s.camera.quaternion.toArray()}
     const samples=[]
     let plan
     if(!replay){
@@ -31,7 +31,7 @@ export async function capturePhoto({page,map,view,mode,sha,out,snapshot,inventor
       }
       if(s.subjectPhoto('missing-photo-probe')!==null)throw Error('Missing model accepted')
       if(s.enterSubjectPhoto(target,()=>false))throw Error('Rejected mode request accepted')
-      if(JSON.stringify({...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle()})!==JSON.stringify(before))throw Error('Query changed camera')
+      if(JSON.stringify({...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle(),rotation:s.camera.quaternion.toArray()})!==JSON.stringify(before))throw Error('Query changed camera')
       if(!s.enterSubjectPhoto(target,()=>{
         state.setSceneView('photo')
         return store.getState().sceneView==='photo'
@@ -88,12 +88,15 @@ export async function capturePhoto({page,map,view,mode,sha,out,snapshot,inventor
       s.camera.position.copy(before.eye)
       s.controls.target.copy(before.target)
       s.controls.update()
+      s.camera.position.copy(before.eye)
+      s.camera.quaternion.fromArray(before.rotation)
+      s.controls.target.copy(before.target)
     }
-    return {...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle()}
+    return {...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle(),rotation:s.camera.quaternion.toArray()}
   },{before:proof.before,replay:!!replay})
   const coords=p=>[p.fov,...Object.values(p.eye),...Object.values(p.target),...Object.values(p.angle)]
   proof.error=Math.max(...coords(proof.before).map((v,i)=>Math.abs(v-coords(proof.restored)[i])))
-  assert(proof.error<1e-7,'Orbit restoration failed')
+  assert.deepEqual(proof.restored,proof.before,'Orbit restoration failed')
   saveFrame(archive+'.png',bytes)
   writeFileSync(archive+'.json',JSON.stringify({map,view:shot,mode,sha,source:src?.sha,photo:proof,
     cut:{ms:first.times[0],calls:first.calls,triangles:first.triangles,identical:true},...frame},null,2))

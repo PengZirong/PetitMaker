@@ -122,7 +122,7 @@ export class SceneViews {
   /** The way the character faces (the way it last walked), and the way its wedge is drawn. */
   private heading = 0;
   private headingShown = 0;
-  private free: { pos: THREE.Vector3; tgt: THREE.Vector3; fov: number } | null = null;
+  private free: { pos: THREE.Vector3; tgt: THREE.Vector3; fov: number; orientation: THREE.Quaternion } | null = null;
   private tween: { t0: number; ms: number; from: Pose; lift: number } | null = null;
   /** A change of level in flight, and a flight between two places (a jump over water, a teleport). */
   private hop: { from: number; to: number; t0: number } | null = null;
@@ -232,7 +232,7 @@ export class SceneViews {
     if (this.view === 'free' && !this.tween) {
       this.host.settleFree();
       this.unmoved = this.host.freeFramed();
-      this.free = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov };
+      this.free = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, orientation: camera.quaternion.clone() };
       const t = controls.target;
       this.yaw = this.yawShown = Math.atan2(camera.position.x - t.x, camera.position.z - t.z);
       this.heading = this.headingShown = this.yaw + Math.PI;
@@ -405,13 +405,20 @@ export class SceneViews {
         this.pulseAt = now;
         if (this.view === 'free') {
           // The free camera takes the scene over where the move set it down.
-          this.guided = false;
           camera.position.copy(this.free!.pos);
           controls.target.copy(this.free!.tgt);
           camera.fov = this.free!.fov;
           camera.updateProjectionMatrix();
           camera.lookAt(controls.target);
           controls.update();
+          if (this.guided) {
+            // OrbitControls recomputes spherical coordinates and the target
+            // radius. Put back the captured doubles, including orientation.
+            camera.position.copy(this.free!.pos);
+            camera.quaternion.copy(this.free!.orientation);
+            controls.target.copy(this.free!.tgt);
+            this.guided = false;
+          }
           this.pulse.visible = false;
           this.aim.draw();
           this.host.fade.byObject();
