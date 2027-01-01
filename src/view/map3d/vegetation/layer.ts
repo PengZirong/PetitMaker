@@ -564,7 +564,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
  * The visible tree, its trunk shadow and its picking mesh stay opaque. */
 function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
   const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  material.customProgramCacheKey = () => 'catalog-crown-depth-v1';
+  material.customProgramCacheKey = () => 'catalog-crown-depth-v2';
   material.onBeforeCompile = shader => {
     shader.uniforms.uCanopy = { value: paint };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
@@ -576,7 +576,9 @@ function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
       #include <project_vertex>
       vec2 anchor = instanceMatrix[3].xz;
       vec2 offset = fract(mat2(.457,.243,-.183,.721)*anchor);
-      vSunPatch = vec3(mvPosition.xy * vec2(.238,.297)+offset,
+      // Keep openings together through the sun filter, instead of
+      // losing isolated flecks to nine neighbouring depth tests.
+      vSunPatch = vec3(mvPosition.xy * vec2(.16184,.20196)+offset,
                        aLeafPaint.z*(1.-aTreeLight.z));
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
@@ -589,7 +591,7 @@ function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
         vec2 uvA = vSunPatch.xy;
         vec2 uvB = mat2(1.43,.96,-.96,1.43)*uvA+.39;
         float light = .64*texture2D(uCanopy,uvA).r + .36*texture2D(uCanopy,uvB).r;
-        if (light > .65) discard;
+        if (light > .66) discard;
       }
     `);
   };

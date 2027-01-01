@@ -725,7 +725,10 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(depth).toBeInstanceOf(THREE.MeshDepthMaterial);
   const shader = { ...THREE.ShaderLib.depth, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
   depth.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
-  expect(shader.vertexShader).toContain('mvPosition.xy');
+  expect(shader.vertexShader).toContain('mvPosition.xy * vec2(.16184,.20196)+offset');
+  expect(shader.vertexShader).toContain('aLeafPaint.z*(1.-aTreeLight.z)');
+  expect(shader.fragmentShader.match(/texture2D\(uCanopy/g)).toHaveLength(2);
+  expect(shader.fragmentShader).toContain('if (light > .66) discard;');
   expect(shader.fragmentShader).toContain('if (vSunPatch.z > .75)');
   expect(shader.fragmentShader).not.toContain('uPlantTime');
   expect(shader.vertexShader).not.toContain('uCrownSun');
