@@ -140,14 +140,14 @@ export async function verifyReview(root,{round,versions,orderHash,selection,repe
   const reverse=checkPairs(root,round,repeat,{count:8,reverse:true})
   const order=read('order')
   assert.equal(hash(load('order.json')),orderHash)
-  const windows=round===99?Object.fromEntries(crops99.map(([key,x,y])=>[key,[x,y]]))
+  const windows=[99,100].includes(round)?Object.fromEntries(crops99.map(([key,x,y])=>[key,[x,y]]))
     :[95,96,97,98].includes(round)?{'C-player':[372,310],'C-medium':[340,268],'G-focus':[176,340],'I-medium':[0,280],'J-side':[504,320]}
     :round===94?{'E-medium':[135,318],'F-medium':[442,44],'C-medium':[410,73],'J-focus':[785,49],'J-side':[504,320]}:capWindows
   const frames={},crops={},ground=[],scores={},timings={}
   for(const key of keyList){
     const {evidence}=read('audit-board'+round+'/'+key)
     const reviews=read('ratings/'+key)
-    assert.deepEqual([...order[key]].sort(),rounds)
+    assert.deepEqual([...order[key]].sort((a,b)=>a-b),rounds)
     const sort=order[key][0]===rounds[0]?['X','Y']:['Y','X']
     scores[key]=sort.map(k=>score(reviews[k]))
     for(const {view} of evidence){
@@ -185,6 +185,7 @@ export async function verifyReview(root,{round,versions,orderHash,selection,repe
   assert.equal(ground.reduce((n,r)=>n+r.size,0),99274)
   assert.equal(ground.length,9)
   assert.equal(Object.keys(frames).length,32)
+  if(round===100)checkMarket({weather,ground})
   const trial=null
   return {assets,groundProof,catalogue:catalogue.totals,frames,crops,ground,weather,trial,paired,reverse,timings,scores}
 }

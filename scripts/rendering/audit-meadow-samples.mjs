@@ -1,4 +1,4 @@
-// Run from the repository root. --round=78..99 compares the prior HQ
+// Run from the repository root. --round=78..100 compares the prior HQ
 // round and R51 Classic with that round. --native[=ROOT] adds real 1080p
 // captures. --trial exercises only the archived R78 F-medium experiment.
 import assert from 'node:assert/strict'
@@ -14,9 +14,9 @@ const args=process.argv.slice(2)
 const trial=args.includes('--trial')
 const native=args.find(x=>x==='--native'||x.startsWith('--native='))
 const selection=args.find(x=>x.startsWith('--round='))
-assert(args.length===Number(trial)+Number(!!native)+Number(!!selection),'use [--round=78..99] [--native[=ROOT]] or --trial')
+assert(args.length===Number(trial)+Number(!!native)+Number(!!selection),'use [--round=78..100] [--native[=ROOT]] or --trial')
 const current=selection?selection.slice('--round='.length):'78'
-assert(/^\d{2}$/.test(current)&&Number(current)>=78,'--round must be 78 through 99')
+assert(/^(?:\d{2}|100)$/.test(current)&&Number(current)>=78,'--round must be 78 through 100')
 assert(!trial||(current==='78'&&!native),'--trial requires R78 at 720p')
 assert(native!=='--native=','provide a capture root or use --native')
 const previous=Number(current)-1
@@ -46,8 +46,7 @@ const labels={
   [previousHQ]:'R'+previous+' HQ',
   [currentHQ]:trial?'试拍 HQ':'R'+current+' HQ',
 }
-async function load(path,id,lens,width,height,reference){
-  const mode=id.slice(0,-2),round=id.slice(-2)
+async function load(path,mode,round,lens,width,height,reference){
   const m=read(path)
   assert.deepEqual([m.map+'-'+m.view,m.mode,m.width,m.height,m.time,m.lite],[lens,mode,width,height,2,false],path)
   assert.match(m.sha,/^[a-f0-9]{40}$/)
@@ -153,10 +152,10 @@ async function audit(dir,width){
     const row={lens,layers:{}},frames={}
     const history=hd?report.sets[0].rows[index]:null
     for(const id of ids){
-      const round=id.slice(-2)
+      const [,mode,round]=/^(classic|hq)(\d+)$/.exec(id)
       const folder=trial&&round===current?join(out,'blade'):join(dir,'audit'+round)
-      const path=join(folder,lens+'-'+id.slice(0,-2))
-      const frame=await load(path,id,lens,width,height,row.pose??history?.pose)
+      const path=join(folder,lens+'-'+mode)
+      const frame=await load(path,mode,round,lens,width,height,row.pose??history?.pose)
       row.pose??=frame.pose
       frames[id]=frame
       row.layers[id]=frame.stats

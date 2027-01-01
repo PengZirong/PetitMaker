@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 const round=Number(process.env.PROD_ROUND??87)
-assert([87,88,89,90,91,92,93,94,95,96,97,98,99].includes(round))
+assert(Number.isInteger(round)&&round>=87&&round<=100)
 const root='artifacts/production'+round
 fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})

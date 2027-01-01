@@ -72,7 +72,7 @@ if(n===95 || n===96){
     })
   }
 }
-if(n===97||n===98||n===99){
+if(n>=97&&n<=100){
   const hash=data=>createHash('sha256').update(data).digest('hex')
   const replaceByte=s=>{
     const b=Buffer.from(s,'base64')
