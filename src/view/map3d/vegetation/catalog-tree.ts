@@ -6,59 +6,6 @@ import { indexCorners } from '../assets/corner-index';
 const bark = new THREE.Color(0x886039);
 const barkR = Math.fround(bark.r), barkG = Math.fround(bark.g), barkB = Math.fround(bark.b);
 
-// One lighting anchor per connected fan or blossom. The model builder
-// expands its triangles. Join their corners in a temporary disjoint
-// set seeded by the sky bake's exact position keys. Keep the original
-// vertices and normal islands independent, including the two sides of
-// each petal. Never infer a part from the triangle order.
-function packClusters(g: THREE.BufferGeometry, parent: Uint32Array,
-  paint: THREE.BufferAttribute, light: THREE.BufferAttribute) {
-  const p = g.getAttribute('position');
-  const root = (i: number) => {
-    while (i !== parent[i]!) {
-      parent[i] = parent[parent[i]!]!;
-      i = parent[i]!;
-    }
-    return i;
-  };
-  const corner = (i: number) => root(g.index?.getX(i) ?? i);
-  for (let i = 0; i < (g.index?.count ?? p.count); i += 3) {
-    const a = corner(i);
-    parent[corner(i+1)] = a;
-    parent[corner(i+2)] = a;
-  }
-
-  // Bounds, not triangle averages: tessellation density must not weight
-  // one end of a fan more heavily than the other.
-  const boxes = new Map<number, THREE.Box3>();
-  const point = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) {
-    const id = root(i);
-    let box = boxes.get(id);
-    if (!box) {
-      box = new THREE.Box3();
-      boxes.set(id,box);
-    }
-    box.expandByPoint(point.fromBufferAttribute(p,i));
-  }
-  const { min, max } = g.boundingBox!;
-  const r = Math.max(.01,Math.abs(min.x),Math.abs(max.x),Math.abs(min.z),Math.abs(max.z));
-  const h = Math.max(.001,max.y-min.y);
-  const codes = new Map<number,number>();
-  for (const [id,box] of boxes) {
-    const c = box.getCenter(point);
-    const x = 128 + Math.round(127*c.x/r);
-    const y = Math.round(255*(c.y-min.y)/h);
-    const z = 128 + Math.round(127*c.z/r);
-    // Exactly representable binary fractions. 1 is reserved for wood
-    // and is also WebGL's default W for the other three-channel trees.
-    codes.set(id,(65536*x+256*y+z)/16777216);
-  }
-  for (let i = 0; i < p.count; i++) {
-    light.setW(i, paint.getZ(i) > 0 && light.getZ(i) === 0 ? codes.get(root(i))! : 1);
-  }
-}
-
 /**
  * Build a lighting and motion stream on the actual authored triangles. Keep the
  * source colours, position, normals, depth ranks, pick order and fade anchors intact.
@@ -92,14 +39,12 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
     : id === 'tree-mango' || id === 'tree-apple' || id === 'tree-plum' ? -2 : 0;
   const orchard = family === -2 || id === 'tree-avocado';
   const hasWarmBark = id === 'tree-mango' || id === 'tree-peach' || id === 'tree-flame' || id === 'tree-avocado';
-  const clusters = id === 'tree-ginkgo' || id === 'tree-peach' ? new Uint32Array(p.count) : undefined;
-  const stride = clusters ? 4 : 3;
-  const lightField = new THREE.BufferAttribute(new Float32Array(p.count*stride),stride);
+  const lightField = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
   const bend = new Float32Array(p.count);
   const light = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
   // Multiple triangles and smoothing islands use the same sky at a
   // point. Evaluate the 5x5 neighbourhood once per unique position.
-  const points = new Map<string, { first: number; islands: THREE.Vector3[]; sky: number; cover: number }>();
+  const points = new Map<string, { islands: THREE.Vector3[]; sky: number; cover: number }>();
   const joined: THREE.Vector3[] = [];
   const face = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -131,10 +76,9 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
           if (orchard) overhead += THREE.MathUtils.smoothstep(dy,.11*height,.28*height);
         }
       }
-      point = { first: i, islands: [], sky: 1-.54*Math.min(1,shadow/12), cover: Math.min(1,overhead/9) };
+      point = { islands: [], sky: 1-.54*Math.min(1,shadow/12), cover: Math.min(1,overhead/9) };
       points.set(key, point);
     }
-    if (clusters) clusters[i] = point.first;
     let exposure = point.sky;
     if (orchard && green >= r && leaf) exposure *= 1-.48*point.cover;
     if (id === 'tree-fir' && leaf) {
@@ -174,7 +118,6 @@ export function catalogTree(source: THREE.BufferGeometry, id: string): THREE.Buf
       lightField.setX(i,lightField.getX(i)*(1-shade));
     }
   }
-  if (clusters) packClusters(g,clusters,light,lightField);
   g.setAttribute('aCrownAxis',axis);
   g.setAttribute('aFlex', new THREE.BufferAttribute(bend, 1));
   g.setAttribute('aLeafPaint', light);

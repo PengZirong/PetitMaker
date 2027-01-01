@@ -93,61 +93,6 @@ it.each(['full','lite'] as const)('isolates the %s bark triangles from all leaf 
   expect(crossings).toBeGreaterThan(0);
 });
 
-it.each(['full','lite'] as const)('uses one %s light anchor per connected fan or flower, excluding wood', async quality => {
-  const trees = ['tree-ginkgo','tree-peach','tree-peach-sapling','tree-apple','tree-fir'];
-  await loadModels(trees);
-  for (const id of trees) {
-    const source = modelGeometry(id,quality)!;
-    const g = catalogTree(source,id);
-    const light = g.getAttribute('aTreeLight'), paint = g.getAttribute('aLeafPaint');
-    const p = g.getAttribute('position');
-    const target = id === 'tree-ginkgo' || id === 'tree-peach';
-    expect(light.itemSize,id).toBe(target ? 4 : 3);
-    for (const key of Object.keys(source.attributes)) {
-      expect(g.getAttribute(key).array,id).toEqual(source.getAttribute(key).array);
-    }
-    if (target) {
-      const anchors = new Map<number,THREE.Box3>();
-      const point = new THREE.Vector3();
-      const at = new Map<string,number>();
-      let stem = 0, broken = 0;
-      for (let i = 0; i < p.count; i++) {
-        const w = light.getW(i);
-        if (w !== light.getW(i-i%3)) broken++;
-        if (paint.getZ(i) <= 0 || light.getZ(i) > 0) {
-          if (w !== 1) broken++;
-          stem++;
-          continue;
-        }
-        const key = [p.getX(i),p.getY(i),p.getZ(i)].join('/');
-        if (at.has(key) && at.get(key) !== w) broken++;
-        at.set(key,w);
-        if (!(w >= 0 && w < 1) || !Number.isInteger(w*16777216)) broken++;
-        if (!anchors.has(w)) anchors.set(w,new THREE.Box3());
-        anchors.get(w)!.expandByPoint(point.fromBufferAttribute(p,i));
-      }
-      expect(broken,id).toBe(0);
-      expect(stem,id).toBeGreaterThan(0);
-      // All petals and shells in both reviewed trees are disconnected.
-      const fans = getSpec(id)!.parts.filter(part=>part.shape !== 'cylinder');
-      expect(anchors.size,id).toBe(fans.length);
-      // Reconstruct the anchor as in the vertex shader. It must lie
-      // within half a quantisation step of this component's centre.
-      const {min,max} = g.boundingBox!;
-      const r = Math.max(Math.abs(min.x),Math.abs(max.x),Math.abs(min.z),Math.abs(max.z));
-      const h = max.y-min.y;
-      for (const [w,box] of anchors) {
-        const byte = (scale: number) => Math.floor((scale*w%1)*256);
-        const c = box.getCenter(point);
-        expect(Math.abs((byte(1)-128)*r/127-c.x),id).toBeLessThanOrEqual(r/254);
-        expect(Math.abs(min.y+byte(256)*h/255-c.y),id).toBeLessThanOrEqual(h/510);
-        expect(Math.abs((byte(65536)-128)*r/127-c.z),id).toBeLessThanOrEqual(r/254);
-      }
-    }
-    g.dispose();
-  }
-});
-
 it('bounds the gain of an inward facing lip', () => {
   const gain = (sideLight: number, y: number, fold: number, gap: number) =>
     1-.57*(1-y*y)*(.56*fold+.44*(1-gap))*(.70-.60*sideLight);
@@ -197,19 +142,13 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v38-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v37-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
     expect(v.indexOf('cleft = vLeafPaint.z * side')).toBeGreaterThan(dry);
     expect(v).toContain('vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);');
     expect(f).not.toContain('cleft');
-    const clusters = v.slice(v.indexOf('if (uSnowDust == 0. && aTreeLight.w < 1.)'),v.indexOf('#include <morphtarget_vertex>'));
-    expect(clusters).toContain('vec2 forks =');
-    expect(clusters).toContain('float lift = (1.-vTreeLight.y)*max(0.,');
-    expect(clusters).toContain('vLeafPaint.x += change*(1.+vLeafPaint.x);');
-    expect(clusters).not.toMatch(/uPlantTime|viewMatrix|vColor|transformed|texture2D|objectNormal/);
-    expect(f).not.toContain('sunGap');
     const cap = v.indexOf('float cap = .80*gap-.61;');
     expect(cap).toBeGreaterThan(dry);
     expect(cap).toBeLessThan(v.indexOf('float shelter ='));
