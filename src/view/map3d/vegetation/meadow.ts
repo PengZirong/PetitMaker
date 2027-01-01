@@ -12,6 +12,7 @@ import { PlantShape, radial } from './shapes';
 const kinds = ['grass', 'flowers', 'shrub', 'litter', 'rim', 'sedge'] as const;
 type Kind = typeof kinds[number];
 const seed = 229;
+const rounded = new THREE.Matrix4(), identity = new THREE.Matrix4();
 const tile = 8;
 // Leave half a snap step plus a cell of jitter outside the fade interval.
 // No blade is visible in the strip replaced when the focus crosses a tile.
@@ -133,6 +134,8 @@ class MeadowBatch {
   private readonly visible: Uint16Array;
   private readonly margin: number;
   private readonly reachSquared: number;
+  private readonly fadeRadius: number;
+  private fadeTop = -Infinity;
   count = 0;
 
   constructor(kind: Kind, mat: THREE.Material) {
@@ -142,6 +145,9 @@ class MeadowBatch {
     this.reachSquared = ((longGrass(kind) ? SEDGE_REACH : MEADOW_REACH) + .001) ** 2;
     this.margin = kind === 'sedge' ? .76 : kind === 'flowers' || kind === 'rim' ? .65 : .43;
     const mesh = this.mesh = new THREE.InstancedMesh(groundShape(kind), mat, capacity);
+    // groundShape calls ensureFadeRadius without an offset. The immutable
+    // fade sphere is centred on the root, even as the tips sway.
+    this.fadeRadius = mesh.geometry.getAttribute('aObjFade').getW(0);
     mesh.name = 'meadow:' + kind;
     mesh.count = 0;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -158,7 +164,27 @@ class MeadowBatch {
       next.set(this.placements);
       this.placements = next;
     }
-    matrix.toArray(this.placements, 16 * this.count++);
+    const offset = 16 * this.count++;
+    matrix.toArray(this.placements, offset);
+    // Every selection draws a subset of this placement list. Include
+    // culled and leaning stems and use the same float32 columns as
+    // outsideFade. A rebuilt list always starts at offset zero.
+    const scale = rounded.fromArray(this.placements, offset).getMaxScaleOnAxis();
+    const top = this.placements[offset+13]! + this.fadeRadius * scale;
+    this.fadeTop = offset ? Math.max(this.fadeTop, top) : top;
+  }
+
+  outside(fade: ProximityFade, eye?: THREE.Vector3): boolean {
+    const { mesh } = this;
+    if (!eye || fade.uniforms.uFadeMode.value !== 0) return false;
+    // A vertical separation alone can clear every sphere from the free
+    // camera. Keep an extra .01 cell beyond the normal .05 guard.
+    if (this.count && Number.isFinite(eye.x + eye.y + eye.z) &&
+        eye.y > this.fadeTop + fade.uniforms.uFadeRange.value.y + .06) {
+      mesh.updateWorldMatrix(true, false);
+      if (mesh.matrixWorld.equals(identity)) return true;
+    }
+    return outsideFade(mesh, mesh.geometry, fade, eye);
   }
 
   select(planes: THREE.Plane[] | undefined, rebuild: boolean, focus: THREE.Vector3): void {
@@ -248,8 +274,8 @@ export class Meadow {
   // Walking and subject cameras always retain per-fragment fade.
   // Their mode can change even if the clip matrix has not moved.
   selectMaterial(fade: ProximityFade, solid: THREE.Material, eye?: THREE.Vector3): void {
-    for (const { mesh } of this.batches.values()) {
-      mesh.material = outsideFade(mesh, mesh.geometry, fade, eye) ? solid : this.mat;
+    for (const batch of this.batches.values()) {
+      batch.mesh.material = batch.outside(fade, eye) ? solid : this.mat;
     }
   }
 

@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
+import { outsideFade } from '../../../view/map3d/draw/solid-range';
 import * as THREE from 'three';
 import { makeState, setTerrain } from '../../_support/map-state';
 import { TerrainType } from '../../../core/model/types';
@@ -174,4 +176,67 @@ it('reselects fully faded sprays on focus changes with a stationary lens', () =>
   }
   field.dispose();
   mat.dispose();
+});
+
+it('clears high meadow views without per-slot reads and rechecks low, edited and moving views', () => {
+  const scene = new THREE.Scene(), regular = new THREE.MeshLambertMaterial(), solid = regular.clone();
+  const state = makeState(112,112), focus = new THREE.Vector3();
+  const field = new Meadow(scene,regular,true), fade = createProximityFade();
+  const camera = new THREE.PerspectiveCamera(48,1,.1,175);
+  camera.position.set(0,9,8);
+  camera.lookAt(focus);
+  const check = (eye?: THREE.Vector3, skip = false) => {
+    const meshes = scene.children as THREE.InstancedMesh[];
+    const reference = meshes.map(mesh => outsideFade(mesh,mesh.geometry,fade,eye) ? solid : regular);
+    const spies = meshes.map(mesh => vi.spyOn(mesh,'getMatrixAt'));
+    try {
+      field.selectMaterial(fade,solid,eye);
+      for (const [i,mesh] of meshes.entries()) {
+        expect(mesh.material).toBe(reference[i]);
+        if (skip) expect(spies[i]).not.toHaveBeenCalled();
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  };
+  for (const x of [0,.25,9]) {
+    focus.x = x;
+    camera.position.x = x;
+    field.update(state,focus,camera);
+    check(camera.position,true);
+    check();
+    fade.atLens(.5,3,focus);
+    check(camera.position,true);
+    fade.byObject();
+    scene.position.y = 1;
+    check(camera.position);
+    scene.position.y = 0;
+  }
+  // Rebuild an existing batch at a different elevation. The eye is over
+  // three cells above the old list but within fade range of the new one.
+  for (let z = 47; z < 69; z++) for (let x = 54; x < 76; x++) {
+    setTerrain(state,x,z,TerrainType.Mountain,5);
+  }
+  state.cellsVersion++;
+  field.update(state,focus);
+  const grass = scene.getObjectByName('meadow:grass') as THREE.InstancedMesh;
+  const m = new THREE.Matrix4(), eye = new THREE.Vector3();
+  for (let i = 0; i < grass.count; i++) {
+    grass.getMatrixAt(i,m);
+    eye.setFromMatrixPosition(m);
+    if (eye.y > 1.) break;
+  }
+  expect(eye.y).toBeGreaterThan(1.);
+  eye.y += 2.99;
+  check(eye);
+  expect(grass.material).toBe(regular);
+  eye.y += 2.;
+  check(eye,true);
+  expect(grass.material).toBe(solid);
+  fade.uniforms.uFadeRange.value.y = 6;
+  check(eye);
+  expect(grass.material).toBe(regular);
+  field.dispose();
+  regular.dispose();
+  solid.dispose();
 });
