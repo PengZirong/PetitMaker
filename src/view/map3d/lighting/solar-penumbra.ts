@@ -23,27 +23,22 @@ const quadratic = /* glsl */ `
   vec3 reference = refDepth + vec3(-dz.x,0.,dz.x);
   #if defined(PETIT_SUN_TILES) && NUM_DIR_LIGHT_SHADOWS == 1 && NUM_SPOT_LIGHT_SHADOWS == 0
   if (uTilesReady) {
-    // In padded coordinates the desired 3x3 starts at cell. A single
-    // 2x2 tile fetch footprint always covers these three rows and columns.
-    ivec2 origin = cell >> 1;
-    vec4 nw = texelFetch(uSunTiles,origin,0);
-    vec4 ne = texelFetch(uSunTiles,origin+ivec2(1,0),0);
-    vec4 sw = texelFetch(uSunTiles,origin+ivec2(0,1),0);
-    vec4 se = texelFetch(uSunTiles,origin+ivec2(1,1),0);
-    // Adjacent fragments frequently have opposite parity. Select the
-    // exact depth lanes with Boolean mix. This lets the compiler
-    // lower each parity choice directly to a vector select.
-    bvec3 east = bvec3((cell.x & 1) == 1);
-    bvec3 south = bvec3((cell.y & 1) == 1);
-    vec3 r0 = mix(vec3(nw.xy,ne.x), vec3(nw.y,ne.xy), east);
-    vec3 r1 = mix(vec3(nw.zw,ne.z), vec3(nw.w,ne.zw), east);
-    vec3 r2 = mix(vec3(sw.xy,se.x), vec3(sw.y,se.xy), east);
-    vec3 r3 = mix(vec3(sw.zw,se.z), vec3(sw.w,se.zw), east);
-    // Preserve all nine receiver-plane tests and their evaluation order.
+    // Adjacent columns hold the complete 3x3 footprint. Successive
+    // even/odd centres share a column, offset by just one lane.
+    ivec2 origin = ivec2(cell.x, cell.y >> 1);
+    vec4 west = texelFetch(uSunTiles,origin,0);
+    vec4 centre = texelFetch(uSunTiles,origin+ivec2(1,0),0);
+    vec4 east = texelFetch(uSunTiles,origin+ivec2(2,0),0);
+    bvec3 odd = bvec3((cell.y & 1) == 1);
+    vec3 l = mix(west.xyz,west.yzw,odd);
+    vec3 m = mix(centre.xyz,centre.yzw,odd);
+    vec3 r = mix(east.xyz,east.yzw,odd);
+    // Reassemble the rows without changing the order of depth tests
+    // or floating-point accumulation, including at the clamped border.
     shadow = dot(vertical,vec3(
-      dot(horizontal,step(reference - dz.y, mix(r0,r1,south))),
-      dot(horizontal,step(reference,        mix(r1,r2,south))),
-      dot(horizontal,step(reference + dz.y, mix(r2,r3,south)))
+      dot(horizontal,step(reference - dz.y, vec3(l.x,m.x,r.x))),
+      dot(horizontal,step(reference,        vec3(l.y,m.y,r.y))),
+      dot(horizontal,step(reference + dz.y, vec3(l.z,m.z,r.z)))
     ));
   } else
   #endif

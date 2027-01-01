@@ -42,11 +42,12 @@ export class SunTiles {
         return unpackRGBAToDepth(texelFetch(uPacked,p,0));
       }
       void main() {
-        // Tile zero starts at -1. Replicate the apron even at UV 1,
-        // where floor(uv * size) equals the shadow dimension.
-        ivec2 p = 2*ivec2(gl_FragCoord.xy)-1;
-        gl_FragColor = vec4(depthAt(p), depthAt(p+ivec2(1,0)),
-                            depthAt(p+ivec2(0,1)), depthAt(p+ivec2(1,1)));
+        // Two consecutive shadow rows share one four-deep column.
+        // Even centres read xyz, odd centres read yzw.
+        ivec2 t = ivec2(gl_FragCoord.xy);
+        ivec2 p = ivec2(t.x-1, 2*t.y-1);
+        gl_FragColor = vec4(depthAt(p), depthAt(p+ivec2(0,1)),
+                            depthAt(p+ivec2(0,2)), depthAt(p+ivec2(0,3)));
       }
     `,
   });
@@ -84,7 +85,13 @@ export class SunTiles {
       this.invalidate();
       return;
     }
-    const width = Math.floor(source.width/2)+2, height = Math.floor(source.height/2)+2;
+    // At UV 1 the centre is (W,H). The last column read is W+2,
+    // and the last group of four rows starts at floor(H/2) in the atlas.
+    const width = source.width+3, height = Math.floor(source.height/2)+1;
+    if (Math.max(width,height) > renderer.capabilities.maxTextureSize) {
+      this.invalidate();
+      return;
+    }
     if (this.rejectedWidth === width && this.rejectedHeight === height) {
       this.invalidate();
       return;

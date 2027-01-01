@@ -9,11 +9,12 @@ function shader(renderer: THREE.WebGLRenderer, preview = true) {
   return shader;
 }
 
-function setup() {
+function setup(maxTextureSize = 4096) {
   const prior = new THREE.WebGLRenderTarget(1, 1);
   const draw = vi.fn((_scene: THREE.Scene) => {});
   const target = vi.fn((_target: THREE.WebGLRenderTarget) => {});
   const renderer = {
+    capabilities: { maxTextureSize },
     shadowMap: { enabled: true, needsUpdate: false, autoUpdate: false, type: THREE.PCFSoftShadowMap },
     getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
     getContext: () => ({ FRAMEBUFFER_COMPLETE: 1, checkFramebufferStatus: () => 1, isContextLost: () => false }),
@@ -38,13 +39,18 @@ it('uses the packed path while editing and decodes once per stable bake, includi
   expect(draw).toHaveBeenCalledTimes(1);
   expect(target).toHaveBeenLastCalledWith(prior,0,0);
   const derived = target.mock.calls[0]![0];
-  expect(derived).toMatchObject({ width: 6, height: 4, depthBuffer: false });
+  expect(derived).toMatchObject({ width: 11, height: 3, depthBuffer: false });
   expect(map!.value).toBe(derived.texture);
   expect(map!.value).toMatchObject({ format: THREE.RGBAFormat, type: THREE.FloatType, minFilter: THREE.NearestFilter });
   expect(source.texture.format).toBe(THREE.RGBAFormat);
   const quad = draw.mock.calls[0]![0].children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   expect(quad.material.uniforms.uPacked!.value).toBe(source.texture);
-  expect(quad.material.fragmentShader).toContain('unpackRGBAToDepth(texelFetch(uPacked');
+  const decode = quad.material.fragmentShader;
+  expect(decode).toContain('unpackRGBAToDepth(texelFetch(uPacked');
+  expect(decode).toContain('clamp(at, ivec2(0), textureSize(uPacked,0)-1)');
+  expect(decode).toContain('ivec2 p = ivec2(t.x-1, 2*t.y-1);');
+  expect(decode.replace(/\s/g,'')).toContain(
+    'vec4(depthAt(p),depthAt(p+ivec2(0,1)),depthAt(p+ivec2(0,2)),depthAt(p+ivec2(0,3)))');
   expect(ready!.value).toBe(true);
   renderer.shadowMap.needsUpdate = true;
   cache.prepare(source);
@@ -88,59 +94,91 @@ it('restores the draw target and retries after an interrupted decode', () => {
   cache.dispose();
 });
 
-it('keeps nine original unpacked reads and four independent tile loads', () => {
+it('keeps nine original unpacked reads and three adjacent column loads', () => {
   const sun = filterSun(THREE.ShaderChunk.shadowmap_pars_fragment);
-  expect(sun.match(/texelFetch\(uSunTiles,/g)).toHaveLength(4);
+  expect(sun.match(/texelFetch\(uSunTiles,/g)).toHaveLength(3);
   expect(sun.match(/texelFetch\(shadowMap,/g)).toHaveLength(9);
   expect(sun).toContain('NUM_DIR_LIGHT_SHADOWS == 1 && NUM_SPOT_LIGHT_SHADOWS == 0');
 });
 
-it('selects the exact nine depth lanes for all four shadow centre parities', () => {
+it('reassembles the original nine tests in row order for both centre rows', () => {
   const shader = filterSun(THREE.ShaderChunk.shadowmap_pars_fragment);
   const tile = shader.split('if (uTilesReady) {')[1]!.split('} else')[0]!;
-  expect(tile).toContain('bvec3 east = bvec3((cell.x & 1) == 1);');
-  expect(tile).toContain('bvec3 south = bvec3((cell.y & 1) == 1);');
-  expect(tile).not.toMatch(/\?|ivec3 col|ivec3 row/);
-  // Number a 4x4 patch in raster order. Read the actual swizzles from
-  // the shader so an accidental x/y swap cannot pass a separate CPU copy.
-  const taps: Record<string, number[]> = {
-    nw:[0,1,4,5], ne:[2,3,6,7], sw:[8,9,12,13], se:[10,11,14,15],
-  };
-  const unpack = (expr: string) => expr.split(',').flatMap(term => {
-    const [key, channels] = term.split('.');
-    return [...channels!].map(c => taps[key!]!['xyzw'.indexOf(c)]);
-  });
-  const rows = [...tile.matchAll(/vec3 r(\d) = mix\(vec3\(([^)]+)\), vec3\(([^)]+)\), east\);/g)];
-  const kernel = [...tile.matchAll(/mix\(r(\d),r(\d),south\)/g)];
-  expect(rows).toHaveLength(4);
-  expect(kernel).toHaveLength(3);
-  for (const x of [0,1]) for (const y of [0,1]) {
-    const lanes = rows.map((row,i) => {
-      expect(row[1]).toBe(String(i));
-      return unpack(row[2+x]!);
-    });
-    expect(kernel.flatMap(row => lanes[Number(row[1+y])])).toEqual(
-      [0,1,2,4,5,6,8,9,10].map(i => i+x+4*y));
+  expect(tile).toContain('ivec2 origin = ivec2(cell.x, cell.y >> 1);');
+  expect(tile).toContain('bvec3 odd = bvec3((cell.y & 1) == 1);');
+  // Read offsets and swizzles from the shader. Number the source patch
+  // by row, so transposing the receiver plane or the data fails the test.
+  const loads = [...tile.matchAll(/vec4 (\w+) = texelFetch\(uSunTiles,origin(?:\+ivec2\((\d),0\))?,0\);/g)];
+  const selects = [...tile.matchAll(/vec3 (\w+) = mix\((\w+)\.(\w+),\2\.(\w+),odd\);/g)];
+  const rows = [...tile.matchAll(/dot\(horizontal,step\(reference([^,]*),\s*vec3\(([^)]+)\)\)\)/g)];
+  expect(loads).toHaveLength(3);
+  expect(selects).toHaveLength(3);
+  expect(rows.map(row => row[1])).toEqual([' - dz.y','',' + dz.y']);
+  for (const parity of [0,1]) {
+    const lanes = new Map<string, number>();
+    for (const select of selects) {
+      const load = loads.find(item => item[1] === select[2])!;
+      const col = Number(load[2] ?? 0);
+      [...select[3+parity]!].forEach((channel, i) => {
+        lanes.set(select[1]! + '.' + 'xyz'[i], 3 * 'xyzw'.indexOf(channel) + col);
+      });
+    }
+    const order = rows.flatMap(row => row[2]!.split(',').map(key => lanes.get(key)));
+    expect(order).toEqual(Array.from({ length: 9 }, (_,i) => 3*parity+i));
   }
 });
 
-it('covers odd and even tap centres including UV 0 and 1 without reading outside the target', () => {
-  for (const n of [1,2,3,8,2048]) {
-    const clamp = (p: number) => Math.max(0, Math.min(n-1,p));
-    const width = Math.floor(n/2)+2;
-    for (let cell=0;cell<=n;cell++) {
-      const base = cell >> 1;
-      expect(base+1).toBeLessThan(width);
-      const taps = [0,1,2,3].map(i => clamp(2*base+i-1));
-      expect(taps.slice(cell%2,cell%2+3)).toEqual([-1,0,1].map(i => clamp(cell+i)));
+it('covers all borders and UV 1 on rectangular, odd, even and single-texel maps', () => {
+  const { cache, source, target, ready } = setup();
+  for (const [w,h] of [[1,1],[2,3],[3,2],[7,12],[8,4],[2047,2048],[2048,2047],[2048,2048]] as const) {
+    source.setSize(w,h);
+    target.mockClear();
+    cache.prepare(source);
+    expect(ready!.value).toBe(true);
+    const { width, height } = target.mock.calls[0]![0];
+    expect([width,height]).toEqual([w+3,Math.floor(h/2)+1]);
+    // The two axes are independent. Exhaust both, including the extra
+    // centre at uv == 1, without a quadratic loop over 2048² positions.
+    const clamp = (p: number) => Math.max(0, Math.min(h-1,p));
+    let errors = 0;
+    for (let x=0;x<=w;x++) if (x+2 >= width) errors++;
+    for (let y=0;y<=h;y++) {
+      const group = y >> 1;
+      if (group >= height) errors++;
+      for (let i=0;i<3;i++) {
+        const lane = (y & 1) + i;
+        if (lane > 3 || clamp(2*group-1+lane) !== clamp(y-1+i)) errors++;
+      }
     }
+    expect(errors).toBe(0);
   }
+  cache.dispose();
+});
+
+it('falls back before allocating an oversized apron, including after a valid bake', () => {
+  const { cache, source, target, ready, draw, map } = setup(2048);
+  source.setSize(2045,2048);
+  cache.prepare(source);
+  expect(ready!.value).toBe(true);
+  expect(target.mock.calls[0]![0].width).toBe(2048);
+  target.mockClear();
+  source.setSize(2048,2048);
+  cache.prepare(source);
+  expect(ready!.value).toBe(false);
+  expect(map!.value).toBeNull();
+  expect(target).not.toHaveBeenCalled();
+  expect(draw).toHaveBeenCalledOnce();
+  source.setSize(2045,2048);
+  cache.prepare(source);
+  expect(draw).toHaveBeenCalledTimes(2);
+  expect(ready!.value).toBe(true);
+  cache.dispose();
 });
 
 it('does not reuse a stale tile when two source sizes share a padded extent', () => {
   const { cache, source, ready, draw } = setup();
   cache.prepare(source);
-  source.setSize(9,5);
+  source.setSize(8,5);
   cache.prepare(source);
   expect(draw).toHaveBeenCalledTimes(2);
   expect(ready!.value).toBe(true);
