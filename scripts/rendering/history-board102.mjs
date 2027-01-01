@@ -30,8 +30,16 @@ for(const [i,k] of [...'EFCD'].entries()){
   const top=208+(h+85)*i
   label(k+'   '+info.name,x(0),top+9,31,accent)
   label('R32   '+t.before.toFixed(2)+' ms',x(2),top+9,28)
-  label('R'+round+'   '+t.after.toFixed(2)+' ms',x(3),top+9,28)
-  label((t.change>0?'+':'')+t.change.toFixed(2)+'%    ·    '+t.wins+' / 6 对更快',x(4),top+9,28,mint)
+  const time='R'+round+'   '+t.after.toFixed(2)+' ms'
+  const difference=(t.change>0?'+':'')+t.change.toFixed(2)+'%    ·    '+t.wins+' / 6 对更快'
+  if(round===102){
+    // Preserve the published layout when regenerating the original R102 board.
+    label(time,x(3),top+9,28)
+    label(difference,x(4),top+9,28,mint)
+  }else{
+    label('仅作画面对照',x(3),top+9,28,mint)
+    label(time+'    '+difference,x(4),top+9,25,mint)
+  }
   for(let j=0;j<5;j++){
     const panel=j===2
       ?sharp(join(root,'history'+round,'R32',k+'-medium-hq.png')).resize(w,h)
