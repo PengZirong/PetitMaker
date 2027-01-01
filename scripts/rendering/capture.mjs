@@ -62,9 +62,21 @@ const details={
   pier:{map:'D',tx:-51,tz:69,...lenses.pier},
   surf:{map:'D',tx:-19,tz:68,...lenses.surf},
 }
+const trailPass=process.env.CHECK_TRAIL==='1'
+if(trailPass){
+ if(process.env.INTERLEAVE||process.env.VIDEO_SECONDS||process.env.CHECK_PHOTO||process.env.CHECK_SOURCE
+   ||process.env.CLASSIC_VIEW||process.env.TOUR||['audit','study','waterline'].includes(views)
+   ||(process.env.MODES||'classic,hq')!=='classic,hq')throw Error('Use a separate classic,hq trail pass with explicit views')
+ if(views==='trail')details.trail=(await import('./trail-view.mjs')).readTrailView()
+ else if(process.env.TRAIL_VIEW_JSON)throw Error('Custom trail camera requires the dedicated trail view')
+}
 const dir = process.env.SCENES || '/tmp/scenes'
 const read = name => JSON.parse(readFileSync(dir+'/'+name+'.json','utf8'))
-const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
+const scriptSha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
+// The capture runner may be newer than the editor served by EDITOR_URL.
+// Record both revisions when the historical worktree is supplied.
+const sha=trailPass&&process.env.TRAIL_RENDERER_ROOT
+ ?execFileSync('git',['rev-parse','HEAD'],{cwd:process.env.TRAIL_RENDERER_ROOT,encoding:'utf8'}).trim():scriptSha
 mkdirSync(out,{recursive:true})
 // A video pass can be restricted to one view in a longer stills run.
 const auditTiles=process.env.CHECK_SUN_TILES==='1'?(await import('./audit-sun-tiles.mjs')).default:null
@@ -679,6 +691,10 @@ for(const map of maps){
    const identical=before.equals(Buffer.from(archive.split(',')[1],'base64'))
    writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))
    console.log('SOURCES',map,identical,surfaces.map(s=>[s.phase,s.errors.length,s.review.length]))
+ }
+ if(trailPass){
+   const {capturePhoto}=await import('./audit-photo.mjs')
+   await capturePhoto({page,map,view,mode,sha,out,snapshot,inventory,saveFrame,trail:true,scriptSha})
  }
  if(closeViews&&process.env.CHECK_PHOTO==='1'){
    const {capturePhoto}=await import('./audit-photo.mjs')

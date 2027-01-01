@@ -1,4 +1,4 @@
-// UI path through a Vite editor instance and the public courtyard fixture.
+// UI path through a Vite editor instance and the public courtyard or walking fixture.
 // No hooks are installed outside the ephemeral local browser context.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -9,6 +9,12 @@ const url=new URL(process.env.EDITOR_URL||'http://127.0.0.1:5173')
 assert(['localhost','127.0.0.1'].includes(url.hostname))
 const src=process.env.SCENES||'artifacts/twelve'
 const read=name=>JSON.parse(readFileSync(join(src,name+'.json')))
+const trail=process.env.TRAIL_UI==='1'
+const fixture=trail?process.env.TRAIL_MAP||'G':'B'
+assert.match(fixture,/^[A-L]$/)
+const trailView=trail?(process.env.TRAIL_VIEW_JSON?(await import('./trail-view.mjs')).readTrailView()
+  :JSON.parse(readFileSync(new URL('./close-views.json',import.meta.url)))[fixture]?.[process.env.TRAIL_VIEW||'detail92']):null
+if(trail)assert(trailView,'Supply TRAIL_VIEW_JSON or a known TRAIL_MAP and TRAIL_VIEW')
 const b=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
 const p=await b.newPage({viewport:{width:1008,height:640},locale:'en-US',reducedMotion:'reduce'})
 const errors=[]
@@ -17,7 +23,7 @@ p.on('console',m=>{if(m.type()==='error'&&/WebGL|shader/i.test(m.text()))errors.
 p.setDefaultTimeout(90000)
 const button=name=>p.getByRole('button',{name,exact:true})
 const back=p.getByTestId('preview-photo-back')
-const walk=p.getByTestId('preview-photo')
+const walk=p.getByTestId(trail?'preview-trail':'preview-photo')
 try{
   await p.route('**/map3d/scene/renderer-registry.ts*',async route=>{
     const response=await route.fetch()
@@ -42,30 +48,56 @@ try{
     if(unknownItems)throw Error('Unknown objects')
     store.getState().loadMap(state,createDefaultRegistry())
     store.getState().setViewMode('3d')
-  },read('B'))
+  },read(fixture))
   await p.waitForFunction(()=>liveScene()?.running)
-  await p.evaluate(angle=>{const s=liveScene();s.applyCameraAngle(angle);s.cam.keepAboveGround()},read('views').B.medium)
-  await p.waitForFunction(()=>liveScene()?.subjectPhoto('B1'))
+  await p.evaluate(({angle,trailView})=>{
+    const s=liveScene()
+    if(s.cam.introActive)s.skipIntroAndRender()
+    if(trailView)Object.assign(angle,{tx:trailView.tx,tz:trailView.tz,az:trailView.azimuth})
+    s.applyCameraAngle(angle)
+    s.cam.keepAboveGround()
+    if(trailView){
+      const {fov,pitch,distance}=trailView
+      if(!s.calibrate({fov,pitch,distance}))throw Error('Trail calibration rejected')
+    }
+  },{angle:read('views')[fixture].medium,trailView})
+  if(trail)await p.waitForFunction(()=>liveScene()?.trailPhoto(),null,{polling:300,timeout:15000})
+  else await p.waitForFunction(()=>liveScene()?.subjectPhoto('B1'))
   const select=id=>p.evaluate(id=>store.getState().setSelection([{kind:'object',id}]),id)
   const orbit=()=>p.evaluate(()=>{
     const c=liveScene(),a=c.getCurrentAngle(),g=store.getState().gridState
     return {pose:[c.camera.fov,...c.camera.position.toArray(),...c.controls.target.toArray()],save:a,
       map:{version:g.cellsVersion,items:JSON.stringify([...g.objects])}}
   })
-  const invalid=await p.evaluate(()=>[...store.getState().gridState.objects.values()].find(o=>o.catalogId==='path-garden-stone').id)
-  await select(invalid)
-  await button('Calibrate camera').click()
-  await walk.click()
-  await p.getByRole('status').filter({hasText:'No clear landing'}).waitFor()
-  assert.equal(await p.evaluate(()=>store.getState().sceneView),'free')
-  console.log('PHOTO_UI_INVALID')
-  await select('B1')
+  let landing
+  if(trail){
+    // A prior selection must not redirect Walk here to a different subject.
+    await select(await p.evaluate(()=>store.getState().gridState.objects.keys().next().value))
+    await button('Calibrate camera').click()
+    landing=await p.evaluate(()=>liveScene().trailPhoto())
+    assert(landing,'No walkable approach to the requested spot')
+  }else{
+    const invalid=await p.evaluate(()=>[...store.getState().gridState.objects.values()].find(o=>o.catalogId==='path-garden-stone').id)
+    await select(invalid)
+    await button('Calibrate camera').click()
+    await walk.click()
+    await p.getByRole('status').filter({hasText:'No clear landing'}).waitFor()
+    assert.equal(await p.evaluate(()=>store.getState().sceneView),'free')
+    console.log('PHOTO_UI_INVALID')
+    await select('B1')
+  }
   const before=await orbit()
   await walk.click()
   await back.waitFor()
   await p.waitForFunction(()=>liveScene().sceneViews?.view==='photo'&&!liveScene().sceneViews?.tween)
   const active=await orbit()
   assert.deepEqual(active.save,before.save)
+  if(trail){
+    const {x,y,z}=landing.at
+    assert(Math.hypot(active.pose[1]-x,active.pose[2]-y-1.3,active.pose[3]-z)<1e-7,'Wrong walking entry')
+    assert.deepEqual(active.map,before.map)
+    console.log('TRAIL_UI_LANDING',fixture,JSON.stringify(landing))
+  }
   assert(Math.hypot(...active.pose.slice(1,4).map((x,i)=>x-before.pose[i+1]))>2)
   await p.evaluate(()=>store.getState().setInterfaceHidden(true))
   await back.waitFor({state:'hidden'})
@@ -101,7 +133,7 @@ try{
   await p.waitForFunction(()=>liveScene().sceneViews?.view==='photo')
   assert.equal(await back.count(),0)
   assert.deepEqual(errors,[])
-  console.log('PHOTO_UI_COMPLETE',JSON.stringify({err,walked:Math.hypot(...moved.pose.slice(1,4).map((x,i)=>x-start[i]))}))
+  console.log(trail?'TRAIL_UI_COMPLETE':'PHOTO_UI_COMPLETE',JSON.stringify({err,walked:Math.hypot(...moved.pose.slice(1,4).map((x,i)=>x-start[i]))}))
 }catch(error){
   console.error('PHOTO_UI_FAILURE',errors,await p.evaluate(()=>({
     active:document.activeElement?.textContent?.slice(0,40),high:window.store?.getState().highQualityPreview,
