@@ -181,7 +181,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 46 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 47 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -330,7 +330,9 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           // The same aperture breaks up the broad sunlit cap. Fade to
           // zero at the sides where the fold takes over. Rest-space
           // neighbours share the opening through wind and camera motion.
-          float cap = .80*gap-.61;
+          // Stagger peak irradiance between plantings. Keep the
+          // original peak on the most exposed side.
+          float cap = (.68+.24*opening.x)*gap-.61;
           // Leaves turning back towards the trunk receive less fill
           // from their neighbours. A closed gap can also break the
           // continuous sides of an outward-facing ginkgo fan. Fade out
@@ -350,10 +352,9 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           // Taper out by 85% of rest height even in still air.
           float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));
           if (aLeafPaint.y < -1.5) {
-            // The upper orchard shell can see sky even where the stylised
-            // opening is closed. Return some fill using baked exposure.
-            // Leave open highlights, lower tiers and ginkgo fans alone.
-            cap += .40*aTreeLight.x*tier*(1.-gap);
+            // Retain the baked sky return at the open shoulder. A closed
+            // fold facing back into the same crown sees less of it.
+            cap += (.28+.24*gapLight)*aTreeLight.x*tier*(1.-gap);
             // The inverted folds reveal more of the lower orchard shelf.
             // Temper that bounce underneath the next lobe, tapering to
             // zero at the crown. Keep the sky-facing gaps in the same place.

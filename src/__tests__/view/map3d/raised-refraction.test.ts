@@ -48,3 +48,34 @@ it('tapers the refracted illumination before a spill or bank and bounds the retu
     expect(maximum/(1+absorption*(1-WATER_RECESS))**2).toBeLessThan(1);
   }
 });
+
+it('attenuates the raised bed along the refracted ray before blending the crown', () => {
+  const pool = source();
+  expect(pool).toContain(`float column = 1.-${WATER_RECESS}-(vGridW.y < 1. ? ${GROUND_SLAB_Y} : 0.);`);
+  expect(pool).toContain('float exitScale = inversesqrt(1.-.5625*facingSky*(2.-facingSky));');
+  expect(pool).toContain('bedPath = (1.-sea)*swellDetail*smoothstep(.09,.72,shore)*absorption.b*column*(1.+exitScale);');
+  const join = pool.indexOf('layers += bedPath*(1.+waterOpacity*layers);');
+  expect(join).toBeGreaterThan(pool.indexOf('float layers ='));
+  expect(join).toBeLessThan(pool.indexOf('layers = mix(layers,14.,turn)'));
+  expect(source(true)).not.toContain('bedPath');
+  for (const tier of [1,2]) {
+    const column = waterSurfaceY(tier) - (tier === 1 ? GROUND_SLAB_Y : tier-1);
+    for (const angle of [0,.32,.85,Math.PI/2]) {
+      const facing = 1-Math.cos(angle);
+      const scale = 1/Math.sqrt(1-.5625*facing*(2-facing));
+      expect(scale).toBeCloseTo(1/Math.cos(Math.asin(.75*Math.sin(angle))),12);
+      const second = 2.62*column*(1+scale);
+      for (const a of [0,.05,.45,.8,1]) {
+        const visible = (layers: number) => (1-a)/(1+a*layers);
+        for (const initial of [0,2.39,5]) {
+          const result = visible(initial+second*(1+a*initial));
+          expect(result).toBeCloseTo(visible(initial)/(1+a*second),12);
+          if (a === .45) {
+            expect(result).toBeGreaterThan(.25*visible(initial));
+            expect(result).toBeLessThan(.5*visible(initial));
+          }
+        }
+      }
+    }
+  }
+});

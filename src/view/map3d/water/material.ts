@@ -147,12 +147,21 @@ float gravel(vec2 p, float pixel) {
 
 // Evaluate a single site with the original world-space hash and motion.
 // The centre gives an initial upper bound even before visiting row -1.
-vec2 riverSite(vec2 tile, vec2 cell, vec2 uv, float time) {
+vec2 riverSite(vec2 tile, vec2 cell, vec2 uv, float time, float limit) {
   vec2 id = tile + cell;
   vec3 h = fract(vec3(id.xyx)*vec3(.1531,.119,.171));
   h += dot(h,h.yzx+23.13);
   vec2 r = fract((h.xx+h.yz)*h.zy);
-  vec2 samplePoint = cell + .19 + .62*r + .13*sin(time+6.28*r.yx);
+  vec2 anchor = cell + .19 + .62*r;
+  // The hash locates the site more precisely than its tile. Before
+  // evaluating both sines, bound all phases of its .13-cell motion.
+  // The centre always runs. A rejected neighbour returns the same
+  // sentinel as the empty slots, leaving all three distances intact.
+  if (limit > 0.) {
+    vec2 gap = max(abs(uv-anchor)-.131,vec2(0.));
+    if (dot(gap,gap) > limit) return vec2(10.,0.);
+  }
+  vec2 samplePoint = anchor + .13*sin(time+6.28*r.yx);
   return vec2(dot(uv-samplePoint, uv-samplePoint),r.x);
 }
 
@@ -166,7 +175,7 @@ void riverNeighbour(inout vec4 best, vec2 tile, vec2 uv, float time, vec2 margin
   float reach = min(2.*d+margin.x,1.5*d+margin.y);
   float limit = max(d+.120,min(best.y,reach));
   if (gapSq > limit) return;
-  vec2 site = riverSite(tile,cell,uv,time);
+  vec2 site = riverSite(tile,cell,uv,time,limit);
   best.z = min(best.z,max(site.x,best.y));
   best.y = min(best.y,max(site.x,d));
   bool wins = earlier ? site.x <= d : site.x < d;
@@ -177,7 +186,7 @@ void riverNeighbour(inout vec4 best, vec2 tile, vec2 uv, float time, vec2 margin
 vec4 riverCells(vec2 coord, float time, float lensBlur) {
   vec2 tile = floor(coord);
   vec2 uv = fract(coord);
-  vec2 centre = riverSite(tile,vec2(0.),uv,time);
+  vec2 centre = riverSite(tile,vec2(0.),uv,time,0.);
   vec4 best = vec4(centre.x,10.,10.,centre.y);
   // (sqrt(d)+R)^2 is bounded by both 2*d+2*R^2 and 1.5*d+3*R^2.
   // The second is tighter when d > 2*R^2. Round outwards at the rim.
@@ -321,23 +330,36 @@ if (uWaterFlags.x > .5) {
   // bed relief without a second sample or distant caustic shimmer.
   pool += litWater*vec3(.11,.15,.048)*(1.-sea)*shore*(swellDetail-resolve)*smoothstep(.24,.74,swell);
   #ifdef USE_SHADOWMAP
-  // In a raised pool the unlit bed shows through a thinner sheet.
-  // Refract the sun reaching its horizontal surface. Keep the open
-  // sides, the darker bank reflection and the start of a pour clear.
+  // Raised pools have a separate, unlit bed. Keep their sides,
+  // water line and unresolved footprint on the original path.
+  float bedPath = 0.;
   if (sea < 1. && vGridW.y > ${GROUND_SLAB_Y} && dot(normal,viewMatrix[1].xyz) > .9 &&
-      swellDetail > 0. && blocked < 1.) {
-    float bedWindow = smoothstep(.19,.82,shore)*(1.-smoothstep(.24,.78,vLip));
-    float incident = bedWindow*(1.-blocked)*(1.-sea)*swellDetail;
-    // The crossing wave is shorter than the swell. Retire it over
-    // the last few pixels of its wavelength, before the broad wave.
-    float crossing = (crossWave-.5)*(1.-smoothstep(.082,.19,footprint));
-    float convergence = smoothstep(.20,.82,swell+.41*crossing+.16*rippleSlope);
-    // Adjacent troughs give up part of their flux to the bright folds.
-    // Use the same absorption as the pool, with a path to the next
-    // tier and back. Only the existing, filtered lenses give glints.
-    vec3 beam = throughWater(reflectedLight.directDiffuse,absorption,1.-${WATER_RECESS});
-    pool *= 1.-.32*incident*(1.-convergence);
-    pool += beam*incident*(.11+1.45*convergence+.94*lightNet);
+      swellDetail > 0.) {
+    // The bed is the tier below, or the slab for the first pool.
+    // Use the terrain height before the decal lift. Approximate
+    // overhead entry and refracted exit through the wave normal.
+    // Snell: sin^2(thetaWater) = (3/4)^2 * (1 - cos^2(thetaAir)).
+    float column = 1.-${WATER_RECESS}-(vGridW.y < 1. ? ${GROUND_SLAB_Y} : 0.);
+    float exitScale = inversesqrt(1.-.5625*facingSky*(2.-facingSky));
+    // One scalar transmission for the blue bed. Reuse the pool's
+    // blue absorption and fade where a ray can meet the bank first.
+    bedPath = (1.-sea)*swellDetail*smoothstep(.09,.72,shore)*absorption.b*column*(1.+exitScale);
+    // Keep the return path right up to the spill. Only the refracted
+    // sun fades early, so no strip of bare bed shows before the curl.
+    if (blocked < 1.) {
+      float bedWindow = smoothstep(.19,.82,shore)*(1.-smoothstep(.24,.78,vLip));
+      float incident = bedWindow*(1.-blocked)*(1.-sea)*swellDetail;
+      // The crossing wave is shorter than the swell. Retire it over
+      // the last few pixels of its wavelength, before the broad wave.
+      float crossing = (crossWave-.5)*(1.-smoothstep(.082,.19,footprint));
+      float convergence = smoothstep(.20,.82,swell+.41*crossing+.16*rippleSlope);
+      // Adjacent troughs give up part of their flux to the bright folds.
+      // Use the same absorption as the pool, with a path to the next
+      // tier and back. Only the existing, filtered lenses give glints.
+      vec3 beam = throughWater(reflectedLight.directDiffuse,absorption,1.-${WATER_RECESS});
+      pool *= 1.-.32*incident*(1.-convergence);
+      pool += beam*incident*(.10+1.02*convergence+1.58*lightNet);
+    }
   }
   #endif
   float recess = 0., bedRecess = 0.;
@@ -602,6 +624,11 @@ if (uWaterFlags.x > .5) {
   pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky*light;
   outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
   float layers = 1.65*path + 3.2*bedRecess + 5.*foam;
+  #ifdef USE_SHADOWMAP
+  // Multiply the two transmission factors before the existing
+  // opacityGain. The crown and spray still take over downstream.
+  layers += bedPath*(1.+waterOpacity*layers);
+  #endif
   // Looking downstream, a ray through the headwater can miss the bed
   // before reaching the lip. On a recessed ledge both the water depth
   // and the run from the previous vertex are .75 cells, so the projected

@@ -130,8 +130,9 @@ it('bounds the gain of an inward facing lip', () => {
 });
 
 it('splits sky-facing caps at the same openings as the skirts without reversing the gain', () => {
-  const gain = (y: number, gap: number, sky = 0, tier = 1) =>
-    1+Math.max(0,y)*(.80*gap-.61 + .40*sky*tier*(1-gap));
+  // At maximum exposure retain the original peak and baked sky return.
+  const gain = (y: number, gap: number, sky = 0, tier = 1, opening = .5, side = .5) =>
+    1+Math.max(0,y)*((.68+.24*opening)*gap-.61 + (.28+.24*side)*sky*tier*(1-gap));
   expect(gain(1,0,1)).toBeCloseTo(.79);
   expect(gain(1,0,1,0)).toBe(gain(1,0));
   expect(gain(1,1,1)).toBe(gain(1,1));
@@ -140,6 +141,25 @@ it('splits sky-facing caps at the same openings as the skirts without reversing 
   expect(gain(1,0)).toBeCloseTo(.39);
   expect(gain(1,1)).toBeCloseTo(1.19);
   expect(gain(.5,0)).toBeGreaterThan(gain(1,0));
+  expect(gain(1,1,1,1,-.5,-.5)).toBeCloseTo(.95);
+  expect(gain(1,0,1,1,-.5,-.5)).toBeCloseTo(.55);
+  // The aperture changes the exposed peak. Side light changes only
+  // the covered orchard return, and never darkens a fully open gap.
+  for (const opening of [-.5,0,.5]) {
+    for (const side of [-.5,0,.5]) {
+      const open = gain(1,1,1,1,opening,side);
+      const shut = gain(1,0,1,1,opening,side);
+      expect(open).toBe(gain(1,1,0,1,opening));
+      expect(shut).toBe(gain(1,0,1,1,0,side));
+      expect(gain(1,0,1,0,opening,side)).toBeCloseTo(.39);
+      expect(gain(1,0,0,1,opening,side)).toBeCloseTo(.39);
+      expect(open).toBeGreaterThan(shut);
+      expect(open).toBeLessThanOrEqual(1.19 + Number.EPSILON);
+      expect(shut).toBeGreaterThanOrEqual(.55 - Number.EPSILON);
+      expect(gain(1,.5,1,1,opening,side)).toBeCloseTo((open+shut)/2);
+      for (const y of [-1,-.5,0]) expect(gain(y,.5,1,1,opening,side)).toBe(1);
+    }
+  }
   for (const y of [-1,-.5,0]) {
     expect(gain(y,0,1)).toBe(1);
     expect(gain(y,0)).toBe(1);
@@ -168,7 +188,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v46-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v47-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
@@ -182,11 +202,13 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     expect(v).toContain('vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);');
     expect(f).not.toContain('cleft');
     expect(f).not.toContain('float foot =');
-    const cap = v.indexOf('float cap = .80*gap-.61;');
+    const cap = v.indexOf('float cap = (.68+.24*opening.x)*gap-.61;');
+    expect(v).toContain('vec2 opening = fract(plant*vec2(.371,.243)+variant*vec2(.73,1.29))-.5;');
+    expect(v).toContain('float gapLight = smoothstep(-.37,.37,flank)-.5;');
     expect(cap).toBeGreaterThan(dry);
     expect(cap).toBeLessThan(v.indexOf('float shelter ='));
     const orchard = v.indexOf('if (aLeafPaint.y < -1.5)',cap);
-    const fill = v.indexOf('cap += .40*aTreeLight.x*tier*(1.-gap);');
+    const fill = v.indexOf('cap += (.28+.24*gapLight)*aTreeLight.x*tier*(1.-gap);');
     expect(orchard).toBeGreaterThan(cap);
     expect(fill).toBeGreaterThan(orchard);
     expect(fill).toBeLessThan(v.indexOf('} else {',orchard));
@@ -194,6 +216,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     expect(v.indexOf('vLeafPaint.x += capLight*(1.+vLeafPaint.x);'))
       .toBeGreaterThan(v.indexOf('vLeafPaint.x += (11.*aFlex-.54)'));
     expect(f).not.toContain('capLight');
+    expect(v.slice(cap,fill)).not.toMatch(/uPlantTime|transformed|viewMatrix|vColor|texture2D|texelFetch/);
     update();
     expect(shader.uniforms.uCrownSun!.value).toEqual(new THREE.Vector3());
     update(sun,true);

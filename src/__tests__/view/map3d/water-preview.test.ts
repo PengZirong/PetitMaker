@@ -91,6 +91,41 @@ describe('water preview', () => {
     }
   });
 
+  it('bounds caustic motion only after seeding the centre and keeps both sides of the support', () => {
+    const material = new THREE.MeshLambertMaterial();
+    const undo = previewMaterial(material,'water',{ value: 0 });
+    const shader = {...THREE.ShaderLib.lambert,uniforms:{}} as Parameters<typeof material.onBeforeCompile>[0];
+    material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    undo();
+    material.dispose();
+    const source = shader.fragmentShader.replace(/\s/g,'');
+    expect(source).toContain('riverSite(tile,vec2(0.),uv,time,0.);');
+    expect(source).toContain('riverSite(tile,cell,uv,time,limit);');
+    expect(source).toContain('if(limit>0.){vec2gap=max(abs(uv-anchor)-.131,vec2(0.));' +
+      'if(dot(gap,gap)>limit)returnvec2(10.,0.);}vec2samplePoint=anchor+.13*sin(time+6.28*r.yx);');
+    expect(source).toContain('vec4best=vec4(centre.x,10.,10.,centre.y);');
+
+    // Sweep the entire range of offsets from the unanimated anchor.
+    // Include both extrema independently, even though the two oscillators
+    // share a clock. An anchor-only cut would lose a moving highlight.
+    let rejected = 0, entering = 0, excess = 0;
+    for (let i = -36; i <= 36; i++) for (let j = -36; j <= 36; j++) {
+      const x = i / 20, y = j / 20;
+      const gapSq = Math.max(0,Math.abs(x)-.131)**2 + Math.max(0,Math.abs(y)-.131)**2;
+      for (const dx of [-.13,0,.13]) for (const dy of [-.13,0,.13]) {
+        const distance = (x-dx)**2 + (y-dy)**2;
+        excess = Math.max(excess,gapSq-distance);
+        for (const limit of [.12,.52,1.7]) {
+          if (gapSq > limit) rejected++;
+          if (x*x+y*y > limit && distance < limit && gapSq <= limit) entering++;
+        }
+      }
+    }
+    expect(excess).toBe(0);
+    expect(rejected).toBeGreaterThan(0);
+    expect(entering).toBeGreaterThan(0);
+  });
+
   it('uses the real drop height and flow and retains the classic water footprint', () => {
     const state = valley(), sheets: FallSheet[] = [];
     const classic = buildChunkTerrain(state,0,0);
