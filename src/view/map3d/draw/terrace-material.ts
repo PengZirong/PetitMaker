@@ -78,9 +78,15 @@ export const terraceFace = /* glsl */ `
   // Use the same filtered relief as the wall. Do not move its strata
   // or introduce another shelf at an internal tier boundary.
   if (base > 0.) {
-    float opening = smoothstep(.02,.215,edge-.12*roots);
-    cutExposure = .56 + .24*opening + .20*clearance + .17*chalk
+    // A projecting tuft shelters a larger patch of wall than its own
+    // footprint. Keep the broad variation when the tips are subpixel.
+    float opening = smoothstep(.0,.30,edge-.14*roots-.18*(landPatch-.5));
+    cutExposure = .56 + .24*opening + .20*clearance + .10*chalk*vein
                 + (.45*relief - .24*clay)*wallDetail;
+    // The reflected path needs both a lit landing and an open wall.
+    // Leave a diffuse floor in the two recesses and keep the original
+    // exposure on open earth between them.
+    cutExposure *= .63 + .37*opening*clearance;
   }
   // Sparse areas of rough and smooth relief. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.

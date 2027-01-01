@@ -154,6 +154,12 @@ const sideReturn = /* glsl */ `
         vec3 openSky = max(vec3(0.),skyLight-1.15*directionalLights[0].color*groundLight);
         returnFlux += altitude*daylight*(.42*sunBounce + 1.05*openSky - .27*skyLight);
         returnFlux *= mix(1.,cutExposure,daylight);
+        #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1
+          // Wall visibility is only a proxy for sun on the adjacent
+          // landing. Keep most of the return even in full shadow or
+          // on a back face. Without a shadow pass turfSun.z is unset.
+          returnFlux *= 1.-.32*daylight*(1.-turfSun.z);
+        #endif
       }
       reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux * (landGain*exposed);
     }

@@ -8,6 +8,7 @@ import { visibilityView } from '../../../view/map3d/geometry/terrain/visibility-
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
 import { groundControls } from '../../../view/map3d/draw/ground-material';
+import { previewMaterial } from '../../../view/map3d/draw/preview-material';
 import { weather } from '../../../view/map3d/atmosphere/weather';
 import { addLights } from '../../../view/map3d/scene/environment';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
@@ -239,6 +240,70 @@ describe('terrain preview', () => {
     layer.dispose();
   });
 
+  it('limits shaded bounce below the sod and above the landing without tinting the tier', () => {
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x95b861 });
+    const { onBeforeCompile, customProgramCacheKey } = material;
+    const paint = material.color.clone();
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    const restore = previewMaterial(material, 'ground', { value: 0 });
+    try {
+      material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    } finally {
+      restore();
+      material.dispose();
+    }
+    expect(material.onBeforeCompile).toBe(onBeforeCompile);
+    expect(material.customProgramCacheKey).toBe(customProgramCacheKey);
+    expect(material.color).toEqual(paint);
+    expect(material.vertexColors).toBe(true);
+
+    // Both adjustments must scale the same RGB vector before it meets the
+    // original paint. Fully covered grass receives none of the added light.
+    const glsl = shader.fragmentShader.replace(/\/\/[^\n]*|\s+/g, '');
+    expect(glsl).toContain('floatexposed=wall*(1.-grassShare);');
+    const add = 'reflectedLight.indirectDiffuse+=diffuseColor.rgb*returnFlux*(landGain*exposed);';
+    expect(glsl).toContain(add);
+    const fill = glsl.slice(glsl.indexOf('if(cutExposure>0.'), glsl.indexOf(add));
+    expect(fill.match(/returnFlux[^;]+;/g)).toHaveLength(3);
+    expect(fill).toContain('returnFlux*=mix(1.,cutExposure,daylight);');
+    expect(fill).not.toMatch(/returnFlux\.|directDiffuse|diffuseColor|vColor/);
+    const adjustment = fill.slice(fill.indexOf('returnFlux*='));
+    expect(adjustment).not.toMatch(/vec[234]|rgb|skyLight|sunBounce/);
+    const shade = /returnFlux\*=1\.-([\d.]+)\*daylight\*\(1\.-turfSun\.z\);#endif\}$/.exec(adjustment)!;
+
+    // Evaluate only the dimensionless return multiplier in full daylight.
+    // Take the widths and gains from the actual preview material.
+    const opening = /floatopening=smoothstep\(\.0,([\d.]+),edge-\.14\*roots-\.18\*\(landPatch-\.5\)\);/.exec(glsl)!;
+    const clearance = /floatclearance=smoothstep\(\.0,([\d.]+),base\);/.exec(glsl)!;
+    expect(glsl).toContain('cutExposure=.56+.24*opening+.20*clearance+');
+    const seam = /\+([\d.]+)\*chalk\*vein\+\(\.45\*relief-\.24\*clay\)\*wallDetail;/.exec(glsl)!;
+    const access = /cutExposure\*=([\d.]+)\+([\d.]+)\*opening\*clearance;/.exec(glsl)!;
+    const bounce = (edge: number, base: number, visibility: number, extra = 0) => {
+      const open = THREE.MathUtils.smoothstep(edge, 0, Number(opening[1]));
+      const clear = THREE.MathUtils.smoothstep(base, 0, Number(clearance[1]));
+      const exposure = .56 + .24*open + .20*clear + extra;
+      return exposure * (Number(access[1]) + Number(access[2])*open*clear) * (1-Number(shade[1])*(1-visibility));
+    };
+    // Neutral roots on a unit step. Compare bare soil just outside each
+    // fringe with the same soil in the open, away from sediment and clay.
+    expect(bounce(.38, .318, 1)).toBeCloseTo(1);
+    expect(bounce(.38, .318, 0)).toBeGreaterThan(.6);
+    expect(bounce(.38, .318, 0)).toBeLessThan(.75);
+    for (const [edge, base] of [[.06, .638], [.618, .08]] as const) {
+      const shaded = bounce(edge, base, 0);
+      expect(shaded).toBeGreaterThan(.3);
+      expect(shaded).toBeLessThan(.45);
+      expect(bounce(edge, base, .5)).toBeGreaterThan(shaded);
+      expect(bounce(edge, base, .5)).toBeLessThan(bounce(edge, base, 1));
+      expect(bounce(edge, base, 1)).toBeLessThan(.65);
+    }
+    // Bound shadowed chalk against sunlit neutral soil even with peak
+    // vein and relief. Each noise source lies in [0,1].
+    expect(glsl).toContain('floatrelief=.24*(mineral-.5)+.143*(grain-.5)+.112*(landPatch-.5);');
+    const brightest = Number(seam[1]) + .45 * (.24 + .143 + .112) * .5;
+    expect(bounce(1, 1, 0, brightest)).toBeLessThan(.85);
+  });
+
   it('confines open-sky return to the exposed cut in graded daytime lighting', () => {
     const state = terrainOf(['M1 M2']);
     const layer = new TerrainLayer3D({
@@ -270,6 +335,18 @@ describe('terrain preview', () => {
     const fill = fragment.slice(gate.index, fragment.indexOf('reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux'));
     expect(fill).toContain('returnFlux *= mix(1.,cutExposure,daylight);');
     expect(fill).not.toMatch(/diffuseColor|vColor|texture|meadowNoise|discard/);
+    // The return keeps a diffuse floor in either recess. Only the
+    // shadow-enabled path has a meaningful value for turfSun.z.
+    const access = /cutExposure \*= ([.\d]+) \+ ([.\d]+)\*opening\*clearance;/.exec(shelf)!;
+    const shadow = /returnFlux \*= 1\.-([.\d]+)\*daylight\*\(1\.-turfSun\.z\);/.exec(fill)!;
+    expect(fill.slice(0,shadow.index)).toMatch(/#if defined\(USE_SHADOWMAP\) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1[^#]*$/);
+    const gain = (opening: number, clearance: number, visibility: number) =>
+      (Number(access[1]) + Number(access[2])*opening*clearance) * (1-Number(shadow[1])*(1-visibility));
+    expect(gain(1,1,1)).toBeCloseTo(1);
+    expect(gain(0,1,1)).toBeLessThan(gain(1,1,1));
+    expect(gain(1,0,1)).toEqual(gain(0,1,1));
+    expect(gain(1,1,0)).toBeLessThan(gain(1,1,1));
+    expect(gain(0,0,0)).toBeGreaterThan(.4);
     layer.setPreview(false, { value: 0 });
     expect(compile()).toEqual(classic);
     layer.dispose();
