@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import {compare} from './verify-review.mjs'
 
 export async function verifyTrail95(root,pins,latest=95){
-  assert([95,96,97,98].includes(latest))
+  assert([95,96,97,98,99].includes(latest))
   const previous=latest-1
   const load=name=>readFileSync(join(root,'trials'+latest+'/probes/lens',name))
   const rows={}

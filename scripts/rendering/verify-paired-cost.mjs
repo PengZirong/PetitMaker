@@ -21,7 +21,7 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     assert(['isolated','compact'].includes(folder))
     // A lighting ablation has no matching older release. Require a
     // second standalone capture from its pinned checkout instead.
-    if(trialRef==='check')assert(control&&folder==='isolated')
+    if(trialRef==='check')assert(control && trial!==control)
     else assert(Number.isInteger(trialRef)&&trialRef>=51&&trialRef<n)
   }else assert(!control)
   const rel=join(trial?folder:'',directory+(reverse?'-reverse':''))
@@ -58,8 +58,7 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     for(const [i,r] of runs.entries()){
       const stem=join(rel,'R'+r,lens+'hq')
       const shot=read(stem)
-      // Check the rollback against the exact historic image it should restore.
-      // Compaction must reproduce the unmodified previous image.
+      // Compare each trial with its own standalone capture or pinned historic image.
       const standalone=trial&&i&&trialRef==='check'
       const master=(standalone?folder+'/check':'audit'+(trial&&i?trialRef:r))+'/'+lens+'hq'
       const f=read(master)

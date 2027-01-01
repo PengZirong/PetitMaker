@@ -1,5 +1,6 @@
 // Recompute the common twelve-scene report, including all areas of the
 // market. Round-specific probes are checked by each release's entry point.
+import {crops99} from './details99.mjs'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -139,7 +140,8 @@ export async function verifyReview(root,{round,versions,orderHash,selection,repe
   const reverse=checkPairs(root,round,repeat,{count:8,reverse:true})
   const order=read('order')
   assert.equal(hash(load('order.json')),orderHash)
-  const windows=[95,96,97,98].includes(round)?{'C-player':[372,310],'C-medium':[340,268],'G-focus':[176,340],'I-medium':[0,280],'J-side':[504,320]}
+  const windows=round===99?Object.fromEntries(crops99.map(([key,x,y])=>[key,[x,y]]))
+    :[95,96,97,98].includes(round)?{'C-player':[372,310],'C-medium':[340,268],'G-focus':[176,340],'I-medium':[0,280],'J-side':[504,320]}
     :round===94?{'E-medium':[135,318],'F-medium':[442,44],'C-medium':[410,73],'J-focus':[785,49],'J-side':[504,320]}:capWindows
   const frames={},crops={},ground=[],scores={},timings={}
   for(const key of keyList){
