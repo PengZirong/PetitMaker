@@ -719,7 +719,7 @@ for(const key of selection){
   const count=Object.values(counts).reduce((x,y)=>x+y)
   const previous=n>52?rating(read(join(stage,'judge'+(n-1),key)).scores):null
   let paired,alignment=''
-  if(n>=87&&n<=91){
+  if(n>=87&&n<=92){
     const {scores,note}=read(join(stage,'judge'+n+'/prior',key))
     const repeated=rating(scores)
     const identical=data.filter(({view})=>{

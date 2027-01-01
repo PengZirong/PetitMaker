@@ -43,7 +43,7 @@ district.L={
  side:{tx:-17,tz:56,azimuth:60,pitch:29,fov:36,distance:24}
 }
 // Supplemental close views are opt-in. Keep the scored camera lists intact.
-const closeViews=views.split(',').some(view=>['detail86','oblique86','detail87','oblique87'].includes(view))
+const closeViews=views.split(',').some(view=>['detail86','oblique86','detail87','oblique87','detail92','oblique92'].includes(view))
 if (closeViews) {
   const probes=JSON.parse(readFileSync(new URL('./close-views.json',import.meta.url),'utf8'))
   for(const [key,lenses] of Object.entries(probes))Object.assign(district[key]??={},lenses)

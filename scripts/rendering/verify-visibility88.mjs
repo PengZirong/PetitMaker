@@ -26,7 +26,7 @@ export function compare([old,next],round=88){
     assert.equal(old.bytes,0)
     for(const f of old.frames.slice(1,-1))assert.equal(f.reads,old.active)
   }else{
-    assert([89,90,91].includes(round))
+    assert([89,90,91,92].includes(round))
     assert.deepEqual(old,next)
   }
   if(!next.capacity)for(const f of next.frames.slice(1,-1))assert.equal(f.reads,next.active)
@@ -43,7 +43,7 @@ if(import.meta.main){
   const [, ,folder,keys='ABCDEFGHIJKL']=process.argv
   for(const k of keys){
     const data=JSON.parse(readFileSync(join(folder,k+'.json'),'utf8'))
-    assert([88,89,90,91].includes(data.rounds.at(-1)))
+    assert([88,89,90,91,92].includes(data.rounds.at(-1)))
     const end=data.rounds.at(-1)
     assert.deepEqual(data.rounds,[end-1,end])
     assert.equal(data.key,k)

@@ -5,8 +5,14 @@ import {readFileSync} from 'node:fs'
 import sharp from 'sharp'
 
 const end=Number(process.argv[2]??90)
-assert([90,91].includes(end))
-const crops=end===91?[
+assert([90,91,92].includes(end))
+const crops=end===92?[
+  ['G-focus',176,340,'果园步道　·　近处绿冠'],
+  ['C-player',337,325,'密林　·　银杏与绿冠'],
+  ['G-medium',495,53,'果园步道　·　远处树列'],
+  ['D-medium',0,520,'海岸　·　开阔地冠顶偏暗'],
+  ['J-side',504,320,'花市广场　·　侧面铺装检查'],
+]:end===91?[
   ['G-side',40,520,'果园步道　·　树干与地面'],
   ['I-medium',0,280,'林间营地　·　近景树干'],
   ['B-player',880,280,'庭院　·　右侧树木'],
@@ -56,7 +62,7 @@ for(const [i,[camera,left,y,title]] of crops.entries()){
   text(columns[2],top-14,16,muted,'变化 '+changed+' 点　·　其中差值至少 8 的有 '+large+' 点')
   console.log(camera,changed,large)
 }
-const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="1181" font-family="Noto Sans CJK SC">'+header+labels+'</svg>'
+const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="'+(145+259*crops.length)+'" font-family="Noto Sans CJK SC">'+header+labels+'</svg>'
 const file='artifacts/PetitMaker-R'+end+'-lighting.png'
 await sharp(Buffer.from(svg)).composite(layers).png().toFile(file)
 for(const {input,left,top} of layers){
