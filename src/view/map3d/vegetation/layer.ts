@@ -128,6 +128,22 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   `}
   outgoingLight += reflectedLight.indirectDiffuse * skyReturn;
   outgoingLight = max(vec3(0.),outgoingLight);
+  ${broadleaf ? /* glsl */ `
+  if (vBranch.w < 0. && vTreeLight.z > .5) {
+    // Recover the trunk centre in the unwarped bark projection. The
+    // cubic is r^3 * (cos(3a),-sin(3a)), continuous even across the
+    // cylinder seam. Keep the two original rings and every silhouette.
+    float foot = min(1.,-vBranch.w);
+    vec2 radial = 4.8*(vBranch.xz-vLeafPaint.x*vec2(1.,.74));
+    vec2 flutes = radial*(radial*radial-3.*radial.yx*radial.yx);
+    float lean = 2.*vLeafPaint.x-1.;
+    float rib = dot(flutes,vec2(1.-abs(lean),lean));
+    // Open the ribs towards the floor. The filtered bark breaks their
+    // edges. Even the deepest groove retains 19% of its incident light.
+    float plate = smoothstep(.06,.75,rib+.76*foot-.18+.60*(grainLight-1.));
+    outgoingLight *= 1.+foot*(.82*plate-.47-.34*foot*foot);
+  }
+  ` : ''}
   // Keep the down-facing edges of a tier from emitting an unbroken
   // strip of warm light. Use the light already sampled for each spray.
   float underside = (1.-smoothstep(.225,.71,skyFraction)) * vLeafPaint.z;
@@ -179,7 +195,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 37 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 42 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -291,10 +307,21 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           // tree height (aFlex = .092 * heightFraction²), even in still air.
           vec2 tilt = .24*opening;
           // The light tile puts its projecting lip at positive V. Hang
-          // that lip below the fold on both vertical projections. The
-          // upward XZ projection and all three sample scales stay intact.
+          // that lip below the fold on both vertical projections before
+          // turning the sampled relief into the planting's local frame.
           site.y = -(site.y + dot(position.xz,tilt));
           site.xz -= tilt*(10.*aFlex-.49);
+          // Turn the relief and its projection axes together. Retain
+          // the same rest-space orientation across all faces of this
+          // tree. A matching lean on each row keeps it off the regular
+          // horizontal rings of the source model. No fourth texture tap.
+          float yaw = 1.18*opening.x;
+          float along = 1.-.5*yaw*yaw;
+          mat2 fan = mat2(along,yaw,-yaw,along);
+          vec2 flankAxis = fan*aCrownAxis.xz;
+          vPlanes.xz = flankAxis*flankAxis;
+          site.xz = (fan*site.xz)*(1.40+.48*opening.y);
+          site.y = site.y*(1.29-.34*opening.y)+.37*dot(site.xz,opening);
           // Prefer the projection facing the bough. At sloping edges
           // three unrelated folds otherwise average to a smooth patch.
           // One extra square here gives eighth powers after the common
@@ -393,6 +420,16 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // sideLight is in [-.5,.5]. Keep the opening on the sunny
         // shoulder brighter. Scale the final gain including flutter.
         vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);
+        ${broadleaf ? /* glsl */ `
+        if (uSnowDust == 0. && aLeafPaint.y < -.5 && vTreeLight.z > .5) {
+          // On these four trees a wood face has no leaf or blossom
+          // response. Reuse its two vacant lanes for the same planting
+          // phase at all three corners and a linear rest height. Only
+          // the lower two thirds of a cell can cross below zero.
+          vLeafPaint.x = variant;
+          vBranch.w = 1.5*position.y-1.;
+        }
+        ` : ''}
       }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
