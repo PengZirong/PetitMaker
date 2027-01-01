@@ -1,0 +1,92 @@
+// Reconstruct timings from the individual waits, not the printed percentages.
+// A trial may reuse a reference camera but must opt in to a distinct commit.
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+
+function median(series) {
+  const a=[...series].sort((x,y)=>x-y)
+  assert(a.length && a.every(x=>Number.isFinite(x)&&x>0))
+  return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2
+}
+
+export function checkPairs(root, n, selection, {count, reverse=false, trial}={}) {
+  assert(Number.isInteger(count)&&count>=4&&count%2===0)
+  assert(Number.isSafeInteger(n)&&n>51)
+  assert(/^[A-L]+$/.test(selection)&&new Set(selection).size===selection.length)
+  const runs=[n-1,n], directory='audit-pairs'+n
+  const rel=join(trial?'isolated':'',directory+(reverse?'-reverse':''))
+  const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
+  const image=path=>readFileSync(join(root,path+'.png'))
+  const results={}
+  const total=[0,0,0]
+  let wins=0
+  for(const [index,key] of [...selection].entries()){
+    const path=join(rel,key)
+    const pair=read(path)
+    const {launch,sha,series,intervals,order,classic}=pair
+    assert.deepEqual(pair.key,key)
+    assert.deepEqual(pair.rounds,runs)
+    assert.deepEqual(launch,reverse?[...runs].reverse():runs)
+    assert.equal(series.length,2)
+    assert.equal(intervals.length,2)
+    const first=reverse?read(join(directory,key)):null
+    if(first)assert.deepEqual(first.sha,sha)
+    const start=first?1-runs.indexOf(first.order[0]):index%2
+    assert.deepEqual(order,Array.from({length:count},(_,j)=>[(j+start)%2,1-(j+start)%2].map(k=>runs[k])).flat())
+    const fields=['width','height','time','matrix','projection','objects','renderer','lite','calls','triangles']
+    const lens=key+'-medium-'
+    const stock='audit51/'+lens+'classic'
+    const old=read(stock)
+    for(const k of fields)assert.deepEqual(old[k],classic[k],path+' Classic '+k)
+    assert(image(stock).equals(image(join(rel,'R'+(n-1),lens+'classic'))))
+    assert.equal(classic.times.length,count)
+    assert.equal(classic.median,median(classic.times))
+    const bindings=read(path+'-bindings')
+    assert.deepEqual(bindings.materials,pair.materials)
+    assert.deepEqual(pair.work,bindings.hq.map(h=>h.work))
+    const pinned=[]
+    for(const [i,r] of runs.entries()){
+      const stem=join(rel,'R'+r,lens+'hq')
+      const shot=read(stem)
+      const master='audit'+(trial?n-1:r)+'/'+lens+'hq'
+      const f=read(master)
+      pinned.push(trial&&i?trial:f.sha)
+      assert.equal(shot.sha,pinned[i])
+      for(const k of [...fields,'profile','map','view','mode','trees']){
+        assert.deepEqual(shot[k],f[k],stem+' '+k)
+      }
+      assert.deepEqual([shot.lite,shot.profile.remodel,shot.profile.ultra,shot.width,shot.height,shot.cut.identical],
+        [false,false,false,1280,720,true])
+      assert(shot.cut.triangles>=shot.triangles)
+      assert(image(stem).equals(image(master)),stem+' pixels differ')
+      assert.deepEqual(shot.replacements,[])
+      assert.deepEqual(bindings.hq[i].bindings,bindings.stockPaint)
+      assert.deepEqual(pair.materials[i].changes,[])
+      const work=pair.work[i]
+      assert.deepEqual([work.identical,work.calls,work.triangles],[true,f.calls,f.triangles])
+      assert.deepEqual([pair.calls[i],pair.triangles[i]],[f.calls,f.triangles])
+      assert.equal(intervals[i].length,count)
+      assert.equal(series[i].length,count)
+      for(const [j,{submitMs,readMs}] of intervals[i].entries()){
+        assert(submitMs>=0&&readMs>=0&&Math.abs(submitMs+readMs-series[i][j])<1e-6,path+' readback')
+      }
+    }
+    assert.deepEqual(sha,pinned)
+    const [before,after]=series.map(median)
+    assert.deepEqual([before,after],pair.medians)
+    const change=100*(after/before-1)
+    const faster=series[1].filter((t,j)=>t<series[0][j]).length
+    assert.deepEqual(pair.comparisons,[{from:n-1,to:n,changePct:change,wins:faster}])
+    const omit=series[0].map((_,j)=>{
+      const [a,b]=series.map(s=>median(s.filter((_,k)=>k!==j)))
+      return 100*(b/a-1)
+    })
+    results[key]={classic:classic.median,before,after,change,wins:faster,range:[Math.min(...omit),Math.max(...omit)]}
+    total[0]+=classic.median
+    total[1]+=before
+    total[2]+=after
+    wins+=faster
+  }
+  return {count,selection,reverse,results,total,change:100*(total[2]/total[1]-1),wins}
+}

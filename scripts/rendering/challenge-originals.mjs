@@ -1,0 +1,57 @@
+// These mutations are in memory only. Require an unmodified replay to pass
+// first, then check that each specific edit was actually reached and rejected.
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import assert from 'node:assert/strict'
+import {verifyOriginals} from './verify-originals.mjs'
+
+const [root,round='93']=process.argv.slice(2),n=Number(round)
+const capture='audit'+n+'/A-medium-'
+const sources='trials'+n+'/source/A-sources.json'
+const original=verifyOriginals(root,n)
+const rejected=[]
+function challenge(name,path,modify){
+  const target=join(root,path)
+  let changed=false
+  function edited(file){
+    const data=readFileSync(file)
+    if(file!==target)return data
+    const object=file.endsWith('.png')?Buffer.from(data):JSON.parse(data)
+    const before=JSON.stringify(object)
+    modify(object)
+    const after=JSON.stringify(object)
+    changed=before!==after
+    return Buffer.isBuffer(object)?object:Buffer.from(after)
+  }
+  assert.throws(()=>verifyOriginals(root,n,edited),{name:'AssertionError'},name)
+  assert(changed,name+' did not change its target')
+  rejected.push(name)
+}
+for(const [key,change] of Object.entries({
+  paint:m=>{m.surface.opacity=.25},
+  texture:m=>{m.slots.map='other'},
+  normals:m=>{m.surface.flatShading=!m.surface.flatShading},
+  vertex:m=>{m.surface.vertexColors=!m.surface.vertexColors},
+})){
+  challenge(key,sources,record=>{
+    const hq=record.surfaces[2]
+    const model=Object.values(hq.models)[0]
+    change(hq.materials[model.materials[0]])
+  })
+}
+challenge('tree geometry',sources,record=>{
+  const hq=record.surfaces[2]
+  const tree=Object.entries(hq.models).find(([key])=>key.startsWith('m:tree-'))[1]
+  hq.geometries[tree.geometry].attributes.position.sha256='0'.repeat(64)
+})
+challenge('restore',sources,record=>{record.identical=false})
+challenge('unresolved terrain',sources,record=>{record.surfaces[2].review.push('missing terrain batch')})
+const road=capture+'hq-roads.json'
+challenge('paving',road,record=>{record.roads[0].sha256='0'.repeat(64)})
+challenge('UV',road,record=>{record.roads[0].maxUvError=.1})
+challenge('placement',road,record=>{delete record.transforms[Object.keys(record.transforms)[0]]})
+challenge('time',capture+'hq.json',f=>{f.time+=1})
+challenge('camera',capture+'hq.json',f=>{f.matrix[12]+=.5})
+challenge('replacement',capture+'hq.json',f=>{f.replacements.push('another asset')})
+challenge('classic',capture+'classic.png',b=>{b[50]^=1})
+console.log(JSON.stringify({versions:original.versions,rejected}))
