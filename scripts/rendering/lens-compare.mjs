@@ -1,5 +1,5 @@
 // Run from the checkout. ROOT contains lens/{ROUND-KEY-MODE,refs}.
-// node scripts/rendering/lens-compare.mjs ROOT 103 DEST.html
+// node scripts/rendering/lens-compare.mjs ROOT 104 DEST.html
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -8,7 +8,7 @@ import {createRequire} from 'node:module'
 import {join,resolve} from 'node:path'
 
 const [root,n,dest]=process.argv.slice(2)
-assert(root && ['102','103'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103 DEST.html')
+assert(root && ['102','103','104'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104 DEST.html')
 const lens=join(root,'lens')
 const tools=resolve('scripts/rendering/lens102')
 const sharp=createRequire(resolve('package.json'))('sharp')
@@ -18,6 +18,7 @@ const versions={
   101:'b6a42ef8532fa594ff521c2a60341faa7a7d8cb6',
   102:'9ccecafc900f389218c2fe216243d6cde926e1d3',
   103:'813835ff2af1143c284258e003f675976bc7daef',
+  104:'f3fc8e3812db6c9f30a0641fa199087663e4991e',
 }
 const rounds=[+n-1,+n]
 const data={rounds,commits:rounds.map(v=>versions[v].slice(0,8)),views:{},refs:{}}
@@ -82,6 +83,12 @@ function compare({rounds:[prev,next],commits,views,refs}){
       note:'高清版仅在画面顶边有细微变化。用 3× 查看顶边，或切到果园全景看完整树冠。'}
     scenes['G-wide']={title:'果园全景',start:30,spots:[['左上黄叶',385,74],['右上黄叶',1144,58],['近处绿叶',350,345]],
       note:'比较远处两棵黄叶树的受光，再看近处的绿叶是否变化。'}
+  }
+  if(next===104){
+    scenes.B={title:'门前石路',start:42,spots:[['左侧石缝',290,253],['门前',434,247],['右侧石缝',590,247]],
+      note:'沿台阶下方比较石面的亮度和暖光，再检查路口与草坪交界。'}
+    scenes.G.note='比较近处果树和树荫。选择 Classic 可核对原版轮廓。'
+    scenes['G-wide'].note='比较远处的坡地和树冠，选择任一位置查看原尺寸细节。'
   }
   let key='B',classic=false,zoom=1,split=42,spot=1,x,y,generation=0,ready=false
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
