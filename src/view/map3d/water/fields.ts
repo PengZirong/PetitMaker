@@ -22,6 +22,9 @@ export function waterField(geometry: THREE.BufferGeometry, state?: GridState): v
   const flow = new THREE.BufferAttribute(new Int16Array(points.count * 3), 3, true);
   geometry.setAttribute('aWaterField', field);
   geometry.setAttribute('aFlow', flow);
+  // Only interior HQ surfaces can receive a wake. Fill the distance
+  // after neighbouring sheets have all supplied their landing points.
+  if (state) geometry.setAttribute('aWake', new THREE.BufferAttribute(new Uint8Array(points.count),1,true));
   const cache = new Map<string, number>();
   const cuts = new Map<number, SurfacePiece[]>();
   const pours = new Map<number, ReturnType<typeof waterfallFacesAt>>();

@@ -161,12 +161,14 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
         vec3 whitewater = vec3(.765,.975,1.);
         float radius = length(vDrop.xy-.5);
         float aa = min(.17,fwidth(radius));
-        float detail = 1.-smoothstep(.045,.22,fwidth(vCross));
+        float detail = 1.-smoothstep(.038,.18,max(fwidth(vCross),fwidth(vDrop.z)));
         if (vDrop.w > 2.5) {
-          opacity = .87*(1.-smoothstep(.32-aa,.5+aa,radius));
-          whitewater *= .69+.29*vDrop.y+.12*(1.-radius*2.);
+          // Top-lit rolling pockets. A cool return along the underside
+          // separates individual lobes in front of the curtain.
+          opacity = .91*(1.-smoothstep(.36-aa,.49+aa,radius));
+          whitewater *= mix(vec3(.39,.68,.76),vec3(1.15,1.06,1.),smoothstep(.13,.69,vDrop.y));
         } else if (vDrop.w > .5) {
-          float sprite = vDrop.w > 1.5 ? .38*(1.-smoothstep(.0,.5,radius)) : 1.-smoothstep(.16,.5,radius);
+          float sprite = vDrop.w > 1.5 ? .25*(1.-smoothstep(.0,.5,radius)) : 1.-smoothstep(.16,.5,radius);
           opacity = sprite * sin(vDrop.z*3.14159)*(.08+.92*vPulse);
         } else {
           float u = vDrop.z;
@@ -181,21 +183,26 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           float fold = sin(along*6.2+t*1.8) + .63*cos(along*14.-t*3.1);
           // Short recirculating pockets below a shallow chute and
           // broader wakes where the strongest jets reach a deep pool.
-          float crest = .148+.214*power+.046*fold+.078*(vDrop.y-.67);
+          float crest = .157+.243*power+.056*fold+.078*(vDrop.y-.67);
           float ring = travel-crest;
-          float curl = sin(ring*25.-t*4.7+1.8*fold);
+          // A fragment's world distance from the impact advances at
+          // one speed even if the next jet has twice as much runout.
+          float curl = sin(u*17.-t*5.7+1.06*fold-1.3*power);
           float churn = .5+.5*sin(u*21.+along*4.+sin(vCross*12.)-t*5.);
-          float eddy = sin(along*8.1 + .86*sin(t*1.7+impact)) * cos(14.*u-t*3.3);
-          float bubbles = smoothstep(.59,.85,eddy)*detail;
+          float eddy = sin(along*10.9 + .86*sin(t*1.7+impact)+.84*curl) * cos(16.*u-t*5.14);
+          float bubbles = smoothstep(.46,.81,eddy)*detail;
           // Anchor the core at the physical impact, not at the leading
           // wave. Keep it joined under weaker jets even when that wave
           // rolls back. The outer lace can still split into free eddies.
           float contact = 1.-smoothstep(.0,.107+.085*power+.05*churn,travel);
-          float foam = (1.-smoothstep(-.086,.079,ring))*(.72+.26*churn);
-          float lace = smoothstep(.53,.98,curl)*smoothstep(-.06,.08,ring)
-            * (1.-smoothstep(.09,.47,ring))*(.18+.78*churn);
-          float core = max(contact*(.84+.12*churn),foam*(.82+.18*power));
-          opacity = max(core,max(lace*detail,bubbles*.64)*(.39+.61*power));
+          float foam = (1.-smoothstep(-.062,.057,ring))*(.62+.36*churn);
+          float lace = smoothstep(.38,.95,curl)*smoothstep(-.065,.073,ring)
+            * (1.-smoothstep(.16,.59,ring))*(.31+.66*churn);
+          float core = max(contact*(.85+.13*churn),foam*(.76+.24*power));
+          // The lip of the return can separate from the air beneath
+          // it. Mask the interior holes at a coarse pixel footprint.
+          float holes = smoothstep(.24,.74,-eddy)*smoothstep(.06,.26,travel)*detail;
+          opacity = max(core*(1.-.54*holes),max(lace*detail,bubbles*.79)*(.55+.45*power));
           opacity *= 1.-smoothstep(.72,1.,travel);
           // Beyond the tucked footprint, blend against the bank and
           // round off the free end faster than the impact itself.
@@ -203,8 +210,10 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
             float side = -vDrop.x*(1.+.82*max(0.,travel)+.058*fold);
             opacity *= 1.-smoothstep(.42,.99,side);
           }
-          whitewater *= mix(vec3(1.),vec3(.53,.84,.79),smoothstep(-.06,.24,ring));
-          whitewater *= mix(vec3(1.07,1.02,1.),vec3(.77,.932,1.),contact);
+          float rim = 1.-smoothstep(.012,.083,abs(ring));
+          float froth = max(rim,max(bubbles,churn*.81));
+          whitewater *= mix(vec3(.33,.72,.82),vec3(1.13,1.04,1.),froth);
+          whitewater *= mix(vec3(1.),vec3(.79,.932,1.),contact);
         }
         #ifdef USE_FOG
           whitewater *= mix(vec3(.16,.29,.52),vec3(1.),smoothstep(.05,.55,fogColor.g));

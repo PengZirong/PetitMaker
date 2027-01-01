@@ -1,3 +1,4 @@
+import { WAKE_RADIUS } from './wake';
 import { daylight } from '../render-profiles/daylight';
 import { GROUND_SLAB_Y, WATER_RECESS } from '../geometry/coords';
 import { Vector4, type Material } from 'three';
@@ -46,12 +47,14 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
   if (falling) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
     '#include <normal_fragment_maps>\n'+rollNormal);
   const flow = falling ? 'varying vec4 vPulse;' : 'varying vec2 vFlow; varying float vLip; varying float vLipNotch;';
+  const arrival = falling || ocean ? '' : 'varying float vWake;';
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec4 aWaterField; varying vec4 vWaterField;' +
-      ((falling ? 'attribute vec4 aPulse; attribute float aSprayRise; ' : 'attribute vec3 aFlow; ') + flow))
+      ((falling ? 'attribute vec4 aPulse; attribute float aSprayRise; ' : 'attribute vec3 aFlow; ') + flow) +
+      (arrival ? 'attribute float aWake;' + arrival : ''))
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterField = aWaterField;' + (falling
       ? ` vPulse = aPulse; vWaterField.x -= aSprayRise * ${WATER_RECESS};`
-      : ` vFlow = aFlow.xy; vLip = aFlow.z;
+      : ` vFlow = aFlow.xy; vLip = aFlow.z; ${arrival ? 'vWake = aWake;' : ''}
         // Three wet quadrants with the dry one downstream. Cardinal
         // flow and the half-integer bank direction are exactly representable.
         vLipNotch = aFlow.z * float(aWaterField.z == 0. && aWaterField.w == .75 &&
@@ -60,8 +63,8 @@ export function bindWater(material: Material, shader: Parameters<Material['onBef
   // map. Exposing it as a constant removes inland flow, bed and cascade
   // branches there. Edited buckets always retain all interpolated inputs.
   const inputs = ocean
-    ? 'const vec4 vWaterField = vec4(0.,0.,1.,1.); const vec2 vFlow = vec2(0.); const float vLip = 0.; const float vLipNotch = 0.;'
-    : 'varying vec4 vWaterField;' + flow;
+    ? 'const vec4 vWaterField = vec4(0.,0.,1.,1.); const vec2 vFlow = vec2(0.); const float vLip = 0.; const float vLipNotch = 0.; const float vWake = 0.;'
+    : 'varying vec4 vWaterField;' + flow + arrival;
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uWaterFlags;' + inputs);
 }
@@ -622,6 +625,27 @@ if (uWaterFlags.x > .5) {
   // breaks into small travelling crests while the sea keeps its long path.
   float glitter = sun * mix(.068 + .142*smoothstep(.59,.94,crossWave), .39, sea);
   pool += vec3(.94,.915,.74) * (glint*(.205-.095*sea)*fine + glitter*uWaterFlags.w*swellDetail)*openSky*light;
+  // Follow the same arrival time on both sides of a bucket seam.
+  // One travelling crest, a cooler trough, then isolated foam remnants.
+  // The pool's filtered swell, glints and cell network break up the wave.
+  if (vWake > 0. && uWaterFlags.z > .5 && swellDetail > 0. && sea < 1. &&
+      dot(normal,viewMatrix[1].xyz) > .9) {
+    float run = ${WAKE_RADIUS} - ${WAKE_RADIUS+1}*vWake;
+    float envelope = (1.-smoothstep(.38,${WAKE_RADIUS},run))*swellDetail*(1.-sea)
+                   * (.32+.68*smoothstep(.03,.72,shore))*(1.-smoothstep(.38,.79,vLip));
+    float cycle = 1.13*run-.8*t+.36*vGridW.y+.22*(swell-.5)+.17*(crossWave-.5)+.127*rippleSlope;
+    float gap = abs(fract(cycle+.5)-.5);
+    float blur = min(.21,.73*footprint);
+    float crest = (1.-smoothstep(.014,.144+blur,gap))*.14/(.14+blur);
+    float breaks = smoothstep(.27,.73,crossWave+.21*rippleSlope+.13*swell);
+    float trough = smoothstep(.10,.34,gap);
+    float air = (1.-smoothstep(.18,1.6,run))*(.46+.54*breaks);
+    pool *= 1.-vec3(.24,.36,.17)*trough*envelope;
+    pool += light*vec3(.019,.087,.135)*air*envelope;
+    float rim = crest*(.091+.43*breaks);
+    float lace = bubbleNet*air*(.08+.21*breaks);
+    foam = max(foam,max(rim,lace)*envelope);
+  }
   outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
   float layers = 1.65*path + 3.2*bedRecess + 5.*foam;
   #ifdef USE_SHADOWMAP
@@ -749,7 +773,11 @@ if (uWaterFlags.z > .5) {
   vec3 sheet = throughWater(litWater,vec3(2.74,1.03,1.42),path);
   // Let broad translucent folds run through the quieter sections of a fall.
   float folds = smoothstep(.36,.77,curtain+.21*ribbon);
+  // A broad fold travels with the curtain under the thin threads. Use
+  // the existing two advection speeds for a broken, accelerating edge.
+  float braid = smoothstep(.36,.77,.48*curtain+.36*thread+.16*rapid);
   sheet *= .73+.26*folds+.21*surge;
+  sheet *= 1.+(.66*braid-.31)*bend*(1.-air)*(.49+.51*fine);
   // Break the white highlight across the crown where the water curls.
   float curl = smoothstep(.29,.83,.43*ribbon+.57*surge+.26*(thread-.5));
   float silk = smoothstep(.47,.92,.72*rapid+.28*thread) * fine;
@@ -760,6 +788,7 @@ if (uWaterFlags.z > .5) {
   float scatter = .86*rim*surge*(1.-smoothstep(.09,.27,air));
   froth = mix(froth,(.03+.065*ribbon)*bend,scatter);
   froth += foldMix*(.029+.141*silk)*bend;
+  froth += .135*braid*veins*bend*(1.-scatter)*(.39+.61*surge);
   sheet *= .82+.23*sheetSeed+.17*curtain;
   sheet = mix(sheet,light*vec3(.63,.928,1.08),froth);
   // A recessed jet is swept forward to meet its neighbour. Where it
@@ -789,6 +818,9 @@ if (uWaterFlags.z > .5) {
   // A translucent backing lies behind the brighter, scalloped fronts.
   sheet = mix(sheet,litWater*vec3(.43,.75,.73),air*(.36+.29*pocket));
   float bubbles = foot*mix(.55+.24*scallop*fine+.21*surge,.86+.11*scallop,rim);
+  // Let bright streaks descend into the recirculating air, without
+  // opening a gap at the actual landing or at a connecting panel.
+  bubbles += .38*air*(1.-bubbles)*braid*(.36+.64*scallop*fine);
   outgoingLight = mix(sheet,light*vec3(.625,.988,1.22),bubbles);
   float layers = 4. + 6.*jet + 9.*foot;
   // Light from behind the falling sheet also passes through the spray

@@ -17,6 +17,7 @@ import { StairSeats } from '../geometry/terrain/stair-seats';
 import { CoastField } from '../water/coast';
 import { fallField, specializeFreshWater, waterField } from '../water/fields';
 import { waterControls, type WaterOptions } from '../water/material';
+import { impactCentres, updateWakes, type WakeBucket } from '../water/wake';
 import { splashGeometry, splashMaterial } from '../water/splash';
 import { groundControls, slabSummit, type TerrainOptions } from '../draw/ground-material';
 import { previewMaterial } from '../draw/preview-material';
@@ -29,7 +30,7 @@ import { UNDER_RANK, WATER_RANK, applyFacingRank } from '../draw/depth-rank';
 import { addGridOverlay, addLabelFade, type GridUniforms } from '../draw/grid-drape';
 
 /** One terrain chunk's live scene objects. */
-interface TerrainChunk {
+interface TerrainChunk extends WakeBucket {
   meshes: THREE.Mesh[];
   geometries: THREE.BufferGeometry[];
   wet: boolean;
@@ -80,6 +81,7 @@ export class TerrainLayer3D {
     for (let cy = 0; cy < chunksY; cy++) {
       for (let cx = 0; cx < chunksX; cx++) this.rebuildChunk(cx, cy);
     }
+    if (this.fallMat) updateWakes(state,this.chunks);
     const sea = buildSeaFrame(state);
     for (const [data, baseMaterial] of [[sea.ground, this.opaqueMat], [sea.water, this.wetMat]] as const) {
       if (!data.positions.length) continue;
@@ -255,6 +257,7 @@ export class TerrainLayer3D {
       const [cx, cy] = key.split(',').map(Number);
       this.rebuildChunk(cx!, cy!);
     }
+    if (this.fallMat) updateWakes(this.host.meshState(),this.chunks,this.dirty);
     if (this.coast && this.inland) {
       // Edits to nearby zones can move the filtered shoreline across a
       // bucket boundary without remeshing the receiving chunk. Re-evaluate
@@ -353,7 +356,10 @@ export class TerrainLayer3D {
     if (water.positions.length) {
       // The transparent surface only receives the opaque bank and bridge shadows in HQ.
       const geo = toGeometry(water, import.meta.env.DEV ? `water chunk ${cx},${cy}` : '');
-      if (this.fallMat) waterField(geo, state);
+      if (this.fallMat) {
+        waterField(geo, state);
+        entry.pool = geo;
+      }
       const mesh = new THREE.Mesh(geo, this.wetMat);
       mesh.receiveShadow = !!this.fallMat;
       if (this.fallMat) {
@@ -378,6 +384,7 @@ export class TerrainLayer3D {
       entry.geometries.push(geo);
     }
     if (sheets.length && this.splash) {
+      entry.impacts = impactCentres(sheets);
       const geo = splashGeometry(sheets);
       const mesh = new THREE.Mesh(geo, this.splash);
       mesh.renderOrder = 1;
