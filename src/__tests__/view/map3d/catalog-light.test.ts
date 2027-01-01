@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { AssetLayer } from '../../../view/map3d/assets/layer';
+import { weather } from '../../../view/map3d/atmosphere/weather';
 import { CatalogLighting } from '../../../view/map3d/assets/catalog-light';
 import { addProximityFade, createProximityFade, solidSphereMaterial } from '../../../view/map3d/draw/proximity-fade';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
@@ -385,8 +386,10 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
       expect(Math.abs(rect.z)*part.size[0]).toBeCloseTo(2);
       expect(rect.w*(part.shape==='cylinder' ? part.size[2] : part.size[1])).toBeCloseTo(2);
     });
-    expect((u.uHomeLamp!.value as THREE.Vector3).y).toBe(lamp===undefined ? 0
-      : model.parts[lamp]!.pos[1]+model.parts[lamp]!.size[1]/2);
+    const fixture = lamp===undefined ? undefined : model.parts[lamp]!;
+    expect(u.uHomeLamp!.value,id).toEqual(fixture
+      ? new THREE.Vector3(fixture.pos[0],fixture.pos[1]+fixture.size[1]/2,fixture.pos[2])
+      : new THREE.Vector3());
     const port = u.uHomePort!.value as THREE.Vector3;
     if (name==='pine-cabin') {
       const trim = model.parts[10]!;
@@ -444,6 +447,12 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
     const caps = u.uCapFaces!.value as THREE.Vector4;
     const porch = u.uLampFaces!.value as THREE.Vector4;
     expect(porch.w>0,id).toBe(lamp!==undefined);
+    if (fixture) {
+      // The two porticoes occupy different ranges of the merged mesh.
+      const [start,end] = name==='myhouse' ? [porch.x,porch.y] : [porch.z,porch.w];
+      expect(start,id).toBeLessThanOrEqual(frame.x);
+      expect(end,id).toBeGreaterThanOrEqual(door.y);
+    }
     expect(caps.w>0,id).toBe(leaves===23);
     for (const part of [caps,porch]) {
       const limits = part.toArray();
@@ -528,6 +537,47 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
   other.dispose();
   pool.dispose();
   reset();
+  source.dispose();
+});
+
+it('keeps the daylight cone inside the original porch lamp and receiver guards', async () => {
+  const id = 'building-wave-cabin';
+  await loadModels([id]);
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const classic = compile(source).fragmentShader;
+  const reset = previewMaterial(source,'object',{value:1});
+  const pool = new CatalogLighting();
+  const {vertexShader,fragmentShader} = compile(pool.material('m:'+id,source) as THREE.Material);
+  const vertex = vertexShader.replace(/\/\/[^\n]*|\s+/g,'');
+  expect(vertex).toContain('vRoofReturn=vec2(0.);vPaneLocal=vec2(0.);if(uHomeFull){');
+  expect(vertex).toContain('if((id>=uLampFaces.x&&id<uLampFaces.y)||(id>=uLampFaces.z&&id<uLampFaces.w))vRoofReturn.y=1.;');
+
+  const glsl = fragmentShader.replace(/\/\/[^\n]*|\s+/g,'');
+  const start = glsl.indexOf('if(uHomeLamp.y>0.&&vRoofReturn.x<.5&&vRoofReturn.y>.5&&p.z<wall+.08){');
+  expect(start).toBeGreaterThan(0);
+  const lamp = glsl.slice(start,glsl.indexOf('if(uHomeStack.z>0.',start));
+  expect(lamp).toContain('vec3delta=p-uHomeLamp;');
+  const prefix = 'outgoingLight+=vec3(1.,.58,.19)*glow;#ifdefined(HQ_SUN)&&NUM_DIR_LIGHTS>0';
+  expect(lamp).toContain(prefix);
+  const cone = lamp.split(prefix)[1]!;
+  const gate = /^if\(uSceneStyle\.x>\.5&&uSceneStyle\.y<\.5&&directionalLights\[0\]\.color\.g>([\d.]+)\)\{/.exec(cone)!;
+  const active = Object.entries(weather).filter(([,preset]) =>
+    new THREE.Color(preset.sun).multiplyScalar(preset.energy).g > Number(gate[1]));
+  expect(active.map(([name])=>name)).toEqual(['day']);
+  expect(cone).toContain('floatdrop=max(0.,-delta.y);');
+  expect(cone).toMatch(/floatradius=[.\d]+\+[.\d]+\*drop;/);
+  expect(cone).toMatch(/floatflux=[.\d]+\*cone\*cone\*smoothstep\([.\d]+,[.\d]+,drop\)/);
+  expect(cone).toContain('floatcone=max(0.,1.-dot(delta.xz,delta.xz)/(radius*radius));');
+  expect(cone).toContain('floatroom=clamp(1.-outgoingLight.r,0.,1.);');
+  expect(cone).toMatch(/outgoingLight\+=c\*vec3\([.\d,]+\)\*\(flux\*facing\*room\);\}#endif\}$/);
+  expect(glsl.match(/floatcone=/g)).toHaveLength(1);
+  for (const other of [...ids,'decoration-laneway-streetlamp']) {
+    const shader = compile(pool.material('m:'+other,source) as THREE.Material);
+    expect(shader.fragmentShader,other).not.toMatch(/uHomeLamp|flux\*facing\*room/);
+  }
+  pool.dispose();
+  reset();
+  expect(compile(source).fragmentShader).toBe(classic);
   source.dispose();
 });
 

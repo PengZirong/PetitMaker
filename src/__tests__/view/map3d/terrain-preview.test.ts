@@ -240,7 +240,7 @@ describe('terrain preview', () => {
     layer.dispose();
   });
 
-  it('limits shaded bounce below the sod and above the landing without tinting the tier', () => {
+  it('attenuates the landing bounce gently at recesses and only trusts cast shadows on sun-facing cuts', () => {
     const material = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x95b861 });
     const { onBeforeCompile, customProgramCacheKey } = material;
     const paint = material.color.clone();
@@ -269,7 +269,10 @@ describe('terrain preview', () => {
     expect(fill).not.toMatch(/returnFlux\.|directDiffuse|diffuseColor|vColor/);
     const adjustment = fill.slice(fill.indexOf('returnFlux*='));
     expect(adjustment).not.toMatch(/vec[234]|rgb|skyLight|sunBounce/);
-    const shade = /returnFlux\*=1\.-([\d.]+)\*daylight\*\(1\.-turfSun\.z\);#endif\}$/.exec(adjustment)!;
+    expect(adjustment).not.toContain('turfSun');
+    const occlusion = /floatcastShade=\(1\.-smoothstep\(([\d.]+),([\d.]+),landingVisibility\)\)/.exec(adjustment)!;
+    const facing = /\*smoothstep\(([\d.]+),([\d.]+),dot\(normal,sunDir\)\);returnFlux/.exec(adjustment)!;
+    const shade = /returnFlux\*=1\.-([\d.]+)\*daylight\*castShade;#endif\}$/.exec(adjustment)!;
 
     // Evaluate only the dimensionless return multiplier in full daylight.
     // Take the widths and gains from the actual preview material.
@@ -278,30 +281,36 @@ describe('terrain preview', () => {
     expect(glsl).toContain('cutExposure=.56+.24*opening+.20*clearance+');
     const seam = /\+([\d.]+)\*chalk\*vein\+\(\.45\*relief-\.24\*clay\)\*wallDetail;/.exec(glsl)!;
     const access = /cutExposure\*=([\d.]+)\+([\d.]+)\*opening\*clearance;/.exec(glsl)!;
-    const bounce = (edge: number, base: number, visibility: number, extra = 0) => {
+    const bounce = (edge: number, base: number, visibility: number, incidence = 1, extra = 0) => {
       const open = THREE.MathUtils.smoothstep(edge, 0, Number(opening[1]));
       const clear = THREE.MathUtils.smoothstep(base, 0, Number(clearance[1]));
       const exposure = .56 + .24*open + .20*clear + extra;
-      return exposure * (Number(access[1]) + Number(access[2])*open*clear) * (1-Number(shade[1])*(1-visibility));
+      const shadow = 1 - THREE.MathUtils.smoothstep(visibility, Number(occlusion[1]), Number(occlusion[2]));
+      const facingSun = THREE.MathUtils.smoothstep(incidence, Number(facing[1]), Number(facing[2]));
+      return exposure * (Number(access[1]) + Number(access[2])*open*clear) * (1-Number(shade[1])*shadow*facingSun);
     };
     // Neutral roots on a unit step. Compare bare soil just outside each
     // fringe with the same soil in the open, away from sediment and clay.
     expect(bounce(.38, .318, 1)).toBeCloseTo(1);
-    expect(bounce(.38, .318, 0)).toBeGreaterThan(.6);
-    expect(bounce(.38, .318, 0)).toBeLessThan(.75);
+    expect(bounce(.38, .318, 0)).toBeCloseTo(.68);
+    expect(bounce(.38, .318, 0, -.5)).toBeCloseTo(1);
+    expect(bounce(.38, .318, 0, 0)).toBeCloseTo(1);
+    expect(bounce(.38, .318, 0, .075)).toBeCloseTo(.84);
+    expect(bounce(.38, .318, .29)).toBeCloseTo(.84);
+    expect(bounce(.38, .318, .6)).toBeCloseTo(1);
     for (const [edge, base] of [[.06, .638], [.618, .08]] as const) {
-      const shaded = bounce(edge, base, 0);
-      expect(shaded).toBeGreaterThan(.3);
-      expect(shaded).toBeLessThan(.45);
-      expect(bounce(edge, base, .5)).toBeGreaterThan(shaded);
-      expect(bounce(edge, base, .5)).toBeLessThan(bounce(edge, base, 1));
-      expect(bounce(edge, base, 1)).toBeLessThan(.65);
+      const lit = bounce(edge, base, 1);
+      expect(lit).toBeGreaterThan(.7);
+      expect(lit).toBeLessThan(.8);
+      expect(bounce(edge, base, 0)).toBeCloseTo(.68*lit);
+      expect(bounce(edge, base, .5)).toBeGreaterThan(.98*lit);
+      expect(bounce(edge, base, 0, -.5)).toBeCloseTo(lit);
     }
     // Bound shadowed chalk against sunlit neutral soil even with peak
     // vein and relief. Each noise source lies in [0,1].
     expect(glsl).toContain('floatrelief=.24*(mineral-.5)+.143*(grain-.5)+.112*(landPatch-.5);');
     const brightest = Number(seam[1]) + .45 * (.24 + .143 + .112) * .5;
-    expect(bounce(1, 1, 0, brightest)).toBeLessThan(.85);
+    expect(bounce(1, 1, 0, 1, brightest)).toBeLessThan(.85);
   });
 
   it('confines open-sky return to the exposed cut in graded daytime lighting', () => {
@@ -317,7 +326,7 @@ describe('terrain preview', () => {
       return shader.fragmentShader;
     };
     const classic = compile();
-    expect(classic).not.toContain('cutExposure');
+    expect(classic).not.toMatch(/cutExposure|landingVisibility|castShade/);
     layer.setPreview(true, { value: 0 });
     const fragment = compile();
     // Only the full terrace path assigns exposure after the pool strip.
@@ -335,18 +344,11 @@ describe('terrain preview', () => {
     const fill = fragment.slice(gate.index, fragment.indexOf('reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux'));
     expect(fill).toContain('returnFlux *= mix(1.,cutExposure,daylight);');
     expect(fill).not.toMatch(/diffuseColor|vColor|texture|meadowNoise|discard/);
-    // The return keeps a diffuse floor in either recess. Only the
-    // shadow-enabled path has a meaningful value for turfSun.z.
+    // Only a single shadowed sun supplies the landing sample.
+    expect(fill).toMatch(/#if defined\(USE_SHADOWMAP\) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1[^#]*landingVisibility[^#]*returnFlux \*= [^;]*castShade;\s*#endif/);
     const access = /cutExposure \*= ([.\d]+) \+ ([.\d]+)\*opening\*clearance;/.exec(shelf)!;
-    const shadow = /returnFlux \*= 1\.-([.\d]+)\*daylight\*\(1\.-turfSun\.z\);/.exec(fill)!;
-    expect(fill.slice(0,shadow.index)).toMatch(/#if defined\(USE_SHADOWMAP\) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1[^#]*$/);
-    const gain = (opening: number, clearance: number, visibility: number) =>
-      (Number(access[1]) + Number(access[2])*opening*clearance) * (1-Number(shadow[1])*(1-visibility));
-    expect(gain(1,1,1)).toBeCloseTo(1);
-    expect(gain(0,1,1)).toBeLessThan(gain(1,1,1));
-    expect(gain(1,0,1)).toEqual(gain(0,1,1));
-    expect(gain(1,1,0)).toBeLessThan(gain(1,1,1));
-    expect(gain(0,0,0)).toBeGreaterThan(.4);
+    expect(Number(access[1])).toBeCloseTo(.90);
+    expect(Number(access[1])+Number(access[2])).toBeCloseTo(1);
     layer.setPreview(false, { value: 0 });
     expect(compile()).toEqual(classic);
     layer.dispose();
@@ -371,7 +373,17 @@ describe('terrain preview', () => {
     const fragment = compile();
     expect(stock).not.toContain('turfSun');
     const light = THREE.ShaderChunk.lights_fragment_begin;
-    expect(light).toMatch(/#ifdef HQ_TURF[^#]*turfSun = vec3\(bands, veil, visibility\);/);
+    // The landing takes the filtered shadow before the wall's own
+    // incidence modifies direct light and the existing lawn signal.
+    expect(fragment).toMatch(/float landingVisibility = 1\.;\s*#include <lights_fragment_begin>/);
+    expect(light.match(/landingVisibility\s*=/g)).toHaveLength(1);
+    const turf = light.slice(light.lastIndexOf('#ifdef HQ_TURF', light.indexOf('landingVisibility')))
+      .split('#endif')[0]!.replace(/\/\/[^\n]*|\s+/g, '');
+    const filtered = light.indexOf('visibility = mix(visibility, smoothstep');
+    expect(filtered).toBeGreaterThan(-1);
+    expect(light.indexOf('landingVisibility')).toBeGreaterThan(filtered);
+    expect(turf).toContain('landingVisibility=visibility;floatincidence=dot(geometryNormal,directLight.direction);');
+    expect(turf).toMatch(/visibility\*=[^;]*incidence[^;]*;turfSun=vec3\(bands,veil,visibility\);/);
     expect(fragment).toContain('vec3 turfSun = vec3(-3.,0.,0.);');
     expect(fragment.indexOf('vec3 turfSun')).toBeLessThan(fragment.indexOf('#include <lights_fragment_begin>'));
     expect(fragment.match(/meadowNoise\(skyUV\)/g)).toHaveLength(1);

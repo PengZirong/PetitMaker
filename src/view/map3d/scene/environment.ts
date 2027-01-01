@@ -61,7 +61,15 @@ function softenLambert(): void {
   if (!chunks.fog_fragment.includes('petitDistance')) {
     const fogLine = 'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );';
     const fogMix = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );';
-    chunks.fog_fragment = chunks.fog_fragment.replace(fogLine, `${fogLine}
+    // Three r169 emits the same -mvPosition.z twice for Lambert. Keep
+    // only the view-space interpolant live in the HQ linear fog path.
+    chunks.fog_fragment = chunks.fog_fragment.replace(fogLine, `
+      #if defined(HQ_SUN) && defined(LAMBERT)
+        float petitFogDepth = vViewPosition.z;
+      #else
+        float petitFogDepth = vFogDepth;
+      #endif
+      float fogFactor = smoothstep( fogNear, fogFar, petitFogDepth );
       #ifdef HQ_SUN
         #ifdef PETIT_AERIAL_SHADE
           vec3 petitHaze = fogColor;
@@ -69,7 +77,7 @@ function softenLambert(): void {
         // Both corrections are zero at the endpoints, and no term
         // below depends on derivatives from the neighbouring fragment.
         if (fogFactor > 0. && fogFactor < 1.) {
-          float petitDistance = (vFogDepth - fogNear) / max(.001, fogFar-fogNear);
+          float petitDistance = (petitFogDepth - fogNear) / max(.001, fogFar-fogNear);
           // Ground humidity pools below the crowns. The upper canopy
           // keeps its silhouette until it reaches the distant mist.
           #if defined(HQ_TURF) || defined(HQ_SHELF)
@@ -190,6 +198,9 @@ function softenLambert(): void {
         petitCloud = veil;
       #endif
       #ifdef HQ_TURF
+        // Keep the filtered shadow separate from the wall's own
+        // orientation. A back face alone says nothing about the landing.
+        landingVisibility = visibility;
         // A receiver turned away from the sun cannot gain direct light
         // through gaps between shadow texels. Preserve its warm bounce.
         float incidence = dot(geometryNormal,directLight.direction);

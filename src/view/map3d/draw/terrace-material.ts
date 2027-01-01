@@ -83,10 +83,9 @@ export const terraceFace = /* glsl */ `
     float opening = smoothstep(.0,.30,edge-.14*roots-.18*(landPatch-.5));
     cutExposure = .56 + .24*opening + .20*clearance + .10*chalk*vein
                 + (.45*relief - .24*clay)*wallDetail;
-    // The reflected path needs both a lit landing and an open wall.
-    // Leave a diffuse floor in the two recesses and keep the original
-    // exposure on open earth between them.
-    cutExposure *= .63 + .37*opening*clearance;
+    // The fringe and foot already shape the diffuse return above.
+    // Allow only a shallow extra falloff where the wall is recessed.
+    cutExposure *= .90 + .10*opening*clearance;
   }
   // Sparse areas of rough and smooth relief. One hash, no trigonometric functions,
   // and no high frequency contribution on distant or edge-on surfaces.

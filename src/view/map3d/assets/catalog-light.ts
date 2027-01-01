@@ -755,6 +755,20 @@ const facade = /* glsl */ `
       glow += .19*apron*up*(1.-smoothstep(.12,.4,p.y));
     }
     outgoingLight += vec3(1.,.58,.19)*glow;
+    #if defined(HQ_SUN) && NUM_DIR_LIGHTS > 0
+      // The original bulb sits above the porch. Its small halo misses the
+      // lower door. Let the downlight spread over the measured receivers,
+      // retaining the diffuse paint and the dark panes below each arch.
+      if (uSceneStyle.x>.5 && uSceneStyle.y<.5 && directionalLights[0].color.g>2.20) {
+        float drop = max(0.,-delta.y);
+        float radius = .27+.33*drop;
+        float cone = max(0.,1.-dot(delta.xz,delta.xz)/(radius*radius));
+        float facing = smoothstep(-.28,0.,up)*(.76+.24*max(0.,up));
+        float flux = 1.54*cone*cone*smoothstep(.22,.65,drop)/(1.+.115*drop*drop);
+        float room = clamp(1.-outgoingLight.r,0.,1.);
+        outgoingLight += c*vec3(1.,.48,.115)*(flux*facing*room);
+      }
+    #endif
   }
   if (uHomeStack.z>0. && p.y>uHomeStack.w-.79) {
     vec2 offset = abs(p.xz-uHomeStack.xy);

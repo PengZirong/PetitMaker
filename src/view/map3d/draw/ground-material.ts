@@ -155,10 +155,11 @@ const sideReturn = /* glsl */ `
         returnFlux += altitude*daylight*(.42*sunBounce + 1.05*openSky - .27*skyLight);
         returnFlux *= mix(1.,cutExposure,daylight);
         #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1
-          // Wall visibility is only a proxy for sun on the adjacent
-          // landing. Keep most of the return even in full shadow or
-          // on a back face. Without a shadow pass turfSun.z is unset.
-          returnFlux *= 1.-.32*daylight*(1.-turfSun.z);
+          // A grazing or back-facing cut can shadow itself. Trust
+          // only deep occlusion on a face that can see the sun.
+          float castShade = (1.-smoothstep(.04,.54,landingVisibility))
+                          * smoothstep(.0,.15,dot(normal,sunDir));
+          returnFlux *= 1.-.32*daylight*castShade;
         #endif
       }
       reflectedLight.indirectDiffuse += diffuseColor.rgb * returnFlux * (landGain*exposed);
@@ -180,7 +181,7 @@ export function bindGround(material: Material, shader: Parameters<Material['onBe
       if (dot(vRoll,vRoll) > .5) normal = normalize(mat3(viewMatrix)*vRoll);
     `)
     // Without a shadow pass, keep the original sky filter intact.
-    .replace('#include <lights_fragment_begin>', 'vec3 turfSun = vec3(-3.,0.,0.);\n#include <lights_fragment_begin>')
+    .replace('#include <lights_fragment_begin>', 'vec3 turfSun = vec3(-3.,0.,0.);\nfloat landingVisibility = 1.;\n#include <lights_fragment_begin>')
     .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + fieldCover + sideReturn);
 }
 
