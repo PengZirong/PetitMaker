@@ -79,11 +79,18 @@ try{
   }finally{await p.keyboard.up('w')}
   const moved=await orbit()
   assert.deepEqual(moved.save,before.save)
-  await button('HQ').click()
-  await p.waitForFunction(()=>liveScene()?.original.length>0)
+  const quality=async (label,hq)=>{
+    const control=button(label)
+    await control.hover()
+    await control.click()
+    await p.waitForFunction(high=>store.getState().highQualityPreview===high,hq,{timeout:15000})
+    await p.waitForFunction(high=>liveScene()?.running&&!!liveScene().original.length===high,hq)
+    assert.equal(await control.getAttribute('aria-pressed'),'true')
+    console.log('PHOTO_QUALITY',label)
+  }
+  await quality('HQ',true)
   assert.deepEqual((await orbit()).save,before.save)
-  await button('Classic').click()
-  await p.waitForFunction(()=>liveScene()?.original.length===0)
+  await quality('Classic',false)
   await back.click()
   await p.waitForFunction(()=>!liveScene().sceneViews?.owns())
   const restored=await orbit()
@@ -96,6 +103,10 @@ try{
   assert.deepEqual(errors,[])
   console.log('PHOTO_UI_COMPLETE',JSON.stringify({err,walked:Math.hypot(...moved.pose.slice(1,4).map((x,i)=>x-start[i]))}))
 }catch(error){
+  console.error('PHOTO_UI_FAILURE',errors,await p.evaluate(()=>({
+    active:document.activeElement?.textContent?.slice(0,40),high:window.store?.getState().highQualityPreview,
+    scene:window.liveScene?.()?.original?.length,view:window.store?.getState().sceneView,
+  })).catch(()=>null))
   console.error((await p.locator('body').innerText()).slice(0,700))
   throw error
 }finally{

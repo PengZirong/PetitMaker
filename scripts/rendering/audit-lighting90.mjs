@@ -5,8 +5,14 @@ import {readFileSync} from 'node:fs'
 import sharp from 'sharp'
 
 const end=Number(process.argv[2]??90)
-assert([90,91,92,93].includes(end))
-const crops=end===93?[
+assert([90,91,92,93,94].includes(end))
+const crops=end===94?[
+  ['E-medium',135,318,'阶地住宅　·　木屋与檐下'],
+  ['F-medium',442,44,'大型街区　·　后排树下与屋面'],
+  ['C-medium',410,73,'密林　·　远树间隙'],
+  ['J-focus',785,49,'花市广场　·　门面与灯架'],
+  ['J-side',504,320,'花市广场　·　铺装复核'],
+]:end===93?[
   ['D-medium',0,520,'海岸　·　迎天树冠'],
   ['C-player',337,325,'密林　·　树冠交叠'],
   ['G-focus',176,340,'果园步道　·　近处绿冠'],

@@ -56,7 +56,7 @@ export async function capturePhoto({page,map,view,mode,sha,out,snapshot,inventor
     if(!replay&&JSON.stringify(s.getCurrentAngle())!==JSON.stringify(before.angle))throw Error('Saved orbit changed')
     const {x,y,z}=plan.at
     const floor=s.walk.world().standFresh(x,z)
-    if(!floor||Math.abs(floor.y-y)>1e-7||s.walk.roofed(x,z,y+1.1))throw Error('Invalid standing point')
+    if(!floor||Math.abs(floor.y-y)>1e-7||s.walk.world().roofed(x,z,y+1.1))throw Error('Invalid standing point')
     const eye=s.camera.position
     if(Math.hypot(eye.x-x,eye.z-z,eye.y-y-1.3)>1e-7)throw Error('Not at eye height')
     return {target,catalog:object.catalogId,before,plan,queryMs:samples,active:{...s.cam.pose(),fov:s.camera.fov}}

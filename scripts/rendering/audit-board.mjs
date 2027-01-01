@@ -12,7 +12,7 @@ const root = process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const maps = process.env.SCENES || 'artifacts/twelve'
 const close=process.argv.includes('--close')
 const lens=join(root,'trials'+round,'probes','lens')
-if(close)assert(([92,93].includes(current) && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
+if(close)assert((current===94 && /^[BEJ]+$/.test(selection))||([92,93].includes(current) && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
 const output = close?join(lens,'boards'):join(root, 'audit-board'+round)
 mkdirSync(output,{recursive:true})
 const read = path => JSON.parse(readFileSync(path+'.json','utf8'))
@@ -23,7 +23,7 @@ const scenes = {
   I:['林间营地','C','P18','P17'], J:['花市广场','P15','B','P6'],
   K:['溪谷栈桥','A','P17','P2'], L:['海滨花街','D','P15','P12'],
 }
-const labels={detail92:'沿路低视角',oblique92:'林下斜视',front91:'门前近景',subject88:'主体特写',detail87:'贴近主体',oblique87:'斜向观察',detail86:'贴近主体',oblique86:'斜向观察',medium:'中景',focus:'近景',player:'玩家构图',side:'侧视'}
+const labels={photo94:'门前步行视角',detail92:'沿路低视角',oblique92:'林下斜视',front91:'门前近景',subject88:'主体特写',detail87:'贴近主体',oblique87:'斜向观察',detail86:'贴近主体',oblique86:'斜向观察',medium:'中景',focus:'近景',player:'玩家构图',side:'侧视'}
 const bg='#102723',gap=16,w=640,h=360,W=4*(w+gap)+gap
 const x=i=>gap+(w+gap)*i
 const label=(s,left,top,size=23,fill='#e9f6ed')=>({left,top,input:Buffer.from(
@@ -40,10 +40,12 @@ for(const key of selection){
   // The references in the two extra rows follow the subject, not the original view order.
   if(close&&current>=87){
     const extra={C:['C','P9'],G:['P10','P18'],B:['B','B'],F:['P16','P19'],J:['P15','B'],K:['P17','A']}
-    refs.splice(0,refs.length,...extra[key])
+    const walking={B:['B'],E:['P2'],J:['P15']}
+    refs.splice(0,refs.length,...(current===94?walking:extra)[key])
   }
   if(close&&current===88)refs[1]=refs[0]
-  const shots=close&&current===93?['detail92','oblique92']
+  const shots=close&&current===94?['photo94']
+    :close&&current===93?['detail92','oblique92']
     :close&&current===91?[key==='B'?'detail86':'detail87','front91']
     :close&&current===88?['detail87','subject88']:close?['detail'+current,'oblique'+current]:'ABCD'.includes(key)?['medium','player']:['medium','focus','side']
   const sheet=[label(key+'   '+name,x(0),15,31,'#ffd592'),label('玩家来自其他存档    /    后三列为同存档、同机位、同一时刻',x(1),22,22,'#bed5cc')]
