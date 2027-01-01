@@ -22,11 +22,7 @@ export const terraceFace = /* glsl */ `
   vec2 scallop = (max(vec2(.0),1.-7.*phase*phase)-.5)*canopy*hairs;
   float blade = (fringe-.5)*hairs;
   float roots = (tuft-.5)*wallDetail;
-  // Keep the grass on the rounded shoulder, but leave the face of
-  // the cut exposed. A long tooth at the crest used to coincide
-  // with an equally tall tip at the foot because both used roots.
-  // Bound the relief above the roll even when every phase lines up.
-  float sod = .258 + .034*(landPatch-.5)*uLand.y + .041*roots + .036*blade + .029*scallop.x;
+  float sod = .302 + .094*(landPatch-.5)*uLand.y + .113*roots + .096*blade + .06*scallop.x;
   float edge = depth - sod;
   turf = max(top, (1.-smoothstep(-feather,feather,edge))*uLand.x);
   // Two staggered rows of tips above the dark mat. Match the flat lawn
@@ -53,14 +49,12 @@ export const terraceFace = /* glsl */ `
   // Low grass clusters interrupt the foot rather than following
   // the upper fringe. A few isolated tips stand above them.
   float sprig = smoothstep(.61,.88,fringe+.27*roots) * hairs;
-  // Run a low bed along the landing. Small grass tips live in the
-  // gaps between the clumps above. Keep the lower edge attached.
-  float tipsY = .034 + .021*(grain-.5)*wallDetail + .014*(fleck-.5)*hairs
-               - .018*roots + .013*scallop.y + .048*sprig;
+  float tipsY = .058 + .075*(grain-.5)*wallDetail + .049*(fleck-.5)*hairs
+               + .095*roots + .043*scallop.y + .073*sprig;
   float softTip = feather + .009*sprig;
   foot = (1.-smoothstep(tipsY-softTip,tipsY+softTip,base))*uLand.x;
   float fresh = 1.-smoothstep(.004,.115,base + .043*scallop.x-.07*roots);
-  float toe = mix(1.16,1.82,fresh);
+  float toe = mix(.92,1.48,fresh);
   // The final earth-to-grass mix applies coverage. Keep that feather
   // out of the irradiance or it darkens the tips a second time.
   if (foot > 0.) lawn = toe*(1. + .11*roots + .18*blade);
@@ -79,13 +73,13 @@ export const terraceFace = /* glsl */ `
   // Reuse the broad patch, the oblique root field and the fine grain.
   // A lit seam sits just above a sheltered groove. Suppress both once
   // the footprint covers their separation to avoid distant striping.
-  earth = mix(.88,1.08,crest);
+  earth = mix(.74,1.08,crest);
   float relief = .24*(mineral-.5) + .143*(grain-.5) + .112*(landPatch-.5);
   earth *= 1. + relief*wallDetail + .092*roots;
   earth += .26*chalk - .119*clay*wallDetail;
-  earth *= 1. - .09*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
+  earth *= 1. - .16*(1.-smoothstep(.0,.098+feather,abs(edge)))*uLand.x;
   float clearance = smoothstep(.0,.27,base);
-  earth *= mix(.93,1.,clearance);
+  earth *= mix(.84,1.,clearance);
 
   // A wall facing the open sky catches a broad return on projecting
   // ledges, less under the mat and in the recess above the landing.
