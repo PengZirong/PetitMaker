@@ -3,14 +3,20 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright'
+import {trailArgs} from './render-review.mjs'
 
-const html=readFileSync(process.argv[2]||'artifacts/PetitMaker-R95-review.html','utf8')
+const {round,paths}=trailArgs(process.argv.slice(2))
+const previous='R'+(round-1),current='R'+round
+const html=readFileSync(paths[0]||'artifacts/PetitMaker-'+current+'-review.html','utf8')
 const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium'})
 try{
   const page=await browser.newPage({offline:true,locale:'zh-CN'})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.setContent(html)
+  assert((await page.title()).endsWith(current))
+  assert.deepEqual(await page.locator('#scores thead th').allTextContents(),['指标与权重',previous,current])
+  assert.deepEqual(await page.locator('#bars .cost span:first-child').allTextContents(),['Classic',previous,current])
   const trail={C:'林间步行',D:'海岸步行',G:'果园步行',K:'溪谷步行'}
   const stage=page.locator('#stage')
   // Compare image rectangles relative to their own frame. Both the
@@ -38,7 +44,7 @@ try{
       assert((await page.locator('#title').innerText()).startsWith('ABCDEFGHIJKL'[i]))
       assert.equal(await page.locator('#scores tbody tr').count(),9)
       assert.equal(await page.locator('#bars .cost').count(),3)
-      assert.equal(await page.locator('#raw p').count(),'FCDG'.includes('ABCDEFGHIJKL'[i])?6:3)
+      assert.equal(await page.locator('#raw p').count(),(round===96?'FCDGAB':'FCDG').includes('ABCDEFGHIJKL'[i])?6:3)
       await page.locator('#modes button').first().click()
       const poses=page.locator('#views button')
       const count=await poses.count()
@@ -48,13 +54,13 @@ try{
       for(let v=0;v<count;v++){
         await poses.nth(v).click()
         assert.equal(await stage.getAttribute('data-zoom'),'1')
-        const okay=await page.evaluate(async()=>{
+        const okay=await page.evaluate(async labels=>{
           const images=[...document.querySelectorAll('#stage img')]
           await Promise.all(images.map(img=>img.decode()))
-          return images.length===4&&images.every((img,j)=>img.alt.endsWith(['玩家实机','Classic · R51','R94','R95'][j]))&&
+          return images.length===4&&images.every((img,j)=>img.alt.endsWith(labels[j]))&&
             images.every(img=>img.naturalWidth>0&&img.currentSrc.startsWith('data:image/'))&&
             document.documentElement.scrollWidth<=innerWidth
-        })
+        },['玩家实机','Classic · R51',previous,current])
         assert(okay,[width,i,v].join('/'))
         await page.locator('#modes button').nth(3).click()
         assert.equal(await page.locator('#stage img').count(),2)
@@ -88,7 +94,7 @@ try{
       for(const j of [1,2]){
         await page.locator('#modes button').nth(j).click()
         const slider=page.locator('#slide')
-        assert.equal(await stage.locator('.overlay img').evaluate(img=>img.alt.split(' ').at(-1)),j===1?'R94':'R51')
+        assert.equal(await stage.locator('.overlay img').evaluate(img=>img.alt.split(' ').at(-1)),j===1?previous:'R51')
         if(trail[key]){
           const centre=await aligned(4)
           assert(centre[1]<-1.59)

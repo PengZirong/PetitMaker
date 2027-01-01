@@ -12,7 +12,7 @@ const root = process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const maps = process.env.SCENES || 'artifacts/twelve'
 const close=process.argv.includes('--close')
 const lens=join(root,'trials'+round,'probes','lens')
-if(close)assert((current===95 && /^[CDGK]+$/.test(selection))||(current===94 && /^[BEJ]+$/.test(selection))||([92,93].includes(current) && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
+if(close)assert(([95,96].includes(current) && /^[CDGK]+$/.test(selection))||(current===94 && /^[BEJ]+$/.test(selection))||([92,93].includes(current) && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
 const output = close?join(lens,'boards'):join(root, 'audit-board'+round)
 mkdirSync(output,{recursive:true})
 const read = path => JSON.parse(readFileSync(path+'.json','utf8'))
@@ -42,10 +42,10 @@ for(const key of selection){
     const extra={C:['C','P9'],G:['P10','P18'],B:['B','B'],F:['P16','P19'],J:['P15','B'],K:['P17','A']}
     const walking={B:['B'],E:['P2'],J:['P15']}
     const trail={C:['C'],D:['D'],G:['P10'],K:['P17']}
-    refs.splice(0,refs.length,...(current===95?trail:current===94?walking:extra)[key])
+    refs.splice(0,refs.length,...([95,96].includes(current)?trail:current===94?walking:extra)[key])
   }
   if(close&&current===88)refs[1]=refs[0]
-  const shots=close&&current===95?['trail95-trail']
+  const shots=close&&[95,96].includes(current)?['trail95-trail']
     :close&&current===94?['photo94']
     :close&&current===93?['detail92','oblique92']
     :close&&current===91?[key==='B'?'detail86':'detail87','front91']

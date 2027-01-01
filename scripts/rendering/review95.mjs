@@ -1,2 +1,3 @@
-import {renderReview} from './render-review.mjs'
-await renderReview(95,process.argv.slice(2))
+import {renderReview,trailArgs} from './render-review.mjs'
+const {round,paths}=trailArgs(process.argv.slice(2))
+await renderReview(round,paths)

@@ -125,7 +125,7 @@ export function verifyOriginals(root,n,bytes=readFileSync){
   const pins={91:'ff5cba2f643e57066385b59936136e449720ceb1',92:'d14a24559440608144d46322124fa6992a9a481e'}
   for(const [i,r] of rounds.entries())if(pins[r])assert.equal(versions[i],pins[r])
   const checks=[],totals={views:0,classicMatches:0,sourceStages:0,groups:0,treeStreams:0,lightingBindings:0,roadBatches:0}
-  const crown=n===95?crownProof95(bytes(join(root,'crown.json'))):null
+  const crown=rounds.includes(95)?crownProof95(bytes(join(root,'crown.json'))):null
   const perScene={}
   for(const key of scenes){
     const board=read('audit-board'+n+'/'+key)

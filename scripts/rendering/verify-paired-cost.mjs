@@ -10,12 +10,18 @@ function median(series) {
   return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2
 }
 
-export function checkPairs(root, n, selection, {count, reverse=false, trial}={}) {
+export function checkPairs(root, n, selection, {count, reverse=false, trial, control, trialRef=n-1, folder='isolated'}={}) {
   assert(Number.isInteger(count)&&count>=4&&count%2===0)
   assert(Number.isSafeInteger(n)&&n>51)
   assert(/^[A-L]+$/.test(selection)&&new Set(selection).size===selection.length)
   const runs=[n-1,n], directory='audit-pairs'+n
-  const rel=join(trial?'isolated':'',directory+(reverse?'-reverse':''))
+  if(trial){
+    assert.match(trial,/^[a-f0-9]{40}$/)
+    if(control)assert.match(control,/^[a-f0-9]{40}$/)
+    assert(['isolated','compact'].includes(folder))
+    assert(Number.isInteger(trialRef)&&trialRef>=51&&trialRef<n)
+  }else assert(!control)
+  const rel=join(trial?folder:'',directory+(reverse?'-reverse':''))
   const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
   const image=path=>readFileSync(join(root,path+'.png'))
   const results={}
@@ -49,9 +55,11 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial}={})
     for(const [i,r] of runs.entries()){
       const stem=join(rel,'R'+r,lens+'hq')
       const shot=read(stem)
-      const master='audit'+(trial?n-1:r)+'/'+lens+'hq'
+      // Check the rollback against the exact historic image it should restore.
+      // Compaction must reproduce the unmodified previous image.
+      const master='audit'+(trial&&i?trialRef:r)+'/'+lens+'hq'
       const f=read(master)
-      pinned.push(trial&&i?trial:f.sha)
+      pinned.push(trial?(i?trial:control??f.sha):f.sha)
       assert.equal(shot.sha,pinned[i])
       for(const k of [...fields,'profile','map','view','mode','trees']){
         assert.deepEqual(shot[k],f[k],stem+' '+k)

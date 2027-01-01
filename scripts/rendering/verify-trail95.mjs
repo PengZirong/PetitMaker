@@ -6,25 +6,29 @@ import {join} from 'node:path'
 import sharp from 'sharp'
 import {compare} from './verify-review.mjs'
 
-export async function verifyTrail95(root,pins){
-  const load=name=>readFileSync(join(root,'trials95/probes/lens',name))
+export async function verifyTrail95(root,pins,latest=95){
+  assert([95,96].includes(latest))
+  const previous=latest-1
+  const load=name=>readFileSync(join(root,'trials'+latest+'/probes/lens',name))
   const rows={}
   const target=null,catalog=null
   for(const key of 'CDGK'){
     const read=(round,mode)=>round+'/'+key+'-trail95-trail-'+mode
     const ref=read(51,'classic')
     const fixed=JSON.parse(load(ref+'.json'))
-    const current=JSON.parse(load(read(95,'classic')+'.json'))
+    const current=JSON.parse(load(read(latest,'classic')+'.json'))
     const views=[],images=[]
-    for(const [round,mode] of [[51,'classic'],[94,'classic'],[95,'classic'],[94,'hq'],[95,'hq']]){
+    for(const [round,mode] of [[51,'classic'],[previous,'classic'],[latest,'classic'],[previous,'hq'],[latest,'hq']]){
       const stem=read(round,mode)
       const shot=JSON.parse(load(stem+'.json'))
       const {photo:p}=shot
       assert.deepEqual([shot.sha,shot.map,shot.view,shot.mode,shot.width,shot.height,shot.lite,shot.replacements,shot.cut.identical],
         [pins[round],key,'trail95-trail',mode,1280,720,false,[],true],stem)
       assert.equal(p.fromView,'trail')
-      assert.equal(shot.scriptSha,pins[95])
-      assert.equal(shot.source,round===95?undefined:pins[95])
+      // R96 reuses the verified R51 and R95 records. Both R95 and R96
+      // independently determine the landing, only R51 needs a replay.
+      assert.equal(shot.scriptSha,round===96?pins[96]:pins[95])
+      assert.equal(shot.source,round>=95?undefined:pins[95])
       assert.deepEqual([p.target,p.catalog,p.plan],[target,catalog,current.photo.plan])
       assert.deepEqual(p.before,p.restored,stem+' exit')
       assert.equal(p.error,0)
@@ -47,7 +51,7 @@ export async function verifyTrail95(root,pins){
         images.push(data)
         views.push(shot)
       }
-      if(round===95){
+      if(round>=95){
         assert.deepEqual(shot.angle,p.before.angle)
         assert.equal(p.queryMs.length,3)
         assert(p.queryMs.every(n=>Number.isFinite(n)&&n>=0))
@@ -56,7 +60,7 @@ export async function verifyTrail95(root,pins){
     // The final lint refactor only groups sightline inputs. Require
     // byte-identical production-source shots and independently queried
     // positions, rather than replaying the original landing in this build.
-    for(const mode of ['classic','hq']){
+    if(latest===95)for(const mode of ['classic','hq']){
       const final=join(root,'final-photos',key+'-trail95-trail-'+mode)
       const proof=JSON.parse(readFileSync(final+'.json'))
       const baseline=JSON.parse(load(read(95,mode)+'.json'))

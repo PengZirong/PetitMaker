@@ -55,14 +55,14 @@ challenge('time',capture+'hq.json',f=>{f.time+=1})
 challenge('camera',capture+'hq.json',f=>{f.matrix[12]+=.5})
 challenge('replacement',capture+'hq.json',f=>{f.replacements.push('another asset')})
 challenge('classic',capture+'classic.png',b=>{b[50]^=1})
-if(n===95){
+if(n===95 || n===96){
   challenge('cluster proof','crown.json',p=>{p.rows.find(r=>r.anchor).anchor.centres++})
-  challenge('cluster geometry digest','trials95/source/C-sources.json',record=>{
+  challenge('cluster geometry digest','trials'+n+'/source/C-sources.json',record=>{
     const hq=record.surfaces[2]
     hq.geometries[hq.models['m:tree-ginkgo'].geometry].sha256='0'.repeat(64)
   })
   for(const name of ['tree-peach','tree-ginkgo']){
-    challenge(name+' light stream','trials95/source/C-sources.json',record=>{
+    challenge(name+' light stream','trials'+n+'/source/C-sources.json',record=>{
       const hq=record.surfaces[2], model=hq.models['m:'+name]
       const mesh=hq.geometries[model.geometry]
       mesh.attributes.aTreeLight.sha256='0'.repeat(64)

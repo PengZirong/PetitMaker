@@ -38,11 +38,11 @@ function describe(rgb,width,height){
     greenFraction:green/total,edgeFraction:edges/count,localContrast:contrast/(2*count),highFrequency:detail/count}
 }
 
-export async function measure95(root,frames,walk){
+export async function measure95(root,frames,walk,round=95){
   const output={}
   async function measure(id,stem){
     const row={}
-    for(const n of [51,94,95]){
+    for(const n of [51,round-1,round]){
       const path=join(root,stem(n),id+'-'+(n===51?'classic':'hq')+'.png')
       const {data,info}=await sharp(path).removeAlpha().raw().toBuffer({resolveWithObject:true})
       assert.deepEqual([info.width,info.height,info.channels],[1280,720,3])
@@ -51,7 +51,7 @@ export async function measure95(root,frames,walk){
     output[id]=row
   }
   for(const id of Object.keys(frames))await measure(id,n=>'audit'+n)
-  for(const k of Object.keys(walk))await measure(k+'-trail95-trail',n=>'trials95/probes/lens/'+n)
+  for(const k of Object.keys(walk))await measure(k+'-trail95-trail',n=>'trials'+round+'/probes/lens/'+n)
   assert.equal(Object.keys(output).length,36)
   return output
 }

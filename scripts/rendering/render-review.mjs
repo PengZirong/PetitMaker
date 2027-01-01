@@ -3,14 +3,22 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import sharp from 'sharp'
 
+// The two trail review commands keep the original R95 positional arguments.
+export function trailArgs(args){
+  const option=args[0]?.startsWith('--round=')?args[0]:null
+  if(option&&!/^--round=9[56]$/.test(option))throw Error('Expected --round=95 or --round=96')
+  return {round:option?Number(option.slice(8)):95,paths:option?args.slice(1):args}
+}
+
 export async function renderReview(round,[root,report,dir='artifacts']){
-  if(![93,94,95].includes(round))throw Error('Unsupported review')
-  const walking=round>=94,previous=round-1
+  if(![93,94,95,96].includes(round))throw Error('Unsupported review')
+  const walking=round>=94,previous=round-1,trail=round>=95
+  const templateRound=trail?95:round
   const {extra,suffix}={
     93:{extra:'CG',suffix:'-path'},
     94:{extra:'BEJ',suffix:'-photo'},
     95:{extra:'CDGK',suffix:'-trail'},
-  }[round]
+  }[templateRound]
   const data=JSON.parse(readFileSync(report))
   const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
   const order=read('order'), scenes=[],images={}
@@ -25,6 +33,9 @@ export async function renderReview(round,[root,report,dir='artifacts']){
   const output=join(dir,'visual-regression','audit-board'+round)
   mkdirSync(output,{recursive:true})
   function samples(tag,trial){
+    if(trail&&(trial.rounds[0]!==previous||trial.rounds[1]!==round)){
+      throw Error(trial.key+' unexpected timing rounds')
+    }
     return [trial.classic.times,...trial.series].map((times,index)=>({
       name:tag+' · '+['Classic','R'+previous,'R'+round][index],times
     }))
@@ -58,15 +69,15 @@ export async function renderReview(round,[root,report,dir='artifacts']){
   for(const k of 'ABCDEFGHIJKL'){
     const main=read('audit-board'+round+'/'+k)
     const row={key:k,name:main.name,score:data.scores[k],pair:data.paired.results[k],
-      reverse:data.reverse.results[k],views:[],cost:samples('首测',read('audit-pairs'+round+'/'+k))}
-    if(row.reverse)row.cost.push(...samples('换序',read('audit-pairs'+round+'-reverse/'+k)))
+      reverse:data.reverse.results[k]??data.followup?.results[k],views:[],cost:samples('首测',read('audit-pairs'+round+'/'+k))}
+    if(row.reverse)row.cost.push(...samples(data.followup?.results[k]?'追加换序':'换序',read('audit-pairs'+round+'-reverse/'+k)))
     const ratings=read('ratings/'+k)
     row.review=(order[k][0]===previous?['X','Y']:['Y','X']).map(id=>ratings[id])
     for(const lens of (extra.includes(k)?[false,true]:[false])){
       const prefix=lens?'trials'+round+'/probes/lens/':''
       const board=lens?prefix+'boards/'+k:'audit-board'+round+'/'+k
       const {evidence}=read(board)
-      if(round===95&&lens&&(evidence.length!==1||!/^trail95-.+$/.test(evidence[0].view))){
+      if(trail&&lens&&(evidence.length!==1||!/^trail95-.+$/.test(evidence[0].view))){
         throw Error(board+' must contain one trail95 view')
       }
       await sharp(join(root,board+'.png')).webp({quality:96,effort:5}).toFile(join(output,k+(lens?suffix:'')+'.webp'))
@@ -82,6 +93,14 @@ export async function renderReview(round,[root,report,dir='artifacts']){
     scenes.push(row)
   }
   const fields=JSON.stringify({scenes,images:Object.fromEntries(Object.keys(images).sort().map(key=>[key,images[key]]))}).replaceAll('<','\\u003c')
-  const template=readFileSync(new URL('./review'+round+'.html',import.meta.url),'utf8')
+  let template=readFileSync(new URL('./review'+templateRound+'.html',import.meta.url),'utf8')
+  if(trail){
+    const pairs=scenes[0].cost[1].times.length
+    if(!pairs||scenes.some(s=>s.cost[1].times.length!==pairs||s.cost[2].times.length!==pairs)){
+      throw Error('Inconsistent timing pair count')
+    }
+    template=template.replaceAll('{{previous}}','R'+previous).replaceAll('{{current}}','R'+round)
+      .replaceAll('{{pairs}}',String(pairs)).replaceAll('{{samples}}',pairs===8?'八':String(pairs))
+  }
   writeFileSync(join(dir,'PetitMaker-R'+round+'-review.html'),template.replace('/*DATA*/',()=>fields))
 }
