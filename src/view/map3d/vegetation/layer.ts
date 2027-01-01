@@ -181,7 +181,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 47 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 48 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -312,6 +312,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           vPlanes.xz = flankAxis*flankAxis;
           site.xz = (fan*site.xz)*(1.40+.48*opening.y);
           site.y = site.y*(1.29-.34*opening.y)+.37*dot(site.xz,opening);
+          // Wider, rounder orchard leaves catch skylight in broad
+          // patches. Narrow the lit folds across a ginkgo fan instead.
+          // Scale all three rest-space projections about one origin.
+          site *= aLeafPaint.y < -1.5 ? vec3(.74,.80,.74) : vec3(1.31,1.,1.31);
           // Prefer the projection facing the bough. At sloping edges
           // three unrelated folds otherwise average to a smooth patch.
           // One extra square here gives eighth powers after the common
@@ -534,6 +538,16 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
       `}
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim * transmission + (gl_FrontFacing ? .0 : .12));
+      ${broadleaf ? /* glsl */ `
+      // A higher branch screens the warm rim and transmitted
+      // light together. Retain a cool return from the hemisphere,
+      // modulated by the existing pigment and shaded leaf relief.
+      // A fully open tip sees no screen. Only dry daylight leaves
+      // carry a negative selector, including under proximity fade.
+      float covered = clamp(max(0.,-vCrown.y)*(1.06-.62*skyFraction-.44*shelter)-foldGain,0.,1.);
+      outgoingLight += covered * (reflectedLight.indirectDiffuse * vec3(.05,.08,.78)
+                                - outgoingLight * vec3(.50,.48,.08));
+      ` : ''}
       #include <opaque_fragment>
     `);
   };

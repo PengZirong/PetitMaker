@@ -354,6 +354,53 @@ describe('terrain preview', () => {
     layer.dispose();
   });
 
+  it('lights projecting grass clumps only below a dry daylight roll, with no new samples', () => {
+    const state = terrainOf(['M1 M2 W2']);
+    const layer = new TerrainLayer3D({
+      scene: new THREE.Scene(), meshState: () => state, hiddenLayers: () => new Set(),
+      numbersShown: () => false, gridUniforms: createGridUniforms(),
+    });
+    layer.drape();
+    const compile = () => {
+      const s = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      layer.opaqueMat.onBeforeCompile(s, {} as THREE.WebGLRenderer);
+      return s.fragmentShader;
+    };
+    try {
+      const stock = compile();
+      expect(stock).not.toContain('skirtLight');
+      layer.setPreview(true, {value: 0});
+      const glsl = compile().replace(/\/\/[^\n]*|\s+/g, '');
+      const start = glsl.indexOf('lawn+=.17*fringeLight*shoulder;');
+      const end = glsl.indexOf('floatlanding=vBank.y');
+      const gain = glsl.slice(start, end);
+      expect(start).toBeGreaterThan(glsl.indexOf('earth=mix(.55,.24,wet);'));
+      expect(end).toBeGreaterThan(start);
+      expect(glsl.indexOf('if(foot>0.)lawn=toe')).toBeGreaterThan(end);
+      expect(glsl.indexOf('landGain=mix(earth,lawn,grassShare);')).toBeGreaterThan(end);
+      expect(gain).not.toMatch(/vec[234]|texture|meadowNoise|vColor|diffuseColor|turf|earth|grassShare/);
+      const gate = /#ifNUM_DIR_LIGHTS==1if\(uSceneStyle\.x>\.5&&uSceneStyle\.y<\.5&&directionalLights\[0\]\.color\.g>([\d.]+)\)/.exec(gain)!;
+      const active = Object.entries(weather).filter(([,preset]) =>
+        new THREE.Color(preset.sun).multiplyScalar(preset.energy).g > Number(gate[1]));
+      expect(active.map(([name]) => name)).toEqual(['day']);
+      expect(gain).toContain('floatskirtLight=shoulder*fold*wallDetail;');
+      expect(glsl).toContain('floatshoulder=smoothstep(.03,.196,depth)*uLand.x;');
+      expect(glsl).toContain('floatwallDetail=(1.-smoothstep(.066,.21,footprint))*uLand.y;');
+      // Resolve bounds from the compiled linear-light expression. Roots,
+      // blade and the staggered row each span at most [-.5,.5].
+      const terms = /lawn\+=skirtLight\*\(([\d.]+)\+([\d.]+)\*roots\+([\d.]+)\*blade\+([\d.]+)\*scallop\.y\);/.exec(gain)!;
+      const neutral = Number(terms[1]);
+      const excursion = .5*(Number(terms[2])+Number(terms[3])+Number(terms[4]));
+      expect(neutral).toBeGreaterThan(0);
+      expect(neutral-excursion).toBeGreaterThan(-.16);
+      expect(neutral+excursion).toBeLessThan(.42);
+      layer.setPreview(false, {value: 0});
+      expect(compile()).toEqual(stock);
+    } finally {
+      layer.dispose();
+    }
+  });
+
   it('assigns the existing sky filter to open daylight lawns and dry landings only', () => {
     const scene = new THREE.Scene();
     addLights(scene);

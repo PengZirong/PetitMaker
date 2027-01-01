@@ -34,6 +34,14 @@ export const terraceFace = /* glsl */ `
   // Diffuse return under the overhang is strongest at the fringe.
   lawn += .22*shoulder*(.42+.58*fold);
   lawn += .17*fringeLight*shoulder;
+  #if NUM_DIR_LIGHTS == 1
+    if (uSceneStyle.x > .5 && uSceneStyle.y < .5 && directionalLights[0].color.g > 2.20) {
+      // Below the roll, projecting clumps still catch skylight between
+      // sheltered roots. The existing turf mask cuts this off at the soil.
+      float skirtLight = shoulder*fold*wallDetail;
+      lawn += skirtLight*(.13 + .26*roots + .17*blade + .14*scallop.y);
+    }
+  #endif
   // The bottom edge is a continuation of the landing grass. Follow its
   // own height through bends and leave internal tiers of tall walls bare.
   float landing = vBank.y < 0. ? -vBank.y : ${GROUND_SLAB_Y};

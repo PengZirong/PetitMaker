@@ -188,7 +188,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v47-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v48-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
@@ -197,7 +197,18 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     expect(fan).toBeLessThan(v.indexOf('vPlanes *= vPlanes;'));
     expect(v).toContain('vec2 flankAxis = fan*aCrownAxis.xz;');
     expect(v).toContain('site.xz = (fan*site.xz)*(1.40+.48*opening.y);');
+    const scale = v.indexOf('site *= aLeafPaint.y < -1.5 ? vec3(.74,.80,.74) : vec3(1.31,1.,1.31);');
+    expect(scale).toBeGreaterThan(fan);
+    expect(scale).toBeLessThan(v.indexOf('vPlanes *= vPlanes;'));
     expect(f).not.toContain('flankAxis');
+    const cover = f.indexOf('float covered = clamp(max(0.,-vCrown.y)*(1.06-.62*skyFraction-.44*shelter)-foldGain,0.,1.);');
+    expect(cover).toBeGreaterThan(f.indexOf('rim * rim * transmission'));
+    const end = f.indexOf('#include <opaque_fragment>');
+    expect(cover).toBeLessThan(end);
+    const fillLight = f.slice(cover,end);
+    expect(fillLight).toContain('covered * (reflectedLight.indirectDiffuse * vec3(.05,.08,.78)');
+    expect(fillLight).toContain('- outgoingLight * vec3(.50,.48,.08)');
+    expect(fillLight).not.toMatch(/texture|vColor|diffuseColor|discard|uPlantTime|normal/);
     expect(v.indexOf('cleft = vLeafPaint.z * side')).toBeGreaterThan(dry);
     expect(v).toContain('vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);');
     expect(f).not.toContain('cleft');
@@ -231,4 +242,35 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     mesh.dispose();
   }
   stock.dispose();
+});
+
+it('screens warm light under dry leaf folds and leaves the open tips and stock fruit alone', () => {
+  const { clamp } = THREE.MathUtils;
+  const cover = (signedLeaf: number, sky: number, shelter: number, red: number) => {
+    const mask = Math.max(0,-signedLeaf);
+    const gain = mask*clamp(1.35*(red-.535),-.23,.085);
+    return clamp(mask*(1.06-.62*sky-.44*shelter)-gain,0,1);
+  };
+  // Both inputs are nonnegative linear intensities after Lambert.
+  const light = (c: number, outgoing: number, indirect: number) =>
+    [.50,.48,.08].map((loss,i) => outgoing+c*(indirect*[.05,.08,.78][i]!-loss*outgoing));
+  for (const red of [0,.4,.535,.9,1]) {
+    for (const sky of [0,.5,1]) {
+      for (const shelter of [0,.5,1]) {
+        // Bark and fruit have weight zero, snow and moonlight are unsigned.
+        for (const y of [0,.5,1]) expect(cover(y,sky,shelter,red)).toBe(0);
+        const c = cover(-1,sky,shelter,red);
+        expect(cover(-1,1,shelter,red)).toBeLessThanOrEqual(c);
+        expect(cover(-1,sky,1,red)).toBeLessThanOrEqual(c);
+        expect(cover(-1,sky,shelter,1)).toBeLessThanOrEqual(c);
+        expect(cover(-.5,sky,shelter,red)).toBeLessThanOrEqual(c);
+        expect(Math.min(...light(c,1,0))).toBeGreaterThanOrEqual(.5);
+        expect(light(c,0,0)).toEqual([0,0,0]);
+      }
+    }
+  }
+  expect(cover(-1,1,1,.85)).toBe(0);
+  expect(cover(-1,0,0,.24)).toBe(1);
+  expect(light(1,1,1)[2]).toBeGreaterThan(1);
+  expect(light(1,1,1)[1]).toBeLessThan(1);
 });
