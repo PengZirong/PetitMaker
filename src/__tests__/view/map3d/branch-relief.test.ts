@@ -104,11 +104,18 @@ it('bounds the gain of an inward facing lip', () => {
 });
 
 it('splits sky-facing caps at the same openings as the skirts without reversing the gain', () => {
-  const gain = (y: number, gap: number) => 1+Math.max(0,y)*(.80*gap-.61);
+  const gain = (y: number, gap: number, sky = 0, tier = 1) =>
+    1+Math.max(0,y)*(.80*gap-.61 + .40*sky*tier*(1-gap));
+  expect(gain(1,0,1)).toBeCloseTo(.79);
+  expect(gain(1,0,1,0)).toBe(gain(1,0));
+  expect(gain(1,1,1)).toBe(gain(1,1));
+  expect(gain(1,.5,1)).toBeCloseTo(.99);
+  expect(gain(1,0,.5)).toBeCloseTo(.59);
   expect(gain(1,0)).toBeCloseTo(.39);
   expect(gain(1,1)).toBeCloseTo(1.19);
   expect(gain(.5,0)).toBeGreaterThan(gain(1,0));
   for (const y of [-1,-.5,0]) {
+    expect(gain(y,0,1)).toBe(1);
     expect(gain(y,0)).toBe(1);
     expect(gain(y,1)).toBe(1);
   }
@@ -135,16 +142,22 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v36-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v37-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
     expect(v.indexOf('cleft = vLeafPaint.z * side')).toBeGreaterThan(dry);
     expect(v).toContain('vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);');
     expect(f).not.toContain('cleft');
-    const cap = v.indexOf('capLight = max(0.,aCrownAxis.y)*(.80*gap-.61);');
+    const cap = v.indexOf('float cap = .80*gap-.61;');
     expect(cap).toBeGreaterThan(dry);
     expect(cap).toBeLessThan(v.indexOf('float shelter ='));
+    const orchard = v.indexOf('if (aLeafPaint.y < -1.5)',cap);
+    const fill = v.indexOf('cap += .40*aTreeLight.x*tier*(1.-gap);');
+    expect(orchard).toBeGreaterThan(cap);
+    expect(fill).toBeGreaterThan(orchard);
+    expect(fill).toBeLessThan(v.indexOf('} else {',orchard));
+    expect(v.indexOf('capLight = max(0.,aCrownAxis.y)*cap;')).toBeGreaterThan(fill);
     expect(v.indexOf('vLeafPaint.x += capLight*(1.+vLeafPaint.x);'))
       .toBeGreaterThan(v.indexOf('vLeafPaint.x += (11.*aFlex-.54)'));
     expect(f).not.toContain('capLight');
