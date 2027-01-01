@@ -355,10 +355,12 @@ if (uWaterFlags.x > .5) {
     // The path to the bed is independent of which bank the eye sees.
     bedRecess = (1.-smoothstep(.28,.59,overhang+.19*grad.y)) * (1.-sea);
     // A right angle has two half-strength dry components. Recover
-    // part of the missing shade, less on a tip open on three sides.
+    // the missing shade in the closed corner. As the field opens
+    // into the river, fade the second bank to zero. Otherwise a
+    // one-sided tip casts two shadows even in fully exposed water.
     // Cast the turf's reflection farther on shallow, bank-facing rays.
     // Its width follows the same wave normal as the sky reflection.
-    float turnShade = min(abs(vWaterField.x),abs(vWaterField.y))*(.61-.21*occupancy);
+    float turnShade = min(abs(vWaterField.x),abs(vWaterField.y))*(.61-.61*occupancy);
     float grazing = smoothstep(-.19,.61,facing-.61*reflection.y);
     float reach = (grazing-.39)*1.32*bank*overhang*(1.-overhang);
     float bankView = uWaterFlags.w*swellDetail*(1.-sea)*(1.-smoothstep(.13,.54,vLip));

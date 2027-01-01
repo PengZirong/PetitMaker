@@ -49,6 +49,13 @@ it('closes the bright inside bend and keeps an open tip and a one-cell channel l
     expect(inside.light).toBeLessThan(inside.initial-.20);
     expect(tip.light).toBeGreaterThan(inside.light+.20);
   }
+  // With the river open, the second component no longer adds shade.
+  // Keep the directional reflection on the first, identical component.
+  for (const sign of [-1,1]) {
+    const edge = exposure(sign*.5,0,1,.25,.5);
+    expect(exposure(sign*.5,.5,1,.25,.5).light).toBeCloseTo(edge.light,7);
+    expect(exposure(sign*.5,-.5,.75,.3,.6).light).toBeGreaterThan(.6);
+  }
   for (const wet of [.25,.5,1]) {
     const centre = exposure(0,0,wet,0,.6);
     expect(centre.light).toBe(centre.initial);
