@@ -179,7 +179,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 35 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 36 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -267,6 +267,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
       float cleft = 0.;
       float boughCover = 0.;
       float overhang = 0.;
+      float capLight = 0.;
       if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.) {
         // A ginkgo fan is wider than it is tall. The three orchard
         // crowns have smaller, rounder blades. Keep mango fruit on
@@ -309,6 +310,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
           float slot = dot(heart,vec2(.55,-.46)+.78*opening)
                      + .37*heart.x*heart.y + .47*tier + variant;
           float gap = smoothstep(.06,.42,abs(fract(slot)-.5));
+          // The same aperture breaks up the broad sunlit cap. Fade to
+          // zero at the sides where the fold takes over. Rest-space
+          // neighbours share the opening through wind and camera motion.
+          capLight = max(0.,aCrownAxis.y)*(.80*gap-.61);
           // Leaves turning back towards the trunk receive less fill
           // from their neighbours. A closed gap can also break the
           // continuous sides of an outward-facing ginkgo fan. Fade out
@@ -356,6 +361,9 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // when wind is off. Pivot near 73% of the full tree height.
         // Only leaves use this gain, not fruit skins or bark.
         vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z;
+        // Apply after the tier offset so the gain stays positive even
+        // at full flutter. Closed caps retain at least 39% of the gain.
+        vLeafPaint.x += capLight*(1.+vLeafPaint.x);
         // Attenuate the final gain, including flutter. A fixed offset
         // here could push a shaded leaf below zero in a headwind.
         vLeafPaint.x -= .31*boughCover*(1.+vLeafPaint.x);
