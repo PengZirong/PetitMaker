@@ -5,8 +5,14 @@ import {readFileSync} from 'node:fs'
 import sharp from 'sharp'
 
 const end=Number(process.argv[2]??90)
-assert([90,91,92].includes(end))
-const crops=end===92?[
+assert([90,91,92,93].includes(end))
+const crops=end===93?[
+  ['D-medium',0,520,'海岸　·　迎天树冠'],
+  ['C-player',337,325,'密林　·　树冠交叠'],
+  ['G-focus',176,340,'果园步道　·　近处绿冠'],
+  ['G-medium',495,53,'果园步道　·　远处树列'],
+  ['J-side',504,320,'花市广场　·　铺装复核'],
+]:end===92?[
   ['G-focus',176,340,'果园步道　·　近处绿冠'],
   ['C-player',337,325,'密林　·　银杏与绿冠'],
   ['G-medium',495,53,'果园步道　·　远处树列'],
@@ -39,7 +45,7 @@ for(const [i,[camera,left,y,title]] of crops.entries()){
   const top=184+i*259
   const meta=[]
   const buffers=await Promise.all([end-1,end].map(async(round,j)=>{
-    const path='artifacts/visual-regression/audit'+round+'/'+camera+'-hq'
+    const path=(process.env.REVIEW_ROOT||'artifacts/visual-regression')+'/audit'+round+'/'+camera+'-hq'
     meta.push(JSON.parse(readFileSync(path+'.json')))
     const input=await sharp(path+'.png').extract({left,top:y,width,height}).removeAlpha().raw().toBuffer()
     layers.push({input,left:columns[j],top,raw:{width,height,channels:3}})

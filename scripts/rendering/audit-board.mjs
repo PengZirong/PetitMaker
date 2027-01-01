@@ -12,7 +12,7 @@ const root = process.env.REVIEW_ROOT || 'artifacts/visual-regression'
 const maps = process.env.SCENES || 'artifacts/twelve'
 const close=process.argv.includes('--close')
 const lens=join(root,'trials'+round,'probes','lens')
-if(close)assert((current===92 && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
+if(close)assert(([92,93].includes(current) && /^[CG]+$/.test(selection))||(current===86 && /^[BEG]+$/.test(selection))||(current===87 && /^[FJK]+$/.test(selection))||(current===88 && /^[FJ]+$/.test(selection))||(current===91 && /^[BJ]+$/.test(selection)))
 const output = close?join(lens,'boards'):join(root, 'audit-board'+round)
 mkdirSync(output,{recursive:true})
 const read = path => JSON.parse(readFileSync(path+'.json','utf8'))
@@ -43,7 +43,8 @@ for(const key of selection){
     refs.splice(0,refs.length,...extra[key])
   }
   if(close&&current===88)refs[1]=refs[0]
-  const shots=close&&current===91?[key==='B'?'detail86':'detail87','front91']
+  const shots=close&&current===93?['detail92','oblique92']
+    :close&&current===91?[key==='B'?'detail86':'detail87','front91']
     :close&&current===88?['detail87','subject88']:close?['detail'+current,'oblique'+current]:'ABCD'.includes(key)?['medium','player']:['medium','focus','side']
   const sheet=[label(key+'   '+name,x(0),15,31,'#ffd592'),label('玩家来自其他存档    /    后三列为同存档、同机位、同一时刻',x(1),22,22,'#bed5cc')]
   const saved=read(join(maps,key)).objects

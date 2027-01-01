@@ -5,10 +5,11 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 const base=process.argv[2]??'artifacts/visual-regression/trials79/control/weather'
+const visual=process.env.REVIEW_ROOT||'artifacts/visual-regression'
 const last=Number(process.argv[3]??79)
 assert(Number.isInteger(last)&&last>=79)
 const rounds=[last-1,last]
-const revisions=rounds.map(n=>JSON.parse(readFileSync('artifacts/visual-regression/audit'+n+'/J-focus-hq.json')).sha)
+const revisions=rounds.map(n=>JSON.parse(readFileSync(visual+'/audit'+n+'/J-focus-hq.json')).sha)
 if(last===79)assert.deepEqual(revisions.map(s=>s.slice(0,8)),['e2abc10a','d298fe64'])
 assert.notEqual(revisions[0],revisions[1])
 sharp.cache(false)
@@ -21,9 +22,9 @@ for(const mode of ['night','sunset','snow','ungraded','hq']){
  assert.deepEqual([a.mode,a.map,a.view,a.width,a.height],[mode,'J','focus',1280,720])
  assert.deepEqual(meta.map(m=>m.sha),revisions)
  for(const k of ['matrix','projection','renderer','time','mode','width','height','objects','profile','calls'])assert.deepEqual(a[k],b[k])
- if(last>=85&&last<=92){
+ if(last>=85&&last<=93){
    for(const [i,f] of meta.entries()){
-     const ref=JSON.parse(readFileSync('artifacts/visual-regression/audit'+rounds[i]+'/J-focus-hq.json'))
+     const ref=JSON.parse(readFileSync(visual+'/audit'+rounds[i]+'/J-focus-hq.json'))
      assert.equal(f.mode,mode)
      assert.deepEqual(f.replacements,[])
      for(const field of ['map','view','matrix','projection','time','objects','calls','trees','lite','renderer','width','height']){
@@ -52,7 +53,7 @@ for(const mode of ['night','sunset','snow','ungraded','hq']){
  const hashes=stems.map(s=>createHash('sha256').update(readFileSync(s+'.png')).digest('hex'))
  if(mode==='hq'){
    for(const [i,n] of rounds.entries()){
-     const fixed=readFileSync('artifacts/visual-regression/audit'+n+'/J-focus-hq.png')
+     const fixed=readFileSync(visual+'/audit'+n+'/J-focus-hq.png')
      assert.equal(hashes[i],createHash('sha256').update(fixed).digest('hex'))
    }
  }
@@ -67,7 +68,7 @@ for(const mode of ['night','sunset','snow','ungraded','hq']){
  }
  const row={mode,hashes,total:count(0,0,a.width,a.height),door:count(880,105,998,166),counter:count(884,308,944,353),sign:count(490,292,550,311),garden:count(360,606,791,677),
    cross:count(120,424,950,489),junction:count(480,535,715,687)}
- if(last>=85&&last<=92){
+ if(last>=85&&last<=93){
    for(const field of ['cross','junction','garden','sign','counter'])assert.equal(row[field],0,mode+' '+field)
  }
  console.log(row)

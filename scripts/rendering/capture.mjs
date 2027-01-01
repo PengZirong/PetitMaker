@@ -44,7 +44,8 @@ district.L={
 }
 // Supplemental close views are opt-in. Keep the scored camera lists intact.
 const closeViews=views.split(',').some(view=>['detail86','oblique86','detail87','oblique87','detail92','oblique92'].includes(view))
-if (closeViews) {
+const pathReplay=views==='audit' && process.env.PATH_REPLAY==='1'
+if (closeViews || pathReplay) {
   const probes=JSON.parse(readFileSync(new URL('./close-views.json',import.meta.url),'utf8'))
   for(const [key,lenses] of Object.entries(probes))Object.assign(district[key]??={},lenses)
 }
@@ -152,6 +153,7 @@ for(const map of maps){
  const loadMs=Date.now()-start
  await page.waitForTimeout(1500)
  const sequence=views==='audit' ? ['medium',...('ABCD'.includes(map)?['player']:['focus','side'])] : views==='waterline'?[{K:'side',L:'medium',D:'pier'}[map]]:views==='study' ? ({B:['player','entry','approach'],D:['inlet','ramp']}[map]) : views.split(',')
+ if(pathReplay && (map==='C'||map==='G'))sequence.push('detail92','oblique92')
  if(process.env.COAST_DETAILS && map==='D')sequence.push('pier','surf')
  if(process.env.DETAILS && map==='B')sequence.push('house')
  if(process.env.DETAILS && map==='D')sequence.push('shore')
@@ -165,7 +167,21 @@ for(const map of maps){
  if(view==='river')angle.az=-37.5
  if(!angle) throw Error('Missing camera '+view)
  await page.evaluate(angle=>{const s=liveScene();if(s.cam.introActive)s.skipIntroAndRender();s.applyCameraAngle(angle);s.cam.keepAboveGround()},angle)
- if(lens)await page.evaluate(({fov,pitch,distance})=>{
+ if(pathReplay && view==='detail92'){
+   // Use the product's fitted preset at the previous survey point. Neither
+   // the map name nor the coordinates are part of the product preset.
+   await page.evaluate(async ({name,expected})=>{
+     const {detailLenses}=await import('/src/state/display/preview-camera.ts')
+     const scene=liveScene(), pose=scene.fitDetail(detailLenses[name])
+     for(const k of ['fov','pitch','distance','azimuth']){
+       if(pose[k]!==expected[k])throw Error('Preset drift '+name+' '+k)
+     }
+     // Heading was set by the archived orbit above, as when the
+     // reference-heading checkbox is cleared in the lens panel.
+     const {fov,pitch,distance}=pose
+     if(!scene.calibrate({fov,pitch,distance}))throw Error('Path lens rejected')
+   },{name:map==='C'?'woodland':'orchardRow',expected:lens})
+ }else if(lens)await page.evaluate(({fov,pitch,distance})=>{
    if(!liveScene().calibrate({fov,pitch,distance}))throw Error('Player lens rejected')
  },lens)
  else if(['courtyard','river'].includes(view))await page.evaluate(async view=>{
