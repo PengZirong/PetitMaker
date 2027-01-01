@@ -7,6 +7,33 @@ import { Presenter } from '../../../view/map3d/scene/presenter';
 import { ContactLayer } from '../../../view/map3d/lighting/contact';
 import type { InstanceGroup } from '../../../view/map3d/layers/object-layer';
 
+it('limits grazing sun on rigid daylight receivers without reversing their shadow gradient', () => {
+  addLights(new THREE.Scene());
+  const light = THREE.ShaderChunk.lights_fragment_begin;
+  const gate = '#if defined(HQ_RIGID_SUN) && NUM_DIR_LIGHTS == 1';
+  const start = light.indexOf(gate);
+  const end = light.indexOf('#endif',start);
+  expect(start).toBeGreaterThan(light.indexOf('float shelter = (1.-visibility) * (1.-abs(up));'));
+  expect(end).toBeLessThan(light.indexOf('directLight.color *= (1.084'));
+  const term = light.slice(start,end);
+  expect(term).toContain('if (directionalLights[0].color.g > 2.20)');
+  const curve = /float reception = smoothstep\(([-.\d]+),([.\d]+),dot\(geometryNormal,directLight.direction\)\);/.exec(term)!;
+  const gain = /visibility \*= mix\(([.\d]+),1\.,reception\);/.exec(term)!;
+  const floor = Number(gain[1]);
+  expect(Number(curve[1])).toBeLessThan(0);
+  expect(Number(curve[2])).toBeGreaterThan(0);
+  expect(Number(curve[2])).toBeLessThan(.5);
+  expect(floor).toBeLessThan(.5);
+  // For visibility v and reception scale k the colour coefficient is
+  // a + (1-a)*v*k + b*(1-v)*(1-|up|). Its smallest slope occurs on
+  // a vertical back face, and at v=0 the old deep shadow stays exact.
+  const terms = /mix\(vec3\(([^)]+)\),vec3\(1\.\),visibility\)\s*\+ vec3\(([^)]+)\)\*shelter/.exec(light)!;
+  const bounce = terms[2]!.split(',').map(Number);
+  const slopes = terms[1]!.split(',').map((a,i)=>(1-Number(a))*floor-bounce[i]!);
+  expect(slopes).toHaveLength(3);
+  expect(Math.min(...slopes)).toBeGreaterThan(.1);
+});
+
 it('retains the shadow range, supports simultaneous scenes and restores the exact sun', () => {
   const scene = new THREE.Scene(), other = new THREE.Scene();
   const sun = addLights(scene), classic = addLights(other);
@@ -88,6 +115,39 @@ it('shades only scattered daylight with the existing world-space cloud field', (
     expect(peak).toBeGreaterThan(.18);
     expect(peak).toBeLessThan(.28);
   }
+});
+
+it('keeps daylight in-scattering ordered in cast shadows and on backlit faces', () => {
+  addLights(new THREE.Scene());
+  const { lights_fragment_begin: light, fog_fragment: fog } = THREE.ShaderChunk;
+  expect(light.match(/float petitShelter = 0\.;/g)).toHaveLength(1);
+  expect(light).toMatch(/#ifdef PETIT_AERIAL_SHADE[^#]*petitShelter = 1\.-visibility\*smoothstep\(-\.29,\.90,dot\(geometryNormal,directLight.direction\)\);/);
+  expect(fog).toMatch(/if \(directionalLights\[0\].color.g > 2\.20\) \{\s*[^}]*#ifdef PETIT_AERIAL_SHADE[^}]*float localAir = clearAir\*\(1\.-fogFactor\);/);
+  const curve = /petitHaze \*= 1\.-mix\(([\d.]+),([\d.]+),petitCloud\)\*petitShelter\*localAir\*localAir;/.exec(fog)!;
+  const cloudScale = /petitHaze \*= 1\.-vec3\(([^)]+)\)/.exec(fog)![1]!.split(',').map(Number);
+  const sun = Number(curve[1]), shade = Number(curve[2]);
+  expect(sun).toBeGreaterThan(shade);
+  // Partial visibility is a convex combination of open and sheltered air.
+  let slope = Infinity, peak = 0;
+  for (const k of cloudScale) for (let j = 0; j <= 16; j++) {
+    const cloud = j / 16, gain = sun + (shade - sun) * cloud;
+    let previous = 0;
+    for (let i = 1; i <= 2000; i++) {
+      const f = i / 2000, band = (Math.max(0, f - .10) * (1 - f)) ** 2;
+      const transmissionLoss = f - 3 * band;
+      const open = transmissionLoss * (1 - k * cloud * band);
+      const loss = gain * band * (1 - transmissionLoss) ** 2;
+      const sheltered = open * (1 - loss);
+      if (i === 200 || i === 2000) expect(sheltered).toBe(open);
+      slope = Math.min(slope, 2000 * (sheltered - previous));
+      peak = Math.max(peak, loss);
+      previous = sheltered;
+    }
+  }
+  expect(shade).toBeGreaterThan(0);
+  expect(slope).toBeGreaterThan(.075);
+  expect(peak).toBeGreaterThan(.30);
+  expect(peak).toBeLessThan(.35);
 });
 
 it('primes only the target lights without drawing an extra full frame or compiling hidden meshes', () => {

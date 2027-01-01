@@ -261,6 +261,7 @@ export function stockLight(
     const varying = 'varying vec3 vStockLocal;\n';
     shader.vertexShader = varying+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nvStockLocal = position;');
+    if (response===crossing || response===garden) shader.fragmentShader = '#define HQ_RIGID_SUN\n'+shader.fragmentShader;
     if (response===garden) {
       const timber = 'varying vec3 vTimber;\n';
       shader.vertexShader = timber+shader.vertexShader.replace('vStockLocal = position;',

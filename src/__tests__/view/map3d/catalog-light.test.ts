@@ -58,6 +58,10 @@ it('lights only catalog surfaces and preserves the stock fade, shader hooks, and
       .replace('\nvCatalogLocal = position;','')).toBe(stock.vertexShader);
     expect(shader.fragmentShader.includes(daylightReturn)).toBe(id==='furniture-food-stall');
     expect(shader.fragmentShader.includes('#define HQ_PIER')).toBe(id==='facility-station');
+    expect(shader.fragmentShader.includes('#define HQ_RIGID_SUN')).toBe([
+      'facility-station','furniture-park-bench','decoration-moonlit-crane-plum-pavilion',
+    ].includes(id));
+    expect(stock.fragmentShader).not.toContain('#define HQ_RIGID_SUN');
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
     expect(light).toContain('outgoingLight *=');
     expect(light).not.toMatch(/(diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor)/);
@@ -488,6 +492,7 @@ it('keeps the twelve original house assemblies and reads each calibrated porch a
       expect(y).toBeLessThanOrEqual(position.count);
     }
     const light = shader.fragmentShader.split('vec3 p = vCatalogLocal;')[1]!.split('#include <opaque_fragment>')[0]!;
+    expect(shader.fragmentShader,id).toContain('#define HQ_RIGID_SUN');
     expect(light.trimEnd().endsWith(daylightReturn.trimEnd()),id).toBe(true);
     expect(light).not.toMatch(/diffuseColor(\.\w+)?\s*[*+\-/]?=|texture2D|discard|vColor|outgoingLight\s*=/);
     const roof = shader.vertexShader.split('vCatalogLocal = position;')[1]!.split('#include <morphtarget_vertex>')[0]!;

@@ -109,6 +109,11 @@ function softenLambert(): void {
                 // Keep the same transmittance for the surface underneath.
                 // Both the foreground and the horizon retain their colours.
                 petitHaze *= 1.-vec3(6.6,5.8,4.8)*(petitCloud*clearAir*clearAir);
+                // Approximate less in-scattering next to shaded receivers.
+                // Fade before the horizon, where most of the air column
+                // lies outside the local shadow. Keep transmission intact.
+                float localAir = clearAir*(1.-fogFactor);
+                petitHaze *= 1.-mix(21.,12.,petitCloud)*petitShelter*localAir*localAir;
               #endif
             }
           #endif
@@ -145,6 +150,7 @@ function softenLambert(): void {
 #if defined(HQ_SUN) && defined(USE_FOG) && !defined(FOG_EXP2) && defined(USE_SHADOWMAP) && NUM_DIR_LIGHTS == 1 && NUM_DIR_LIGHT_SHADOWS == 1
   #define PETIT_AERIAL_SHADE
   float petitCloud = 0.;
+  float petitShelter = 0.;
 #endif
 ` + chunks.lights_fragment_begin.replace(line, `
 #ifdef HQ_SUN
@@ -193,9 +199,23 @@ function softenLambert(): void {
         // for the lawn. Do not reconstruct shadows from surface colour.
         turfSun = vec3(bands, veil, visibility);
       #endif
+      #ifdef PETIT_AERIAL_SHADE
+        // Match the existing broad Lambert ramp and filtered visibility.
+        // Do not infer shelter from the surface texture or colour.
+        petitShelter = 1.-visibility*smoothstep(-.29,.90,dot(geometryNormal,directLight.direction));
+      #endif
       // Light grazes the tips and a soft warm return bounces from soil
       // onto protected vertical faces. Avoid tinting fully lit planes.
       float shelter = (1.-visibility) * (1.-abs(up));
+      #if defined(HQ_RIGID_SUN) && NUM_DIR_LIGHTS == 1
+        // Thin rails and eaves can sit inside the shadow bias. Limit
+        // wrapped sunlight on back faces without changing the sky,
+        // ground bounce or the visibility used by the aerial pass.
+        if (directionalLights[0].color.g > 2.20) {
+          float reception = smoothstep(-.24,.37,dot(geometryNormal,directLight.direction));
+          visibility *= mix(.34,1.,reception);
+        }
+      #endif
       directLight.color *= (1.084 - veil * vec3(.544,.458,.308))
         * (mix(vec3(.026,.058,.128),vec3(1.),visibility)
           + vec3(.161,.077,.028)*shelter);

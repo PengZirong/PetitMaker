@@ -91,6 +91,7 @@ it('changes light only and retains source depth, fade, colour and shadow coordin
     expect(variant.map).toBe(source.map);
     expect(variant.flatShading).toBe(source.flatShading);
     const shader = compile(variant);
+    expect(shader.fragmentShader.includes('#define HQ_RIGID_SUN')).toBe(bridge);
     programs.add(variant.customProgramCacheKey());
     if (id==='bridge-light-wood') {
       expect(shader.vertexShader).toContain('vTimber = vec3(slat');

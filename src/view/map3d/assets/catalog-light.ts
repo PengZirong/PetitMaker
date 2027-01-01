@@ -951,18 +951,18 @@ const flowerStand = /* glsl */ `
     outgoingLight += reflectedLight.indirectDiffuse*(.21+.34*rim);
   }
 `;
-const response = new Map<string,{light:string; skyReturn?:string; pier?:boolean}>([
+const response = new Map<string,{light:string; skyReturn?:string; pier?:boolean; rigid?:boolean}>([
   ['m:decoration-green-street-patio-umbrella',{light:canopy}],
   ['m:decoration-laneway-streetlamp',{light:lantern}],
-  ['m:furniture-park-bench',{light:bench}],
+  ['m:furniture-park-bench',{light:bench,rigid:true}],
   ['m:greenery-colorful-daisy-box',{light:basket}],
   ['m:furniture-daisy-flower-stand',{light:flowerStand}],
   ['m:furniture-bazaar-stall',{light:stall(true)}],
   ['m:furniture-food-stall',{light:stall(false)}],
-  ['m:facility-station',{light:station,pier:true}],
+  ['m:facility-station',{light:station,pier:true,rigid:true}],
   ['m:decoration-sprouting-star-large-planter',{light:planter,skyReturn:planterReturn}],
   ['m:decoration-stone-garden-mossy-rock',{light:stone,skyReturn:stoneReturn}],
-  ['m:decoration-moonlit-crane-plum-pavilion',{light:pavilion}],
+  ['m:decoration-moonlit-crane-plum-pavilion',{light:pavilion,rigid:true}],
 ]);
 
 /** A material variant belongs to one catalog group and inherits its depth,
@@ -1032,6 +1032,7 @@ export class CatalogLighting {
           'vCatalogLocal = position;\n{'+returnVertex(surface.skyReturn)+'\n}');
         shader.fragmentShader = direction+shader.fragmentShader;
       }
+      if (house || surface.rigid) shader.fragmentShader = '#define HQ_RIGID_SUN\n'+shader.fragmentShader;
       if (surface.pier) shader.fragmentShader = '#define HQ_PIER\n'+shader.fragmentShader;
       shader.fragmentShader = varying+shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
         {
