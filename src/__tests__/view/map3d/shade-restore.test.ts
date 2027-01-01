@@ -49,6 +49,15 @@ it('retains the shadow range, supports simultaneous scenes and restores the exac
   }
 });
 
+// Use the live gain in the density, cloud and receiver checks below.
+function daylightFog(fog: string) {
+  const edge = /float farVeil = max\(0\.,fogFactor-([\d.]+)\);/.exec(fog)!;
+  const scale = /fogFactor -= \(([\d.]+)\+([\d.]+)\*farVeil\*farVeil\)\*clearAir\*clearAir;/.exec(fog)!;
+  const start = Number(edge[1]), gain = Number(scale[1]), extra = Number(scale[2]);
+  const weight = (f: number, band: number) => f - (gain + extra * Math.max(0, f - start) ** 2) * band;
+  return { start, gain, weight };
+}
+
 it('keeps the foreground, horizon and weather intact when opening daylight haze', () => {
   addLights(new THREE.Scene());
   const fog = THREE.ShaderChunk.fog_fragment;
@@ -64,18 +73,32 @@ it('keeps the foreground, horizon and weather intact when opening daylight haze'
     new THREE.Color(weather[name].sun).multiplyScalar(weather[name].energy).g > Number(gate[1]));
   expect(active).toEqual(['day']);
 
-  // Read coefficients from the installed shader. For x = fog - start
+  // Below the shoulder the original bound holds. For x = fog - start
   // in [0,r], the removed weight is gain*x²*(r-x)². Its maximum slope
   // magnitude is gain*r³/(3*sqrt(3)), so fog ordering cannot invert.
   const amount = /float clearAir = max\(0\.,fogFactor-([\d.]+)\)\*\(1\.-fogFactor\);/.exec(part)!;
-  const scale = /fogFactor -= ([\d.]+)\*clearAir\*clearAir;/.exec(part)!;
-  const threshold = Number(amount[1]), gain = Number(scale[1]), r = 1 - threshold;
-  const mapped = (f: number) => f - gain * (Math.max(0, f - threshold) * (1 - f)) ** 2;
+  const { start: shoulder, gain, weight } = daylightFog(part);
+  const threshold = Number(amount[1]), r = 1 - threshold;
+  const mapped = (f: number) => weight(f, (Math.max(0, f - threshold) * (1 - f)) ** 2);
+  expect(threshold).toBe(.10);
+  expect(shoulder).toBe(.50);
+  expect(part.match(/fogFactor -= [^;]*clearAir/g)).toHaveLength(1);
   expect(mapped(.10)).toBe(.10);
   expect(mapped(1)).toBe(1);
   expect(mapped(.50)).toBeCloseTo(.38, 4);
   expect(gain * r ** 4 / 16).toBeLessThan(.125);
   expect(gain * r ** 3 / (3 * Math.sqrt(3))).toBeLessThan(.43);
+  // Check the full curve beyond the shoulder, including the return
+  // to complete coverage. Its minimum slope must match the near bound.
+  expect(mapped(.75)).toBeCloseTo(.5915625, 6);
+  let low = Infinity, high = 0;
+  for (let i = 1; i <= 4000; i++) {
+    const slope = 4000 * (mapped(i / 4000) - mapped((i - 1) / 4000));
+    low = Math.min(low, slope);
+    high = Math.max(high, slope);
+  }
+  expect(low).toBeGreaterThan(.57);
+  expect(high).toBeLessThan(2);
 });
 
 it('shades only scattered daylight with the existing world-space cloud field', () => {
@@ -96,6 +119,7 @@ it('shades only scattered daylight with the existing world-space cloud field', (
   // A shaded air column should never get darker with increasing optical
   // depth. Intermediate cloud amounts interpolate the two endpoints.
   const channels = /petitHaze \*= 1\.-vec3\(([^)]+)\)\*\(petitCloud\*clearAir\*clearAir\);/.exec(fog)!;
+  const { weight: remap } = daylightFog(fog);
   const coefficients = channels[1]!.split(',').map(Number);
   expect(coefficients).toHaveLength(3);
   expect(coefficients[0]!).toBeGreaterThan(coefficients[1]!);
@@ -104,7 +128,7 @@ it('shades only scattered daylight with the existing world-space cloud field', (
     let slope = Infinity, previous = 0, peak = 0;
     for (let i = 1; i <= 1000; i++) {
       const f = i / 1000, band = (Math.max(0, f - .10) * (1 - f)) ** 2;
-      const weight = f - 3 * band;
+      const weight = remap(f, band);
       const shaded = weight * (1 - k * band);
       slope = Math.min(slope, 1000 * (shaded - previous));
       if (i <= 100 || i === 1000) expect(shaded).toBe(weight);
@@ -125,6 +149,7 @@ it('keeps daylight in-scattering ordered in cast shadows and on backlit faces', 
   expect(fog).toMatch(/if \(directionalLights\[0\].color.g > 2\.20\) \{\s*[^}]*#ifdef PETIT_AERIAL_SHADE[^}]*float localAir = clearAir\*\(1\.-fogFactor\);/);
   const curve = /petitHaze \*= 1\.-mix\(([\d.]+),([\d.]+),petitCloud\)\*petitShelter\*localAir\*localAir;/.exec(fog)!;
   const cloudScale = /petitHaze \*= 1\.-vec3\(([^)]+)\)/.exec(fog)![1]!.split(',').map(Number);
+  const { weight: remap } = daylightFog(fog);
   const sun = Number(curve[1]), shade = Number(curve[2]);
   expect(sun).toBeGreaterThan(shade);
   // Partial visibility is a convex combination of open and sheltered air.
@@ -134,7 +159,7 @@ it('keeps daylight in-scattering ordered in cast shadows and on backlit faces', 
     let previous = 0;
     for (let i = 1; i <= 2000; i++) {
       const f = i / 2000, band = (Math.max(0, f - .10) * (1 - f)) ** 2;
-      const transmissionLoss = f - 3 * band;
+      const transmissionLoss = remap(f, band);
       const open = transmissionLoss * (1 - k * cloud * band);
       const loss = gain * band * (1 - transmissionLoss) ** 2;
       const sheltered = open * (1 - loss);

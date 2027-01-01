@@ -111,7 +111,11 @@ function softenLambert(): void {
             // the response has unit slope, with no change to the fog tint.
             if (directionalLights[0].color.g > 2.20) {
               float clearAir = max(0.,fogFactor-.10)*(1.-fogFactor);
-              fogFactor -= 3.*clearAir*clearAir;
+              // Increase the existing clearance only in the deeper half
+              // of the veil. The gain starts with zero slope. clearAir
+              // still goes to zero at the horizon and shades clouds once.
+              float farVeil = max(0.,fogFactor-.50);
+              fogFactor -= (3.+48.*farVeil*farVeil)*clearAir*clearAir;
               #ifdef PETIT_AERIAL_SHADE
                 // Cloud cover shades the daylight scattered into the ray.
                 // Keep the same transmittance for the surface underneath.
