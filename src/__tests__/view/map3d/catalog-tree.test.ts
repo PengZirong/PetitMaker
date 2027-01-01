@@ -630,7 +630,7 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(projection.slice(overlap)).toMatch(
       /overhang = lowLeaf\*\(1\.-\.28\*gap\)\*\(1\.\+\.20\*\(1\.-tier\)\);\s*} else {/);
     expect(projection.slice(overlap)).toMatch(
-      /overhang = lowLeaf\*\(\.5-gapLight\)\*\(1\.-\.70\*shelter\);\s*}\s*vTreeLight\.x \*= 1\.-\.45\*overhang;/);
+      /overhang = lowLeaf\*\(\.5-gapLight\)\*\(1\.-\.70\*shelter\);\s*}\s*capLight = max\(0\.,aCrownAxis\.y\)\*cap;\s*vTreeLight\.x \*= 1\.-\.45\*overhang;/);
     expect(vertex).toContain('vBranch.w *= 1.-.44*overhang;');
     expect(vertex.indexOf('vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x)'))
       .toBeGreaterThan(vertex.indexOf('vLeafPaint.x -= .31*boughCover'));
