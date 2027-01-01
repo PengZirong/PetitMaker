@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 const round=Number(process.env.PROD_ROUND??87)
-assert([87,88,89,90,91,92].includes(round))
+assert([87,88,89,90,91,92,93].includes(round))
 const root='artifacts/production'+round
 fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
@@ -121,6 +121,14 @@ for(const [name,distance] of [['House',13],['Beach',16],['Pier',17],['Surf',16],
  const status=p.getByRole('status').filter({hasText:distance.toFixed(1)+' cells'})
  await status.waitFor({timeout:120000})
  console.log(name,await status.innerText())
+}
+if(round>=93){
+ for(const [name,fov] of [['Woodland path',36],['Orchard row',34]]){
+   await button(name).click()
+   const status=p.getByRole('status').filter({hasText:'FOV '+fov+'.0° · Pitch 17.6° · 11.6 cells'})
+   await status.waitFor({timeout:120000})
+   console.log(name,await status.innerText())
+ }
 }
 await p.screenshot({path:root+'/closeups.png'})
 await button('Restore').click()

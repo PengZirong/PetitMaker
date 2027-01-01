@@ -4,8 +4,19 @@ import { aimSky, weather } from '../../../view/map3d/atmosphere/weather';
 import { it, expect } from 'vitest';
 import { daylightReturn } from '../../../view/map3d/lighting/daylight-return';
 import { hazeRange } from '../../../view/map3d/render-profiles/daylight';
-import { courtyardLens, riverLens, sceneLenses } from '../../../state/display/preview-camera';
+import { courtyardLens, detailLenses, riverLens, sceneLenses } from '../../../state/display/preview-camera';
 import { closestOrbitDistance } from '../../../view/map3d/camera/camera-pose';
+
+it('frames the path beneath the canopy without moving the orbit point', () => {
+  for (const lens of [detailLenses.woodland, detailLenses.orchardRow]) {
+    expect(lens).not.toHaveProperty('pivot');
+    expect(lens.pitch).toBeLessThan(20);
+    expect(lens.distance).toBeGreaterThan(closestOrbitDistance(lens.fov, 16 / 9) + .001);
+    expect(lens.distance).toBeLessThan(closestOrbitDistance(lens.fov, 9 / 16));
+    const rise = lens.distance * Math.sin(lens.pitch * Math.PI / 180);
+    expect(rise).toBeCloseTo(3.5, 1);
+  }
+});
 
 it('keeps the centre of interest inside the light end of the haze at every scale', () => {
   for (const d of [6, 12, 26, 125, 320]) {

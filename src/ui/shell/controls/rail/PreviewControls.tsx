@@ -25,6 +25,7 @@ const districts = [
   ['H', '池畔聚落', 'Pond'], ['F', '大型街区', 'District'],
 ] as const;
 const closeups = [
+  ['woodland', '林间小径', 'Woodland path'], ['orchardRow', '果树行间', 'Orchard row'],
   ['house', '住宅', 'House'], ['shore', '沿岸', 'Beach'],
   ['pier', '码头', 'Pier'], ['surf', '浅滩', 'Surf'],
   ['approach', '屋前', 'Approach'], ['entry', '门阶', 'Entrance'],
@@ -147,8 +148,8 @@ export function PreviewControls({ free }: { free: boolean }) {
         <details>
           <summary style={{ cursor: 'pointer' }}>{zh ? '近景镜头' : 'Close-ups'}</summary>
           <p style={{ margin: '6px 0', fontWeight: 500, lineHeight: 1.45 }}>{zh
-            ? '先将目标移到画面中央。窄屏会自动拉远。'
-            : 'Centre your subject first. Narrow screens pull back automatically.'}</p>
+            ? '先将目标移到画面中央。低机位看小径时，请对准路面。窄屏会自动拉远。'
+            : 'Centre your subject first. For low views, aim at the path. Narrow screens pull back automatically.'}</p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginBottom: 8 }}>
             {closeups.map(([key, cn, en]) => <button key={key} type="button" style={{ ...button, background: '#f5eacb' }}
               onClick={() => {
