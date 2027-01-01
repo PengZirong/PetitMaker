@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## R105 原尺寸林下光斑与远岛
+
+[局部对照](../../artifacts/PetitMaker-R105-canopy.png)展示密林、果园和海滨的九个原尺寸裁片及异图玩家参考。[滑动对照](../../artifacts/PetitMaker-R105-lens.html)可查看庭院和果园的 Play 视角，已检查桌面与手机尺寸。 [逐景对照与复算](review-105.md)
+
 ## R104 庭院门前与阶地草缘
 
 [局部对照](../../artifacts/PetitMaker-R104-detail.png)将庭院、阶地和溪谷的原尺寸裁片与异图玩家参考并排摆放。[拖动对照](../../artifacts/PetitMaker-R104-lens.html)可查看原图选区，已检查桌面与手机尺寸。 [逐景对照与复算](review-104.md)
