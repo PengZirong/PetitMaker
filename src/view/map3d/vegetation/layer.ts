@@ -71,7 +71,13 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   ` : ''}
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
   vec3 branch = vBranch.xyz;
+  float shelter = vTreeLight.x;
   if (vTreeLight.z > .5) {
+    // Only dry, sunlit wood can have a negative distance. Extend the
+    // shelter ramp at most .52 below zero at the soil, preserving at
+    // least .54 of the grain response and a positive diffuse return.
+    float root = min(0.,vBranch.w);
+    shelter -= 3.6*root*root;
     // Follow the grain up the trunk. The long seven-sided cylinders
     // have no intermediate rings to bend the relief at vertex density.
     vec2 grain = fract(branch.yy*vec2(1.42,2.03)+branch.xz*vec2(.58,-.47));
@@ -81,7 +87,6 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   vec4 shade = texture2D(uLeafPaint,branch.zy) * weights.x
     + texture2D(uLeafPaint,branch.xz) * weights.y
     + texture2D(uLeafPaint,branch.xy) * weights.z;
-  float shelter = vTreeLight.x;
   ${broadleaf ? 'float paintLight = shade.r * 1.91;' : /* glsl */ `
   float paintLight = mix(mix(shade.r,shade.a,vLeafPaint.y),shade.g,vTreeLight.y) * 1.91;
   // The lower conifer tiers face away from the sky. Lift exposed
@@ -179,7 +184,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 35 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 36 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -380,6 +385,17 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // sideLight is in [-.5,.5]. Keep the opening on the sunny
         // shoulder brighter. Scale the final gain including flutter.
         vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);
+        if (uSnowDust == 0. && vTreeLight.z > .5) {
+          // Wood neither scatters nor transmits. Use its sky slot to
+          // interpolate rest height across the long trunk triangles.
+          // Keep it linear past the first .38 cells so the contact
+          // shadow ends at the same height on every side.
+          vBranch.w = position.y-.38;
+          // Carry the sun-facing shoulder into the lower trunk only.
+          // aFlex is fixed by rest height, even with wind disabled.
+          float stem = 1.-smoothstep(.001,.01,aFlex);
+          vTreeLight.x = clamp(vTreeLight.x + stem*(.94*sideLight-.055),0.,1.);
+        }
       }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);

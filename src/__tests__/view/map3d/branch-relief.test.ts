@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
 import { makeState } from '../../_support/map-state';
-import { getSpec, loadModels } from '../../../view/map3d/models/registry';
+import { getSpec, loadModels, modeledIds } from '../../../view/map3d/models/registry';
 import { modelGeometry } from '../../../view/map3d/models/build-model';
 import { catalogTree } from '../../../view/map3d/vegetation/catalog-tree';
 import { VegetationLayer } from '../../../view/map3d/vegetation/layer';
@@ -56,6 +56,53 @@ it.each(['full','lite'] as const)('keeps %s root and fold selectors off fruit an
   }
 });
 
+it.each(['full','lite'] as const)('isolates the %s bark height channel from all leaf and fruit shading', async quality => {
+  const trees = modeledIds().filter(id => id.startsWith('tree-'));
+  await loadModels(trees);
+  const swatch = new THREE.Color();
+  let crossings = 0;
+  for (const id of trees) {
+    const g = catalogTree(modelGeometry(id,quality)!,id);
+    const wood = g.getAttribute('aTreeLight'), paint = g.getAttribute('aLeafPaint');
+    const pos = g.getAttribute('position'), flex = g.getAttribute('aFlex'), color = g.getAttribute('color');
+    const stems = new Set(getSpec(id)!.parts.filter(p => p.shape === 'cylinder').map(p => new THREE.Color(p.color).getHex()));
+    let mixed = 0, invalid = 0, count = 0, low = 0;
+    for (let k = 0; k < (g.index?.count ?? pos.count); k++) {
+      const i = g.index?.getX(k) ?? k;
+      if (wood.getZ(i) > .5) {
+        count++;
+        if (paint.getZ(i) !== 0 || wood.getY(i) !== 0) invalid++;
+        const y = pos.getY(i);
+        if (y < .38) low++;
+        // A warm petal can carry the wood flag high in the crown.
+        // Neither the side gradient nor contact may reach that petal.
+        if (y < .38 || flex.getX(i) < .01) {
+          const rgb = swatch.setRGB(color.getX(i),color.getY(i),color.getZ(i)).getHex();
+          if (!stems.has(rgb) || y < 0) invalid++;
+        }
+      }
+      if (k%3 === 2) {
+        if (count !== 0 && count !== 3) mixed++;
+        if (low > 0 && low < 3) crossings++;
+        count = low = 0;
+      }
+    }
+    expect({invalid,mixed},id).toEqual({invalid:0,mixed:0});
+    g.dispose();
+  }
+  expect(crossings).toBeGreaterThan(0);
+});
+
+it('bounds the bark response even at the darkest root', () => {
+  const contact = (height: number) => 3.6 * Math.min(0,height-.38)**2;
+  const shelter = -contact(0);
+  expect(.78+.45*shelter).toBeGreaterThan(.54);
+  expect(.38-.23*(1-shelter)).toBeGreaterThan(0);
+  expect(contact(.19)).toBeCloseTo(contact(0)/4);
+  expect(contact(.38)).toBe(0);
+  expect(contact(2)).toBe(0);
+});
+
 it('bounds the gain of an inward facing lip', () => {
   const gain = (sideLight: number, y: number, fold: number, gap: number) =>
     1-.57*(1-y*y)*(.56*fold+.44*(1-gap))*(.70-.60*sideLight);
@@ -67,10 +114,11 @@ it('bounds the gain of an inward facing lip', () => {
 });
 
 it('keeps relief local to the dry-day catalogue pass and the original three texture taps', async () => {
-  await loadModels(ids);
+  const models = [...ids,'tree-peach','tree-fir'];
+  await loadModels(models);
   const stock = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide});
   const layer = new VegetationLayer(new THREE.Scene(),createProximityFade(),{value:0});
-  const groups = new Map(ids.map(id=>{
+  const groups = new Map(models.map(id=>{
     const geo = modelGeometry(id)!;
     const mesh = new THREE.InstancedMesh(geo,stock,1);
     mesh.name = 'm:'+id;
@@ -87,7 +135,13 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v35-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v36-/);
+    const sunlit = v.slice(v.indexOf('if (uCrownSun.y > 0.)'),v.indexOf('#include <morphtarget_vertex>'));
+    const bark = sunlit.slice(sunlit.indexOf('if (uSnowDust == 0. && vTreeLight.z > .5) {'));
+    expect(bark).toContain('vBranch.w = position.y-.38;');
+    expect(bark).toContain('float stem = 1.-smoothstep(.001,.01,aFlex);');
+    expect(bark).toContain('clamp(vTreeLight.x + stem*(.94*sideLight-.055),0.,1.)');
+    expect(f).toMatch(/if \(vTreeLight.z > \.5\) \{[^}]*float root = min\(0\.,vBranch.w\);\s*shelter -= 3\.6\*root\*root;/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
