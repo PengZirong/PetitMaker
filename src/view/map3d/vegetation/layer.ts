@@ -128,22 +128,6 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   `}
   outgoingLight += reflectedLight.indirectDiffuse * skyReturn;
   outgoingLight = max(vec3(0.),outgoingLight);
-  ${broadleaf ? /* glsl */ `
-  if (vBranch.w < 0. && vTreeLight.z > .5) {
-    // Recover the trunk centre in the unwarped bark projection. The
-    // cubic is r^3 * (cos(3a),-sin(3a)), continuous even across the
-    // cylinder seam. Keep the two original rings and every silhouette.
-    float foot = min(1.,-vBranch.w);
-    vec2 radial = 4.8*(vBranch.xz-vLeafPaint.x*vec2(1.,.74));
-    vec2 flutes = radial*(radial*radial-3.*radial.yx*radial.yx);
-    float lean = 2.*vLeafPaint.x-1.;
-    float rib = dot(flutes,vec2(1.-abs(lean),lean));
-    // Open the ribs towards the floor. The filtered bark breaks their
-    // edges. Even the deepest groove retains 19% of its incident light.
-    float plate = smoothstep(.06,.75,rib+.76*foot-.18+.60*(grainLight-1.));
-    outgoingLight *= 1.+foot*(.82*plate-.47-.34*foot*foot);
-  }
-  ` : ''}
   // Keep the down-facing edges of a tier from emitting an unbroken
   // strip of warm light. Use the light already sampled for each spray.
   float underside = (1.-smoothstep(.225,.71,skyFraction)) * vLeafPaint.z;
@@ -195,7 +179,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 42 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 43 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -420,16 +404,6 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // sideLight is in [-.5,.5]. Keep the opening on the sunny
         // shoulder brighter. Scale the final gain including flutter.
         vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);
-        ${broadleaf ? /* glsl */ `
-        if (uSnowDust == 0. && aLeafPaint.y < -.5 && vTreeLight.z > .5) {
-          // On these four trees a wood face has no leaf or blossom
-          // response. Reuse its two vacant lanes for the same planting
-          // phase at all three corners and a linear rest height. Only
-          // the lower two thirds of a cell can cross below zero.
-          vLeafPaint.x = variant;
-          vBranch.w = 1.5*position.y-1.;
-        }
-        ` : ''}
       }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);

@@ -142,7 +142,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v42-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v43-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
@@ -155,11 +155,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     expect(v.indexOf('cleft = vLeafPaint.z * side')).toBeGreaterThan(dry);
     expect(v).toContain('vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);');
     expect(f).not.toContain('cleft');
-    expect(v).toContain('if (uSnowDust == 0. && aLeafPaint.y < -.5 && vTreeLight.z > .5)');
-    expect(v.indexOf('vBranch.w = 1.5*position.y-1.')).toBeGreaterThan(v.indexOf('vLeafPaint.x = variant;'));
-    expect(f).toContain('if (vBranch.w < 0. && vTreeLight.z > .5)');
-    expect(f).toContain('vBranch.xz-vLeafPaint.x*vec2(1.,.74)');
-    expect(f).toContain('outgoingLight *= 1.+foot*(.82*plate-.47-.34*foot*foot)');
+    expect(f).not.toContain('float foot =');
     const cap = v.indexOf('float cap = .80*gap-.61;');
     expect(cap).toBeGreaterThan(dry);
     expect(cap).toBeLessThan(v.indexOf('float shelter ='));
