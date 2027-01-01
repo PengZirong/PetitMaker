@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 const round=Number(process.env.PROD_ROUND??87)
-assert([87,88,89,90,91,92,93,94].includes(round))
+assert([87,88,89,90,91,92,93,94,95].includes(round))
 const root='artifacts/production'+round
 fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})
@@ -50,6 +50,12 @@ async function street(mode,original){
  const shot=async phase=>{
    await settle()
    return p.screenshot({path:root+'/street-'+mode+'-'+phase+'.png',timeout:120000})
+ }
+ if(round>=95){
+   const trail=panel.getByTestId('preview-trail')
+   assert.equal(await trail.innerText(),'Walk here')
+   assert(await trail.isEnabled())
+   console.log('TRAIL95_AVAILABLE',mode)
  }
  if(round>=94){
    const walk=panel.getByTestId('preview-photo')

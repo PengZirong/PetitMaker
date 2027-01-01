@@ -29,8 +29,30 @@ try{
     const response=await route.fetch()
     await route.fulfill({response,body:await response.text()+'\nwindow.liveScene = liveMatchingScene; window.store = useEditorStore;\n'})
   })
+  // The first outside press on a floating panel closes the panel by
+  // design. Observe the real foreground at pointer-down in this test tab.
+  await p.route('**/ui/primitives/surface/surface-scope.tsx*',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,body:await response.text()+`
+      window.walkPanel=()=>{
+        const s=foreground()
+        return s?.outside ? {id:String(s.id),label:s.root.current?.innerText?.slice(0,120)} : null
+      }
+    `})
+  })
   const tour=Number(readFileSync('src/state/onboarding/tour-version.ts','utf8').match(/TOUR_VERSION = (\d+)/)[1])
   await p.addInitScript(tour=>{
+    // Log actual event delivery on a timeout. The probe neither consumes
+    // events nor mutates the editor store.
+    window.photoEvents=[]
+    for(const type of ['pointerdown','pointerup','click']){
+      addEventListener(type,e=>{
+        const info={type,panel:window.walkPanel?.(),at:Math.round(performance.now()),x:e.clientX,y:e.clientY,
+          label:e.target.closest('button')?.textContent,tag:e.target.tagName}
+        window.photoEvents.push(info)
+        setTimeout(()=>{info.prevented=e.defaultPrevented;info.high=window.store?.getState().highQualityPreview},0)
+      },true)
+    }
     localStorage.setItem('petit-planet-tour-seen',String(tour))
     localStorage.setItem('petit-planet-map-start','flat')
   },tour)
@@ -114,7 +136,20 @@ try{
   const quality=async (label,hq)=>{
     const control=button(label)
     await control.hover()
+    const index=await p.evaluate(()=>window.photoEvents.length)
     await control.click()
+    const events=await p.evaluate(async index=>{
+      await new Promise(done=>setTimeout(done,0))
+      return window.photoEvents.slice(index)
+    },index)
+    const down=events.find(e=>e.type==='pointerdown'&&e.label===label)
+    const click=events.find(e=>e.type==='click'&&e.label===label)
+    if(down?.panel&&down.prevented&&click?.prevented){
+      assert.equal(await p.evaluate(()=>store.getState().highQualityPreview),!hq)
+      await p.waitForFunction(()=>!window.walkPanel(),null,{timeout:10000})
+      console.log('PHOTO_PANEL_DISMISSED',label,down.panel)
+      await control.click()
+    }
     await p.waitForFunction(high=>store.getState().highQualityPreview===high,hq,{timeout:15000})
     await p.waitForFunction(high=>liveScene()?.running&&!!liveScene().original.length===high,hq)
     assert.equal(await control.getAttribute('aria-pressed'),'true')
@@ -136,6 +171,7 @@ try{
   console.log(trail?'TRAIL_UI_COMPLETE':'PHOTO_UI_COMPLETE',JSON.stringify({err,walked:Math.hypot(...moved.pose.slice(1,4).map((x,i)=>x-start[i]))}))
 }catch(error){
   console.error('PHOTO_UI_FAILURE',errors,await p.evaluate(()=>({
+    recent:window.photoEvents?.slice(-6),
     active:document.activeElement?.textContent?.slice(0,40),high:window.store?.getState().highQualityPreview,
     scene:window.liveScene?.()?.original?.length,view:window.store?.getState().sceneView,
   })).catch(()=>null))

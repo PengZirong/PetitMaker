@@ -3,6 +3,7 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {verifyOriginals} from './verify-originals.mjs'
 
 const [root,round='93']=process.argv.slice(2),n=Number(round)
@@ -54,4 +55,21 @@ challenge('time',capture+'hq.json',f=>{f.time+=1})
 challenge('camera',capture+'hq.json',f=>{f.matrix[12]+=.5})
 challenge('replacement',capture+'hq.json',f=>{f.replacements.push('another asset')})
 challenge('classic',capture+'classic.png',b=>{b[50]^=1})
+if(n===95){
+  challenge('cluster proof','crown.json',p=>{p.rows.find(r=>r.anchor).anchor.centres++})
+  challenge('cluster geometry digest','trials95/source/C-sources.json',record=>{
+    const hq=record.surfaces[2]
+    hq.geometries[hq.models['m:tree-ginkgo'].geometry].sha256='0'.repeat(64)
+  })
+  for(const name of ['tree-peach','tree-ginkgo']){
+    challenge(name+' light stream','trials95/source/C-sources.json',record=>{
+      const hq=record.surfaces[2], model=hq.models['m:'+name]
+      const mesh=hq.geometries[model.geometry]
+      mesh.attributes.aTreeLight.sha256='0'.repeat(64)
+      // A self-consistent aggregate must not conceal a bad lane.
+      const {attributes,groups,range}=mesh
+      mesh.sha256=createHash('sha256').update(JSON.stringify({attributes,groups,range})).digest('hex')
+    })
+  }
+}
 console.log(JSON.stringify({versions:original.versions,rejected}))

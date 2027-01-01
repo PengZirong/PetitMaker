@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import {checkCrownStreams,crownProof95} from './verify-crown95.mjs'
 import { join } from 'node:path'
 
 const scenes='ABCDEFGHIJKL'
@@ -124,13 +125,18 @@ export function verifyOriginals(root,n,bytes=readFileSync){
   const pins={91:'ff5cba2f643e57066385b59936136e449720ceb1',92:'d14a24559440608144d46322124fa6992a9a481e'}
   for(const [i,r] of rounds.entries())if(pins[r])assert.equal(versions[i],pins[r])
   const checks=[],totals={views:0,classicMatches:0,sourceStages:0,groups:0,treeStreams:0,lightingBindings:0,roadBatches:0}
+  const crown=n===95?crownProof95(bytes(join(root,'crown.json'))):null
   const perScene={}
   for(const key of scenes){
     const board=read('audit-board'+n+'/'+key)
     assert.equal(board.key,key)
     const views='ABCD'.includes(key)?['medium','player']:['medium','focus','side']
     assert.deepEqual(board.evidence.map(e=>e.view),views)
-    const [prior,current]=rounds.map((r,i)=>inspect(read('trials'+r+'/source/'+key+'-sources'),key,versions[i]))
+    const [prior,current]=rounds.map((r,i)=>{
+      const source=read('trials'+r+'/source/'+key+'-sources')
+      if(crown)checkCrownStreams(source,crown,r===95)
+      return inspect(source,key,versions[i])
+    })
     assert.deepEqual(current,prior,key+' source stages')
     const paving=read('audit'+(n-1)+'/'+key+'-medium-classic-roads')
     const batches=roads(paving,key,versions[0],'classic')

@@ -4,9 +4,13 @@ import {join} from 'node:path'
 import sharp from 'sharp'
 
 export async function renderReview(round,[root,report,dir='artifacts']){
-  if(![93,94].includes(round))throw Error('Unsupported review')
-  const walking=round===94,previous=round-1
-  const extra=walking?'BEJ':'CG'
+  if(![93,94,95].includes(round))throw Error('Unsupported review')
+  const walking=round>=94,previous=round-1
+  const {extra,suffix}={
+    93:{extra:'CG',suffix:'-path'},
+    94:{extra:'BEJ',suffix:'-photo'},
+    95:{extra:'CDGK',suffix:'-trail'},
+  }[round]
   const data=JSON.parse(readFileSync(report))
   const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
   const order=read('order'), scenes=[],images={}
@@ -61,8 +65,12 @@ export async function renderReview(round,[root,report,dir='artifacts']){
     for(const lens of (extra.includes(k)?[false,true]:[false])){
       const prefix=lens?'trials'+round+'/probes/lens/':''
       const board=lens?prefix+'boards/'+k:'audit-board'+round+'/'+k
-      await sharp(join(root,board+'.png')).webp({quality:96,effort:5}).toFile(join(output,k+(lens?(walking?'-photo':'-path'):'')+'.webp'))
-      for(const {view,ref} of read(board).evidence){
+      const {evidence}=read(board)
+      if(round===95&&lens&&(evidence.length!==1||!/^trail95-.+$/.test(evidence[0].view))){
+        throw Error(board+' must contain one trail95 view')
+      }
+      await sharp(join(root,board+'.png')).webp({quality:96,effort:5}).toFile(join(output,k+(lens?suffix:'')+'.webp'))
+      for(const {view,ref} of evidence){
         const file=(n,mode)=>(lens?prefix:'audit')+n+'/'+k+'-'+view+'-'+mode
         const source=ref.length===1?'players/':'extra-refs/'
         const paths=[source+ref,file(51,'classic'),file(previous,'hq'),file(round,'hq')]
