@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
 import { detailLenses, districtLenses, sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
-import { calibrate3D, fitDetail3D, startSubjectPhoto3D, streetLens3D, subjectLens3D, visitingSubject3D } from '../../../../view/map3d/scene/renderer-registry';
+import { calibrate3D, fitDetail3D, startSubjectPhoto3D, startTrailPhoto3D, streetLens3D, subjectLens3D, visitingSubject3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
 
@@ -130,6 +130,18 @@ export function PreviewControls({ free }: { free: boolean }) {
             else setStatus(zh ? '请选中或对准较高的物品，并转到开阔的一侧。'
               : 'Select or centre a taller object and turn to an open side.');
           }}>{zh ? '门前近景' : 'Front detail'}</button>
+        <button type="button" data-testid="preview-trail" style={{ ...button, background: '#f5eacb' }}
+          title={zh ? '将路面、桥面或水边放在画面中心，从附近步行。对准水面时会找能看过去的干岸。'
+            : 'Centre a path, bridge or shoreline. Start walking nearby. Water picks a dry bank facing the spot.'}
+          onClick={() => {
+            if (!startTrailPhoto3D()) {
+              setStatus(zh ? '没有找到通畅的落脚点。请对准路面、桥中间或近岸水面。'
+                : 'No clear approach. Centre the path, middle of a bridge or water near shore.');
+              return;
+            }
+            setOpen(false);
+            setStatus('');
+          }}>{zh ? '从这里逛' : 'Walk here'}</button>
         <button type="button" data-testid="preview-photo" style={{ ...button, background: '#f5eacb' }}
           title={zh ? '选择建筑或摊位，转到入口一侧。将在附近可站立处进入第一人称，可继续步行。'
             : 'Select a building or stall and face its entrance. Start walking from a clear spot nearby.'}

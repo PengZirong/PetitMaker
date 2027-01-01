@@ -44,6 +44,8 @@ import { islandBounds } from '../camera/controls';
 import { SceneCamera, maxHeight } from '../camera/scene-camera';
 import { photoLanding, type PhotoLanding } from '../camera/photo-landing';
 import { frontLens, subjectLens, subjectVisible } from '../camera/subject-lens';
+import { trailLanding } from '../camera/trail-landing';
+import { roadLookup } from '../../../state/objects/object-index';
 import { streetLens } from '../camera/street-lens';
 import { SceneViews } from '../camera/scene-views';
 import type { SceneView } from '../../../state/display/scene-view';
@@ -680,10 +682,42 @@ export class MapRenderer3D implements ViewSettingsTarget {
     return !!(this.requestedPhoto || this.sceneViews?.guidedOrbit());
   }
 
+  /** Use the centre ray, even if the orbit pivot is behind a hillside.
+   * A real deck visible above the water wins before the riverbed. */
+  trailPhoto(): PhotoLanding | null {
+    if (this.sceneViews?.owns()) return null;
+    const rect = viewportRect(this.renderer.domElement);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.camera.updateMatrixWorld();
+    const rc = screenRay(this.camera, rect.left + rect.width / 2, rect.top + rect.height / 2, rect);
+    const { origin, direction } = rc.ray;
+    const state = this.meshState();
+    const ground = pickSurface(state, origin, direction);
+    if (!ground) return null;
+    const world = this.walk.world(), mesh = this.instances.pick(rc);
+    let hit = ground.point;
+    if (mesh && mesh.dist <= Math.hypot(hit.x - origin.x, hit.y - origin.y, hit.z - origin.z) + .05) {
+      const point = rc.ray.at(mesh.dist, new THREE.Vector3());
+      if (world.floorAt(point.x, point.z)?.deck) hit = { x: point.x, y: point.y, z: point.z };
+    }
+    const offset = mapCenterOffset(state.template.width, state.template.height);
+    const roads = roadLookup(state);
+    const bearing = Math.atan2(-direction.x, -direction.z);
+    return trailLanding(hit, { bearing, lens: this.sceneLens, aspect: this.camera.aspect }, world,
+      (x, z) => !!roads(Math.floor(x + offset.x), Math.floor(z + offset.z)));
+  }
+
+  enterTrailPhoto(enter: () => boolean): boolean {
+    return this.enterPhoto(this.trailPhoto(), enter);
+  }
+
+  enterSubjectPhoto(selected: string | undefined, enter: () => boolean): boolean {
+    return this.enterPhoto(this.subjectPhoto(selected), enter);
+  }
+
   /** Keep the request only during this synchronous store transaction. React
    * can deliver setSceneView before or after the change handler returns. */
-  enterSubjectPhoto(selected: string | undefined, enter: () => boolean): boolean {
-    const plan = this.subjectPhoto(selected);
+  private enterPhoto(plan: PhotoLanding | null, enter: () => boolean): boolean {
     if (!plan) return false;
     this.requestedPhoto = plan;
     try {

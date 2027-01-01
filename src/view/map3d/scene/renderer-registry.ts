@@ -76,13 +76,23 @@ export function visitingSubject3D(): boolean {
 }
 
 export function startSubjectPhoto3D(): boolean {
+  return startWalk('subject');
+}
+
+export function startTrailPhoto3D(): boolean {
+  return startWalk('trail');
+}
+
+function startWalk(source: 'subject' | 'trail'): boolean {
   const scene = liveMatchingScene(), state = useEditorStore.getState();
   if (!scene || state.sceneView !== 'free') return false;
-  const selected = singleSelection(state.selection);
-  return scene.enterSubjectPhoto(selected?.kind === 'object' ? selected.id : undefined, () => {
+  const enter = () => {
     state.setSceneView('photo');
     return useEditorStore.getState().sceneView === 'photo' && liveMatchingScene() === scene;
-  });
+  };
+  if (source === 'trail') return scene.enterTrailPhoto(enter);
+  const selected = singleSelection(state.selection);
+  return scene.enterSubjectPhoto(selected?.kind === 'object' ? selected.id : undefined, enter);
 }
 
 export function streetLens3D(): PreviewCamera | null {
