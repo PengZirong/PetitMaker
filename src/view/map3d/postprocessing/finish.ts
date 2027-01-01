@@ -2,6 +2,8 @@ import { SEA_Y } from '../geometry/coords';
 import * as THREE from 'three';
 import type { RenderProfile } from '../../../state/display/render-profile';
 
+const aoStrength = .54, contactStrength = .68;
+
 /** Piggyback on the existing linear resolve. Depth is sampled only in full-quality previews. */
 export class Finish {
   private active = false;
@@ -49,18 +51,22 @@ export class Finish {
             .replace('#include <opaque_fragment>', depth ? pass : colourPass);
         };
       } else {
-        if (copy.defines) delete copy.defines.DENSE_RESOLVE;
+        if (copy.defines) {
+          delete copy.defines.DENSE_RESOLVE;
+          delete copy.defines.FULL_OCCLUSION;
+        }
         delete (copy as Partial<THREE.MeshBasicMaterial>).customProgramCacheKey;
         delete (copy as Partial<THREE.MeshBasicMaterial>).onBeforeCompile;
       }
       this.active = active;
       copy.needsUpdate = true;
     }
-    if (active && copy.defines?.DENSE_RESOLVE !== !!profile?.ultra) {
-      copy.defines = { ...copy.defines, DENSE_RESOLVE: !!profile?.ultra };
+    const full = !!(depth && profile?.ao && profile.contact);
+    if (active && (copy.defines?.DENSE_RESOLVE !== !!profile?.ultra || copy.defines?.FULL_OCCLUSION !== full)) {
+      copy.defines = { ...copy.defines, DENSE_RESOLVE: !!profile?.ultra, FULL_OCCLUSION: full };
       copy.needsUpdate = true;
     }
-    if (profile) this.params.uFinish.value.set(profile.ao ? .54 : 0, profile.contact ? .68 : 0,
+    if (profile) this.params.uFinish.value.set(profile.ao ? aoStrength : 0, profile.contact ? contactStrength : 0,
       profile.bloom ? (profile.ultra ? .24 : .16) : 0, profile.exposure);
   }
 
@@ -115,6 +121,13 @@ diffuseColor *= uNative ? texelFetch(map,pixel,0) : textureLod(map,vMapUv,0.);
 `;
 
 const depthFunctions = /* glsl */ `
+// With both terms enabled the spiral weights depend only on the
+// compile-time ring. Keep partial presets on the live uniform pair.
+#ifdef FULL_OCCLUSION
+  const vec2 discStrength = vec2(${aoStrength},${contactStrength});
+#else
+  #define discStrength (uFinish.xy)
+#endif
 uniform highp sampler2D uD;
 uniform vec2 uPlane;
 uniform vec4 uSeaRay;
@@ -155,8 +168,8 @@ if (fadeAO > 0.) {
     // Ignore large jumps across foreground silhouettes and reject sloped planar surfaces.
     float plane = dot(slope,offsetPx);
     float occ = smoothstep(.028,.12,delta + clamp(plane,-.24,.24)) * (1. - smoothstep(.125,.375,abs(delta)));
-    float falloff = 1. - smoothstep(.29,1.09,ring);
-    shadow += fadeAO * occ * (uFinish.x * falloff + uFinish.y * (1.-ring));
+    const float falloff = 1. - smoothstep(.29,1.09,ring);
+    shadow += fadeAO * occ * (discStrength.x * falloff + discStrength.y * (1.-ring));
   `)}
 }
 ` : '';
@@ -220,7 +233,7 @@ if (z < 51.) {
   vec2 rise = max(left,-right);
   vec2 foot = smoothstep(vec2(.014),vec2(.084),min(rise,left-right))
             * (1.-smoothstep(vec2(.135),vec2(.31),rise));
-  contact = max(foot.x,foot.y)*solid*fadeAO*uFinish.y;
+  contact = max(foot.x,foot.y)*solid*fadeAO*discStrength.y;
 }
 float shadow = 0.;
 vec3 halo = vec3(0.);
@@ -241,7 +254,7 @@ ${resolveDisc(5)}
 // Project a constant world-space occluder through the active lens. Keep
 // the sky contribution slightly cooler in creases and under foliage.
 vec3 pigment = outgoingLight * (1. - vec3(1.03,.97,.84) * min(.70,1.13*shadow / float(taps) + .21*contact));
-pigment *= 1. - contour * uFinish.x * vec3(.42,.54,.59);
+pigment *= 1. - contour * discStrength.x * vec3(.42,.54,.59);
 outgoingLight = (pigment + halo * uFinish.z * (2./float(taps))) * uFinish.w;
 outgoingLight = daylightHighlights(outgoingLight);
 #include <opaque_fragment>

@@ -104,6 +104,31 @@ it('keeps the five and eight tap resolve variants on clamped target pixels', () 
   copy.dispose();
 });
 
+it('specialises the fixed occlusion pair without retaining it on partial profiles or Classic', () => {
+  const target = new THREE.WebGLRenderTarget(64, 32);
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  for (const ultra of [false, true]) {
+    for (const [ao, contact] of [[true,true], [true,false], [false,true], [false,false], [true,true]] as const) {
+      const profile = { ...defaultProfile, ao, contact, ultra };
+      finish.configure(profile);
+      expect(copy.defines?.FULL_OCCLUSION).toBe(ao && contact);
+      const version = copy.version;
+      finish.configure(profile);
+      expect(copy.version).toBe(version);
+      const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+      copy.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      const pair = shader.uniforms.uFinish!.value as THREE.Vector4;
+      expect([pair.x,pair.y]).toEqual([ao ? .54 : 0, contact ? .68 : 0]);
+      if (ao && contact) expect(shader.fragmentShader).toContain(`const vec2 discStrength = vec2(${pair.x},${pair.y});`);
+    }
+  }
+  finish.configure();
+  expect(copy.defines?.FULL_OCCLUSION).toBeUndefined();
+  target.dispose();
+  copy.dispose();
+});
+
 it('uses unfiltered centre texels at native scale and updates its ray and footprint on resize and zoom', () => {
   const target = new THREE.WebGLRenderTarget(1280, 720);
   const copy = new THREE.MeshBasicMaterial({ map: target.texture });
