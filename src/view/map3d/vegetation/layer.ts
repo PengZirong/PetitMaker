@@ -179,7 +179,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 37 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 38 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -203,7 +203,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
     if (catalog) shader.uniforms.uCrownSun = crownSun;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
-      ${catalog ? 'attribute vec3 aTreeLight;\nattribute vec3 aCrownAxis;\nuniform vec3 uCrownSun;\nuniform float uSnowDust;' : ''}
+      ${catalog ? 'attribute vec4 aTreeLight;\nattribute vec3 aCrownAxis;\nuniform vec3 uCrownSun;\nuniform float uSnowDust;' : ''}
       ${streams}
       attribute float aFlex;
       attribute vec3 aLeafPaint;
@@ -258,7 +258,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
       // Keep root lighting independent of the wind envelope.
       vFoliage = smoothstep(.0,${catalog ? '.02556' : '.015'},aFlex);
       ${catalog ? /* glsl */ `
-      vTreeLight = aTreeLight;
+      vTreeLight = aTreeLight.xyz;
       // Only the conifer family reads the alpha relief. All projection
       // changes are in rest space, separate from placement and wind.
       vLeafPaint.y = max(0.,aLeafPaint.y);
@@ -393,6 +393,27 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, meadowFocus }: Fol
         // sideLight is in [-.5,.5]. Keep the opening on the sunny
         // shoulder brighter. Scale the final gain including flutter.
         vLeafPaint.x -= .57*cleft*(.70-.60*sideLight)*(1.+vLeafPaint.x);
+        if (uSnowDust == 0. && aTreeLight.w < 1.) {
+          // One anchor per authored fan or blossom. Project the crown
+          // onto the upper branches in the direction of the local sun.
+          // A small rest-space offset softens the edges on broad shells.
+          vec3 code = floor(fract(aTreeLight.w*vec3(1.,256.,65536.))*256.);
+          vec3 cluster = (code-vec3(128.,0.,128.))/vec3(127.,255.,127.);
+          vec2 localSun = vec2(dot(instanceMatrix[0].xz,uCrownSun.xz),
+                               dot(instanceMatrix[2].xz,uCrownSun.xz));
+          vec2 ray = .8*cluster.xz + .12*position.xz + 1.35*(.76-cluster.y)*localSun;
+          // Two opposing forks, with orientation and imbalance tied to
+          // this planting. The same light crosses adjacent fan levels
+          // diagonally instead of following their horizontal seams.
+          vec2 forks = vec2(ray.x*ray.x-ray.y*ray.y,2.*ray.x*ray.y);
+          float split = dot(forks,opening+.20*localSun)+.22*(variant-.5)*ray.x;
+          float sunGap = smoothstep(-.11,.11,split);
+          // Preserve the brightest fan tips. Petals can lose light in
+          // the fork but cannot gain a second white highlight.
+          float lift = (1.-vTreeLight.y)*max(0.,.46-.88*max(0.,vLeafPaint.x));
+          float change = mix(-.50+.12*vTreeLight.y,lift,sunGap);
+          vLeafPaint.x += change*(1.+vLeafPaint.x);
+        }
       }
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
