@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## R106 树冠侧光与铺装对照
+
+[树冠局部](../../artifacts/PetitMaker-R106-canopy.png)展示异图实机与三版原尺寸裁片。[试拍图](../../artifacts/PetitMaker-R106-trials.png)单列两个未采用的方案。[滑动对照](../../artifacts/PetitMaker-R106-lens.html)保留庭院对照区与两处果园视角。 [逐景对照与复算](review-106.md)
+
 ## R105 原尺寸林下光斑与远岛
 
 [局部对照](../../artifacts/PetitMaker-R105-canopy.png)展示密林、果园和海滨的九个原尺寸裁片及异图玩家参考。[滑动对照](../../artifacts/PetitMaker-R105-lens.html)可查看庭院和果园的 Play 视角，已检查桌面与手机尺寸。 [逐景对照与复算](review-105.md)
