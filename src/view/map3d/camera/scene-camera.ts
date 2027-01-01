@@ -329,7 +329,9 @@ export class SceneCamera {
    *  user orbited to ("Use this view"), and io/storage/autosave persists what the user is looking at. While
    *  the intro fly-in is in flight it reports the resting frame instead (see reportedCameraAngle). */
   getCurrentAngle(): CameraAngle {
-    return reportedCameraAngle(this.camera.position, this.controls.target, this.introTo, this.introTarget, this.introActive);
+    const orbit = this.sceneViews?.guidedOrbit();
+    return reportedCameraAngle(orbit?.pos ?? this.camera.position, orbit?.tgt ?? this.controls.target,
+      this.introTo, this.introTarget, this.introActive);
   }
 
   /** The camera's place and the point it looks at in world terms, the resting frame's while the

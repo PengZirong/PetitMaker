@@ -71,6 +71,20 @@ export function subjectLens3D(framing: 'whole' | 'front' = 'whole'): PreviewCame
   return liveMatchingScene()?.subjectLens(selected?.kind === 'object' ? selected.id : undefined, framing) ?? null;
 }
 
+export function visitingSubject3D(): boolean {
+  return liveMatchingScene()?.visitingSubject() ?? false;
+}
+
+export function startSubjectPhoto3D(): boolean {
+  const scene = liveMatchingScene(), state = useEditorStore.getState();
+  if (!scene || state.sceneView !== 'free') return false;
+  const selected = singleSelection(state.selection);
+  return scene.enterSubjectPhoto(selected?.kind === 'object' ? selected.id : undefined, () => {
+    state.setSceneView('photo');
+    return useEditorStore.getState().sceneView === 'photo' && liveMatchingScene() === scene;
+  });
+}
+
 export function streetLens3D(): PreviewCamera | null {
   return liveMatchingScene()?.streetLens() ?? null;
 }

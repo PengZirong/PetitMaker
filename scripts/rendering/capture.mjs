@@ -680,6 +680,10 @@ for(const map of maps){
    writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))
    console.log('SOURCES',map,identical,surfaces.map(s=>[s.phase,s.errors.length,s.review.length]))
  }
+ if(closeViews&&process.env.CHECK_PHOTO==='1'){
+   const {capturePhoto}=await import('./audit-photo.mjs')
+   await capturePhoto({page,map,view,mode,sha,out,snapshot,inventory,saveFrame})
+ }
  if(closeViews&&process.env.CHECK_SUBJECT==='1'){
    const {captureSubject}=await import('./audit-subject.mjs')
    await captureSubject({page,map,view,mode,sha,out,snapshot,inventory,saveFrame})

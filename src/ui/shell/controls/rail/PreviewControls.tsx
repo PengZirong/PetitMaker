@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from 'react';
 import { useLocale } from '../../../../i18n/context';
 import { useEditorStore } from '../../../../state/store';
 import { detailLenses, districtLenses, sceneLenses, fitSquare, type PreviewCamera } from '../../../../state/display/preview-camera';
-import { calibrate3D, fitDetail3D, streetLens3D, subjectLens3D } from '../../../../view/map3d/scene/renderer-registry';
+import { calibrate3D, fitDetail3D, startSubjectPhoto3D, streetLens3D, subjectLens3D, visitingSubject3D } from '../../../../view/map3d/scene/renderer-registry';
 import { INK } from '../../../design/tokens';
 import { RAIL } from '../../units';
 
@@ -54,6 +54,7 @@ export function PreviewControls({ free }: { free: boolean }) {
   const [open, setOpen] = useState(false);
   const [heading, setHeading] = useState(true);
   const [status, setStatus] = useState('');
+  const visiting = useEditorStore(s => s.sceneView === 'photo') && visitingSubject3D();
   const title = zh ? '相机标定' : 'Calibrate camera';
   const apply = (lens: PreviewCamera | null, showBearing = false) => {
     if (!calibrate3D(lens)) {
@@ -73,6 +74,9 @@ export function PreviewControls({ free }: { free: boolean }) {
       <button type="button" aria-expanded={lab} style={{ ...button, ...plate, padding: '0 9px' }}
         onClick={() => { setOpen(false); setLab(!lab); }}>{zh ? '调试' : 'Lab'}</button>
       {lab && <PreviewLab zh={zh} />}
+      {visiting && <button type="button" data-testid="preview-photo-back"
+        style={{ ...button, ...plate, padding: '0 10px' }}
+        onClick={() => useEditorStore.getState().setSceneView('free')}>{zh ? '返回原视角' : 'Back to orbit'}</button>}
       {free && <button type="button" aria-label={title} title={title} aria-expanded={open}
         style={{ ...button, ...plate, padding: '0 10px' }} onClick={() => { setLab(false); setOpen(!open); }}>{zh ? '标定' : 'Lens'}</button>}
       {open && free && <form aria-label={title} onKeyDown={e => {
@@ -126,6 +130,18 @@ export function PreviewControls({ free }: { free: boolean }) {
             else setStatus(zh ? '请选中或对准较高的物品，并转到开阔的一侧。'
               : 'Select or centre a taller object and turn to an open side.');
           }}>{zh ? '门前近景' : 'Front detail'}</button>
+        <button type="button" data-testid="preview-photo" style={{ ...button, background: '#f5eacb' }}
+          title={zh ? '选择建筑或摊位，转到入口一侧。将在附近可站立处进入第一人称，可继续步行。'
+            : 'Select a building or stall and face its entrance. Start walking from a clear spot nearby.'}
+          onClick={() => {
+            if (!startSubjectPhoto3D()) {
+              setStatus(zh ? '未找到能看清主体的落脚点，请选中建筑或摊位后稍微转向。'
+                : 'No clear landing. Select a building or stall and turn slightly.');
+              return;
+            }
+            setOpen(false);
+            setStatus('');
+          }}>{zh ? '走到门前' : 'Walk up'}</button>
         <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
         <div role="status" style={{ fontSize: 12, marginBlock: 5 }}>{status}</div>
         <details>

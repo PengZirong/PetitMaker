@@ -1,0 +1,101 @@
+// Auxiliary walking shots only. Replay the exact pose in old editors using
+// their Photo view, including its own visibility, fade, shadows and lens.
+import assert from 'node:assert/strict'
+import {readFileSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+export async function capturePhoto({page,map,view,mode,sha,out,snapshot,inventory,saveFrame}){
+  assert.equal(view,{B:'detail86',E:'detail86',J:'detail87'}[map])
+  assert(['classic','hq'].includes(mode))
+  const shot='photo94',stem=map+'-'+shot+'-',archive=join(out,stem+mode)
+  const replay=process.env.PHOTO_SOURCE
+  const src=replay?JSON.parse(readFileSync(join(replay,stem+'classic.json'))):null
+  if(src)assert.deepEqual([src.map,src.view,src.mode],[map,shot,'classic'])
+  const proof=await page.evaluate(({map,replay})=>{
+    const s=liveScene(),state=store.getState()
+    if(state.sceneView!=='free'||s.sceneViews?.owns())throw Error('Photo probe needs a free camera')
+    const target={B:'B1',J:'J29',E:[...state.gridState.objects.values()].find(o=>o.catalogId==='building-pine-cabin')?.id}[map]
+    const object=state.gridState.objects.get(target)
+    if(!object)throw Error('Missing study object '+map)
+    const before={...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle()}
+    const samples=[]
+    let plan
+    if(!replay){
+      for(let i=0;i<3;i++){
+        const start=performance.now()
+        const result=s.subjectPhoto(target)
+        samples.push(performance.now()-start)
+        if(!result)throw Error('No clear approach to '+target)
+        if(i&&JSON.stringify(plan)!==JSON.stringify(result))throw Error('Landing drift')
+        plan=result
+      }
+      if(s.subjectPhoto('missing-photo-probe')!==null)throw Error('Missing model accepted')
+      if(s.enterSubjectPhoto(target,()=>false))throw Error('Rejected mode request accepted')
+      if(JSON.stringify({...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle()})!==JSON.stringify(before))throw Error('Query changed camera')
+      if(!s.enterSubjectPhoto(target,()=>{
+        state.setSceneView('photo')
+        return store.getState().sceneView==='photo'
+      }))throw Error('Walking view rejected')
+    }else{
+      if(replay.target!==target||replay.catalog!==object.catalogId)throw Error('Subject changed')
+      plan=replay.plan
+      state.setSceneView('photo')
+      s.setSceneView('photo')
+      const v=s.sceneViews
+      v.stand.copy(plan.at)
+      v.groundShown=plan.at.y
+      v.yaw=v.yawShown=plan.yaw
+      v.photoPitch=v.pitchShown=plan.pitch
+      v.tween=null
+    }
+    const v=s.sceneViews
+    v.tick(performance.now())
+    v.tick(performance.now()+1)
+    if(replay)s.controls.target.lerpVectors(s.camera.position,v.goal().look,.5)
+    if(v.view!=='photo'||v.tween||Math.abs(s.controls.getDistance()-6)>1e-7)throw Error('Not in the walking pose')
+    if(!replay&&JSON.stringify(s.getCurrentAngle())!==JSON.stringify(before.angle))throw Error('Saved orbit changed')
+    const {x,y,z}=plan.at
+    const floor=s.walk.world().standFresh(x,z)
+    if(!floor||Math.abs(floor.y-y)>1e-7||s.walk.roofed(x,z,y+1.1))throw Error('Invalid standing point')
+    const eye=s.camera.position
+    if(Math.hypot(eye.x-x,eye.z-z,eye.y-y-1.3)>1e-7)throw Error('Not at eye height')
+    return {target,catalog:object.catalogId,before,plan,queryMs:samples,active:{...s.cam.pose(),fov:s.camera.fov}}
+  },{map,replay:src?.photo})
+  const first=await snapshot(1),{png,...frame}=await snapshot(1)
+  assert(first.png===png,'Unstable photo')
+  assert.deepEqual(frame.replacements,[])
+  frame.inventory=await inventory()
+  const bytes=Buffer.from(png.split(',')[1],'base64')
+  const fixed=src??(mode==='hq'?JSON.parse(readFileSync(join(out,stem+'classic.json'))):null)
+  if(fixed){
+    for(const key of ['time','width','height','objects','fov','renderer','lite'])assert.deepEqual(frame[key],fixed[key],key)
+    for(const key of ['matrix','projection']){
+      assert.equal(frame[key].length,16)
+      assert.equal(fixed[key].length,16)
+      assert(frame[key].every((n,i)=>Math.abs(n-fixed[key][i])<1e-7),key+' drift')
+    }
+    assert.deepEqual(frame.inventory.counts,fixed.inventory.counts)
+  }
+  if(replay&&mode==='classic')assert(bytes.equals(readFileSync(join(replay,stem+'classic.png'))),'Classic pixels changed')
+  proof.restored=await page.evaluate(({before,replay})=>{
+    const s=liveScene()
+    store.getState().setSceneView('free')
+    s.setSceneView('free')
+    s.sceneViews.tick(performance.now()+5000)
+    if(s.sceneViews.owns())throw Error('Walking mode retained camera')
+    if(replay){
+      // An older camera normally recentres on its standing point.
+      s.camera.position.copy(before.eye)
+      s.controls.target.copy(before.target)
+      s.controls.update()
+    }
+    return {...s.cam.pose(),fov:s.camera.fov,angle:s.getCurrentAngle()}
+  },{before:proof.before,replay:!!replay})
+  const coords=p=>[p.fov,...Object.values(p.eye),...Object.values(p.target),...Object.values(p.angle)]
+  proof.error=Math.max(...coords(proof.before).map((v,i)=>Math.abs(v-coords(proof.restored)[i])))
+  assert(proof.error<1e-7,'Orbit restoration failed')
+  saveFrame(archive+'.png',bytes)
+  writeFileSync(archive+'.json',JSON.stringify({map,view:shot,mode,sha,source:src?.sha,photo:proof,
+    cut:{ms:first.times[0],calls:first.calls,triangles:first.triangles,identical:true},...frame},null,2))
+  console.log('PHOTO',map,mode,proof.target,proof.error,proof.queryMs)
+}

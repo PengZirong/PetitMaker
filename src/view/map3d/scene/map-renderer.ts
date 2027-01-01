@@ -38,10 +38,11 @@ import type { EditorEvents } from '../../../state/editing/events';
 import { leaseModelCaches } from '../models/cache-lease';
 import { loadMapModels } from '../models/registry';
 import type { PreviewCamera } from '../../../state/display/preview-camera';
-import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
+import type { CameraAngle, SeenView, WorldPoint } from '../../../state/display/view-camera';
 import { fenceJoins } from '../../../state/objects/fence-joins';
 import { islandBounds } from '../camera/controls';
 import { SceneCamera, maxHeight } from '../camera/scene-camera';
+import { photoLanding, type PhotoLanding } from '../camera/photo-landing';
 import { frontLens, subjectLens, subjectVisible } from '../camera/subject-lens';
 import { streetLens } from '../camera/street-lens';
 import { SceneViews } from '../camera/scene-views';
@@ -160,6 +161,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
    *  world they read. */
   private sceneViews: SceneViews | null = null;
   private sceneLens = 1;
+  private requestedPhoto?: PhotoLanding;
   private viewsMoved = false;
   private readonly walk = new SceneWalk({
     state: () => this.meshState(), drawn: (id) => this.instances.drawn(id), boundingBox: (id) => this.instances.boundingBox(id),
@@ -619,7 +621,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
 
   /** Frame a selected object or the visible mesh at screen centre. Read its actual geometry,
    * not the placement footprint, which need not include the eaves or the crown. */
-  subjectLens(selected?: string, framing: 'whole' | 'front' = 'whole'): PreviewCamera | null {
+  private subjectFrame(selected?: string) {
     if (this.sceneViews?.owns()) return null;
     const rect = viewportRect(this.renderer.domElement);
     if (rect.width <= 0 || rect.height <= 0) return null;
@@ -640,8 +642,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
     const yaw = Math.atan2(eye.x - target.x, eye.z - target.z) * 180 / Math.PI;
     const state = this.meshState(), ray = new THREE.Raycaster();
     const height = (x: number, z: number) => surfaceHeightAt(state, x, z);
-    const compose = framing === 'front' ? frontLens : subjectLens;
-    return compose(box, this.camera.aspect, yaw, height, (eye, aim) => {
+    const clear = (eye: WorldPoint, aim: WorldPoint): boolean => {
       if (this.walk.roofed(eye.x, eye.z, eye.y - .2)) return false;
       ray.ray.origin.copy(eye);
       return subjectVisible(box, aim, point => {
@@ -656,7 +657,42 @@ export class MapRenderer3D implements ViewSettingsTarget {
         }
         return hit ? 'subject' : 'open';
       });
-    });
+    };
+    return { box, yaw, height, clear };
+  }
+
+  subjectLens(selected?: string, framing: 'whole' | 'front' = 'whole'): PreviewCamera | null {
+    const frame = this.subjectFrame(selected);
+    if (!frame) return null;
+    const compose = framing === 'front' ? frontLens : subjectLens;
+    return compose(frame.box, this.camera.aspect, frame.yaw, frame.height, frame.clear);
+  }
+
+  subjectPhoto(selected?: string): PhotoLanding | null {
+    const frame = this.subjectFrame(selected);
+    if (!frame) return null;
+    const view = { aspect: this.camera.aspect, lens: this.sceneLens, azimuth: frame.yaw };
+    return photoLanding(frame.box, view, this.walk.world(), frame.clear);
+  }
+
+  /** The rail can remount when the editor hides its controls. */
+  visitingSubject(): boolean {
+    return !!(this.requestedPhoto || this.sceneViews?.guidedOrbit());
+  }
+
+  /** Keep the request only during this synchronous store transaction. React
+   * can deliver setSceneView before or after the change handler returns. */
+  enterSubjectPhoto(selected: string | undefined, enter: () => boolean): boolean {
+    const plan = this.subjectPhoto(selected);
+    if (!plan) return false;
+    this.requestedPhoto = plan;
+    try {
+      if (!enter()) return false;
+      this.setSceneView('photo');
+      return true;
+    } finally {
+      this.requestedPhoto = undefined;
+    }
   }
 
   /** A one-shot query against this map's current geometry. No per-frame camera work. */
@@ -689,7 +725,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Shows the map in `view`: the free view, or the photo, play or build view (`camera/scene-views.ts`). */
   setSceneView(view: SceneView): void {
     if (view !== 'free') this.sceneViews ??= this.buildSceneViews();
-    this.sceneViews?.setView(view);
+    this.sceneViews?.setView(view, this.requestedPhoto);
   }
 
   /** The walking views' lens, from half to double. */
