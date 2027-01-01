@@ -63,6 +63,9 @@ export default async function inspectSource({phase}) {
     textures[t.uuid] = {source:t.source?.uuid,version:t.version,...data,sha256:await digest(data)}
     return t.uuid
   })
+  // Collect the optional vertex table after all original texture and material
+  // promises settle. Preserve the original resource order for the R92 digest.
+  const grove = new Map()
   const material = memo(async m => {
     const slots = {}, uniforms = {}
     const fields = ['type','vertexColors','flatShading','side','shadowSide','transparent','opacity','alphaTest',
@@ -83,6 +86,10 @@ export default async function inspectSource({phase}) {
     const table = cached?.uniforms ?? m.uniforms ?? {}
     for (const [key,u] of Object.entries(table)) {
       const v = u?.value
+      if (key==='uGrove') {
+        grove.set(m,{texture:v,ready:table.uGroveReady?.value,program:cached?.currentProgram})
+        continue
+      }
       if (v?.isTexture) uniforms[key] = await texture(v)
       else if (Array.isArray(v) && v.some(x=>x?.isTexture)) {
         uniforms[key] = await Promise.all(v.map(x=>x?.isTexture ? texture(x) : null))
@@ -248,6 +255,51 @@ export default async function inspectSource({phase}) {
     if (geometries[id].sha256!==base.geometries[id]?.sha256) errors.push(id+': original buffer mutated')
   }))
   await Promise.all(jobs)
+  if (grove.size) await guard('grove',async()=>{
+    if (!hq) throw Error('Lighting table outside HQ')
+    const gl = s.renderer.getContext()
+    const encode = a => {
+      const bytes = new Uint8Array(a.buffer,a.byteOffset,a.byteLength)
+      let raw = ''
+      for (let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+      return btoa(raw)
+    }
+    const {width,height} = window.store.getState().gridState.template
+    const groups = {}, bindings = {}
+    const table = grove.values().next().value.texture
+    if (!table?.isDataTexture || table.name!=='catalog-crown-neighbours' || textures[table.uuid])
+      throw Error('Expected a separate crown DataTexture')
+    const id = await texture(table)
+    const owners = new Set()
+    for (const [key,{geo,mesh}] of s.instances.groups) if (key.startsWith('m:tree-')) {
+      owners.add(mesh)
+      const positions = geo.getAttribute('position')
+      groups[key] = {visible:mesh.visible,count:mesh.count,positions:encode(positions.array),
+        matrices:encode(mesh.instanceMatrix.array.subarray(0,16*mesh.count))}
+    }
+    // Check uses outside the object-layer groups too, including custom
+    // depth and distance passes not represented by the colour material.
+    s.scene.traverse(node=>{
+      for (const m of [...list(node.material),node.customDepthMaterial,node.customDistanceMaterial]) {
+        if (!m) continue
+        const props = s.renderer.properties
+        const uniforms = (props.has(m) && props.get(m)?.uniforms) || m.uniforms || {}
+        for (const [key,u] of Object.entries(uniforms)) {
+          if (key!=='uGrove' && !list(u?.value).includes(table)) continue
+          if (key!=='uGrove' || !owners.has(node) || !grove.has(m) || !list(node.material).includes(m))
+            throw Error('Unexpected crown binding '+node.name+' '+key)
+        }
+      }
+    })
+    for (const [m,{texture:t,ready,program}] of grove) {
+      if (t!==table || !program) throw Error('Missing or inconsistent crown binding')
+      const lines = shader => gl.getShaderSource(shader).split('\n').filter(line=>line.includes('uGrove')).map(line=>line.trim())
+      const vertex = lines(program.vertexShader), fragment = lines(program.fragmentShader)
+      bindings[m.uuid] = {ready,vertex,fragment,active:gl.getUniformLocation(program.program,'uGrove')!==null}
+      materials[m.uuid].uniforms.uGrove = id
+    }
+    result.grove = {width,height,groups,bindings,id,bytes:encode(table.image.data)}
+  })
   if (base && hq) {
     const palettes = new Map()
     for (const {role,palette} of Object.values(base.terrain)) {
@@ -269,6 +321,7 @@ export default async function inspectSource({phase}) {
   for (const [id,m] of Object.entries(materials)) {
     for (const [k,v] of Object.entries(m.uniforms)) {
       if (m.slots[k]===v || /ShadowMap$/.test(k)) continue
+      if (hq && k==='uGrove' && result.grove?.id===v && result.grove.bindings[id]) continue // separately checked
       if (hq && ['uCoast','uLattice','uLeafPaint','uCanopy'].includes(k)) allowed.push(id+': auxiliary '+k)
       else review.push(id+': check cached uniform '+k)
     }

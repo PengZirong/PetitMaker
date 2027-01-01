@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import {compare} from './verify-review.mjs'
 
 export async function verifyTrail95(root,pins,latest=95){
-  assert([95,96].includes(latest))
+  assert([95,96,97].includes(latest))
   const previous=latest-1
   const load=name=>readFileSync(join(root,'trials'+latest+'/probes/lens',name))
   const rows={}
@@ -25,9 +25,9 @@ export async function verifyTrail95(root,pins,latest=95){
       assert.deepEqual([shot.sha,shot.map,shot.view,shot.mode,shot.width,shot.height,shot.lite,shot.replacements,shot.cut.identical],
         [pins[round],key,'trail95-trail',mode,1280,720,false,[],true],stem)
       assert.equal(p.fromView,'trail')
-      // R96 reuses the verified R51 and R95 records. Both R95 and R96
+      // Reuse the verified Classic replay. R95 and later builds
       // independently determine the landing, only R51 needs a replay.
-      assert.equal(shot.scriptSha,round===96?pins[96]:pins[95])
+      assert.equal(shot.scriptSha,round>=95?pins[round]:pins[95])
       assert.equal(shot.source,round>=95?undefined:pins[95])
       assert.deepEqual([p.target,p.catalog,p.plan],[target,catalog,current.photo.plan])
       assert.deepEqual(p.before,p.restored,stem+' exit')

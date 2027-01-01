@@ -72,4 +72,36 @@ if(n===95 || n===96){
     })
   }
 }
+if(n===97){
+  const hash=data=>createHash('sha256').update(data).digest('hex')
+  const replaceByte=s=>{
+    const b=Buffer.from(s,'base64')
+    b[0]^=1
+    return b.toString('base64')
+  }
+  for(const [name,edit] of Object.entries({
+    envelope:({groups})=>{groups['m:tree-fir'].positions=replaceByte(groups['m:tree-fir'].positions)},
+    placement:({groups})=>{groups['m:tree-fir'].matrices=replaceByte(groups['m:tree-fir'].matrices)},
+    dimensions:g=>{g.height++},
+    // Forge consistent image and sampler digests. Only an independent
+    // reconstruction of the table can reject the changed texel itself.
+    texel:(g,t)=>{
+      g.bytes=replaceByte(g.bytes)
+      t.image.sha256=hash(Buffer.from(g.bytes,'base64'))
+    },
+    filtering:(_,t)=>{t.magFilter=1006},
+    fragment:({bindings})=>{Object.values(bindings)[0].fragment.push('uniform sampler2D uGrove;')},
+    binding:({id},_,hq)=>{
+      const key=Object.keys(hq.models).find(k=>!k.startsWith('m:tree-'))
+      hq.materials[hq.models[key].materials[0]].uniforms.uGrove=id
+    },
+  })){
+    challenge('grove '+name,sources,record=>{
+      const hq=record.surfaces[2],t=hq.textures[hq.grove.id]
+      edit(hq.grove,t,hq)
+      const {source,version,sha256,...settings}=t
+      t.sha256=hash(JSON.stringify(settings))
+    })
+  }
+}
 console.log(JSON.stringify({versions:original.versions,rejected}))

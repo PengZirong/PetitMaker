@@ -19,7 +19,10 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     assert.match(trial,/^[a-f0-9]{40}$/)
     if(control)assert.match(control,/^[a-f0-9]{40}$/)
     assert(['isolated','compact'].includes(folder))
-    assert(Number.isInteger(trialRef)&&trialRef>=51&&trialRef<n)
+    // A lighting ablation has no matching older release. Require a
+    // second standalone capture from its pinned checkout instead.
+    if(trialRef==='check')assert(control&&folder==='isolated')
+    else assert(Number.isInteger(trialRef)&&trialRef>=51&&trialRef<n)
   }else assert(!control)
   const rel=join(trial?folder:'',directory+(reverse?'-reverse':''))
   const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
@@ -57,8 +60,15 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
       const shot=read(stem)
       // Check the rollback against the exact historic image it should restore.
       // Compaction must reproduce the unmodified previous image.
-      const master='audit'+(trial&&i?trialRef:r)+'/'+lens+'hq'
+      const standalone=trial&&i&&trialRef==='check'
+      const master=(standalone?folder+'/check':'audit'+(trial&&i?trialRef:r))+'/'+lens+'hq'
       const f=read(master)
+      if(standalone){
+        assert.equal(f.sha,trial)
+        const baseline=read('audit'+(n-1)+'/'+lens+'hq')
+        assert.equal(baseline.sha,control)
+        for(const k of [...fields,'profile','map','view','mode','trees'])assert.deepEqual(f[k],baseline[k],master+' '+k)
+      }
       pinned.push(trial?(i?trial:control??f.sha):f.sha)
       assert.equal(shot.sha,pinned[i])
       for(const k of [...fields,'profile','map','view','mode','trees']){

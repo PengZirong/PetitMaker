@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs'
 import sharp from 'sharp'
 
 const end=Number(process.argv[2]??90)
-assert([90,91,92,93,94,95,96].includes(end))
+assert([90,91,92,93,94,95,96,97].includes(end))
 const crops=end>=95?[
   ['C-player',372,310,'密林　·　银杏扇叶'],
   ['C-medium',340,268,'密林　·　视线远处'],

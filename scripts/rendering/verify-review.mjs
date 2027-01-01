@@ -139,7 +139,7 @@ export async function verifyReview(root,{round,versions,orderHash,selection,repe
   const reverse=checkPairs(root,round,repeat,{count:8,reverse:true})
   const order=read('order')
   assert.equal(hash(load('order.json')),orderHash)
-  const windows=[95,96].includes(round)?{'C-player':[372,310],'C-medium':[340,268],'G-focus':[176,340],'I-medium':[0,280],'J-side':[504,320]}
+  const windows=[95,96,97].includes(round)?{'C-player':[372,310],'C-medium':[340,268],'G-focus':[176,340],'I-medium':[0,280],'J-side':[504,320]}
     :round===94?{'E-medium':[135,318],'F-medium':[442,44],'C-medium':[410,73],'J-focus':[785,49],'J-side':[504,320]}:capWindows
   const frames={},crops={},ground=[],scores={},timings={}
   for(const key of keyList){
