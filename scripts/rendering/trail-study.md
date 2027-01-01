@@ -19,6 +19,10 @@ CHECK_TRAIL=1 node scripts/rendering/capture.mjs /tmp/trail-current G detail92
 # Use the same capture runner. Identify the served editor's checkout separately.
 CHECK_TRAIL=1 TRAIL_SOURCE=/tmp/trail-current TRAIL_RENDERER_ROOT=/path/to/previous-checkout \
   EDITOR_URL=http://127.0.0.1:5174 node scripts/rendering/capture.mjs /tmp/trail-previous G detail92
+
+# R51 has Classic only. This mode is accepted exclusively on replay.
+MODES=classic CHECK_TRAIL=1 TRAIL_SOURCE=/tmp/trail-current TRAIL_RENDERER_ROOT=/path/to/r51-checkout \
+  EDITOR_URL=http://127.0.0.1:5175 node scripts/rendering/capture.mjs /tmp/trail-r51 G detail92
 ```
 
 A custom orbit can be used as a starting point with the dedicated `trail` view.

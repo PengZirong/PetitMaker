@@ -64,9 +64,12 @@ const details={
 }
 const trailPass=process.env.CHECK_TRAIL==='1'
 if(trailPass){
+ // R51 only supports Classic. Keep that exception confined to an
+ // explicit replay so the actual candidate still supplies both modes.
+ const classicReplay=process.env.TRAIL_SOURCE&&process.env.MODES==='classic'
  if(process.env.INTERLEAVE||process.env.VIDEO_SECONDS||process.env.CHECK_PHOTO||process.env.CHECK_SOURCE
    ||process.env.CLASSIC_VIEW||process.env.TOUR||['audit','study','waterline'].includes(views)
-   ||(process.env.MODES||'classic,hq')!=='classic,hq')throw Error('Use a separate classic,hq trail pass with explicit views')
+   ||(!classicReplay&&(process.env.MODES||'classic,hq')!=='classic,hq'))throw Error('Use a separate classic,hq trail pass or classic-only replay with explicit views')
  if(views==='trail')details.trail=(await import('./trail-view.mjs')).readTrailView()
  else if(process.env.TRAIL_VIEW_JSON)throw Error('Custom trail camera requires the dedicated trail view')
 }
