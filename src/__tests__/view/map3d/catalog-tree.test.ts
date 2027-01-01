@@ -646,6 +646,13 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(opening).toContain('min(1.,vBranch.w*(1.+response*sideLight))');
     expect(opening).not.toMatch(/uPlantTime|viewMatrix|vColor|transformed/);
     expect(shader.fragmentShader).not.toContain('uCrownSun');
+    const lateral = opening.slice(opening.indexOf('if (aLeafPaint.y < -.5 && uSnowDust')).split('}')[0];
+    expect(lateral).toContain('vTreeLight.y == 0. && vTreeLight.z == 0.');
+    expect(lateral).toContain('vec2(uCrownSun.z,-uCrownSun.x)');
+    expect(lateral).toContain('bend*vBranch.w*(1.-vBranch.w)');
+    expect(lateral).not.toMatch(/texture|gl_Position|vPlanes|vBranch\.xyz|vLeafPaint\.z\s*=/);
+    expect(shader.fragmentShader).not.toContain('float bend = vLeafPaint.z * aperture');
+
     return shader.uniforms.uCrownSun!;
   });
   for (const uniform of uniforms) expect(uniform.value).toEqual(new THREE.Vector3(-3,4,0).normalize());
@@ -757,4 +764,21 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   prior.dispose();
   stock.dispose();
   mesh.dispose();
+});
+
+it('keeps lateral sky exposure monotone and bounded on dry leaves', () => {
+  for (const opening of [0,.25,.5,.75,1]) {
+    for (const aperture of [0,.17,.34,1]) {
+      const bend = aperture * (1.84*opening-.92);
+      let previous = -1;
+      for (let i = 0; i <= 32; i++) {
+        const light = i / 32;
+        const result = light + bend*light*(1-light);
+        expect(result).toBeGreaterThan(previous);
+        expect(result).toBeLessThanOrEqual(1);
+        if (i === 0 || i === 32 || aperture === 0) expect(result).toBe(light);
+        previous = result;
+      }
+    }
+  }
 });

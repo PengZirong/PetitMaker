@@ -181,7 +181,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 49 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 50 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -436,6 +436,24 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           vTreeLight.x *= 1.-.48*blocked;
           vBranch.w *= 1.-.36*blocked;
           vLeafPaint.x -= .30*blocked*(1.+vLeafPaint.x);
+        }
+        // Open one shoulder of a dry fan towards the lateral sky. Both
+        // axes rotate with the planting, so orbit and wind cannot move
+        // this lobe across the leaves. Keep needles and fruit unchanged.
+        if (aLeafPaint.y < -.5 && uSnowDust == 0. && vLeafPaint.z > 0. &&
+            vTreeLight.y == 0. && vTreeLight.z == 0.) {
+          float flank = dot(bough,vec2(uCrownSun.z,-uCrownSun.x));
+          float opening = smoothstep(-.65,.65,flank + 1.18*gapLight);
+          // Folded orchard leaves face the next tier. Preserve their
+          // shaded lower edge and limit the fill on upward-facing caps.
+          float fan = step(-1.5,aLeafPaint.y);
+          float sky = smoothstep(-.28,.42,aCrownAxis.y);
+          float aperture = mix(.34*sky,1.,fan);
+          float bend = vLeafPaint.z * aperture * (1.84*opening-.92);
+          vBranch.w += bend*vBranch.w*(1.-vBranch.w);
+          float gain = mix(-.39,.35-.29*vBranch.w,opening);
+          float lip = (1.-fan)*(.18+.30*(1.-sky))*(1.-opening);
+          vLeafPaint.x += vLeafPaint.z * (aperture*gain-lip) * (1.+vLeafPaint.x);
         }
       }
       ${broadleaf ? /* glsl */ `
