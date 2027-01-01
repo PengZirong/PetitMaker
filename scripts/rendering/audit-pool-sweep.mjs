@@ -6,6 +6,8 @@ import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {Matrix4,Vector3} from 'three'
 
+const end=Number(process.argv[2]??89)
+assert([89,90].includes(end))
 const read=stem=>JSON.parse(readFileSync(stem+'.json'))
 const root='artifacts/visual-regression/audit'
 const rects={
@@ -48,7 +50,7 @@ function track(video,frames,points){
 const result={}
 for(const [key,boxes] of Object.entries(rects)){
   let previous
-  result[key]=[88,89].map(version=>{
+  result[key]=[end-1,end].map(version=>{
     const stem=root+version+'/'+key+'-medium-hq'
     const meta=read(stem),{sha,frames,width,height,fps}=read(stem+'-video')
     assert.deepEqual([width,height,fps,frames.length,sha],[w,h,4,8,meta.sha])

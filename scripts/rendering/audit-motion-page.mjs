@@ -13,7 +13,7 @@ assert(input&&output&&resolve(input)!==resolve(output),'Expected two different p
 const data=JSON.parse(readFileSync(input,'utf8'))
 const {trial,release}=data.study??{trial:data}
 const round=data.round??86
-assert([86,87,88,89].includes(round))
+assert([86,87,88,89,90].includes(round))
 assert(trial||release)
 if(round>=87)assert(release&&!trial)
 const names={A:'河谷',B:'庭院',C:'密林',D:'海岸',E:'阶地住宅',F:'大型街区',G:'果园步道',H:'池畔聚落',I:'林间营地',J:'花市广场',K:'溪谷栈桥',L:'海滨花街'}

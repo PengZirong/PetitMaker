@@ -18,9 +18,9 @@ export function checkMotion86({vis,rgba},options={}){
   const sha86='bf9a4602f89f4d5c1552e91e83e7203c5c4e3e01'
   if(stableRange)assert(range&&!trial)
   const sha87='371dedf9f50b8a67626f240506c228695d1d95dd'
-  const released={84:sha84,85:sha85,86:sha86,87:sha87,88:'4072bc5a67591e7d583a057946e659d2ce2dfbe8'}
+  const released={84:sha84,85:sha85,86:sha86,87:sha87,88:'4072bc5a67591e7d583a057946e659d2ce2dfbe8',89:'2f3b0ee6323f8c263239f15f5e7473fe949009ca'}
   const end=stableRange?round:range?87:86
-  if(stableRange)assert([88,89].includes(end))
+  if(stableRange)assert([88,89,90].includes(end))
   const ids=[end-1,end],shas=[released[end-1],revision],steps=[.25,.25,.25,.25,-.25,-.25,-.25,-.25]
   assert.match(revision,/^[0-9a-f]{40}$/)
   assert.notEqual(revision,shas[0])
