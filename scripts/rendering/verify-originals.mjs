@@ -1,5 +1,6 @@
 // Verify a pair of captures against the original twelve fixed maps. No WebGL
 // or package install is required. root points to visual-regression, not artifacts.
+import {latestReview} from './review-range.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -7,7 +8,7 @@ import {checkCrownStreams,crownProof95} from './verify-crown95.mjs'
 import {verifyGrove97} from './verify-grove97.mjs'
 import { join } from 'node:path'
 
-const hasGrove=r=>r>=97&&r<=101
+const hasGrove=r=>r>=97&&r<=latestReview
 const scenes='ABCDEFGHIJKL'
 const original='e2a582f64681765fe6d34721b9de4ef37b0a43ae'
 const digest=data=>createHash('sha256').update(data).digest('hex')

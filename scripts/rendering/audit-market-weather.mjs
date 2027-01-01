@@ -1,5 +1,6 @@
 // Daylight isolation. Compare decoded RGB in the same protected
 // rectangles used for the regular market and ground audits, in five modes.
+import {latestReview} from './review-range.mjs'
 import sharp from 'sharp'
 import {readFileSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -22,7 +23,7 @@ for(const mode of ['night','sunset','snow','ungraded','hq']){
  assert.deepEqual([a.mode,a.map,a.view,a.width,a.height],[mode,'J','focus',1280,720])
  assert.deepEqual(meta.map(m=>m.sha),revisions)
  for(const k of ['matrix','projection','renderer','time','mode','width','height','objects','profile','calls'])assert.deepEqual(a[k],b[k])
- if(last>=85&&last<=101){
+ if(last>=85&&last<=latestReview){
    for(const [i,f] of meta.entries()){
      const ref=JSON.parse(readFileSync(visual+'/audit'+rounds[i]+'/J-focus-hq.json'))
      assert.equal(f.mode,mode)
@@ -68,7 +69,7 @@ for(const mode of ['night','sunset','snow','ungraded','hq']){
  }
  const row={mode,hashes,total:count(0,0,a.width,a.height),door:count(880,105,998,166),counter:count(884,308,944,353),sign:count(490,292,550,311),garden:count(360,606,791,677),
    cross:count(120,424,950,489),junction:count(480,535,715,687)}
- if(last>=85&&last<=101){
+ if(last>=85&&last<=latestReview){
    if(last>=100)assert.equal(row.door,0,mode+' door')
    for(const field of ['cross','junction','garden','sign','counter'])assert.equal(row[field],0,mode+' '+field)
  }

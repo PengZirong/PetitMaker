@@ -1,5 +1,6 @@
 // These mutations are in memory only. Require an unmodified replay to pass
 // first, then check that each specific edit was actually reached and rejected.
+import {latestReview} from './review-range.mjs'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
@@ -72,7 +73,7 @@ if(n===95 || n===96){
     })
   }
 }
-if(n>=97&&n<=101){
+if(n>=97&&n<=latestReview){
   const hash=data=>createHash('sha256').update(data).digest('hex')
   const replaceByte=s=>{
     const b=Buffer.from(s,'base64')

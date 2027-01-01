@@ -2,12 +2,13 @@
 // Then run from the repository root: node scripts/rendering/check-street-production.mjs > /tmp/prod87 2>&1
 // Expect 20 original lens lines, four quality checks, lens restored, and STREET87_COMPLETE.
 // Playwright opens a fresh ephemeral context. No imported map, saved profile or external account.
+import {latestReview} from './review-range.mjs'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 const round=Number(process.env.PROD_ROUND??87)
-assert(Number.isInteger(round)&&round>=87&&round<=101)
+assert(Number.isInteger(round)&&round>=87&&round<=latestReview)
 const root='artifacts/production'+round
 fs.mkdirSync(root,{recursive:true})
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--enable-unsafe-swiftshader']})

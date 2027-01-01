@@ -1,0 +1,35 @@
+{
+  "G": {
+    "source": "G.json",
+    "ref": "P10",
+    "viewport": {"width":1280, "height":720},
+    "stand": [-26.2, 0.08, -9.8],
+    "entryAzimuth": -21,
+    "yawDegrees": 6,
+    "ride": 0.22,
+    "lens": 1.24,
+    "anchors": {"G171":[-29,0.08,-9.5], "G175":[-23,0.08,-9.5]}
+  },
+  "G-wide": {
+    "source": "G.json",
+    "ref": "P10",
+    "viewport": {"width":1280, "height":720},
+    "stand": [-26.67, 0.08, -11.30],
+    "entryAzimuth": -174,
+    "yawDegrees": 6,
+    "ride": 0.60,
+    "lens": 0.70,
+    "anchors": {"G171":[-29,0.08,-9.5], "G175":[-23,0.08,-9.5]}
+  },
+  "B": {
+    "source": "B.json",
+    "ref": "P7",
+    "viewport": {"width":1032, "height":793},
+    "stand": [-25.8, 0.08, -20.45],
+    "entryAzimuth": 0,
+    "yawDegrees": -5,
+    "ride": 0.51,
+    "lens": 1.4,
+    "anchors": {"B1":[-26,0.08,-26]}
+  }
+}
