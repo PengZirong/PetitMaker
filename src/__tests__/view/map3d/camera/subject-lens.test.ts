@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
-import { subjectLens, subjectVisible } from '../../../../view/map3d/camera/subject-lens';
+import { frontLens, subjectLens, subjectVisible } from '../../../../view/map3d/camera/subject-lens';
 import { SceneCamera } from '../../../../view/map3d/camera/scene-camera';
 import { closestOrbitDistance } from '../../../../view/map3d/camera/camera-pose';
 import { towardCamera } from '../../../../view/map3d/geometry/walk/scene-view-rules';
@@ -114,4 +114,54 @@ it('remembers the requested tilt when restoring a camera lifted over a bank', ()
   } finally {
     cam.dispose();
   }
+});
+
+it('puts the near face at standing height, keeps orbit constraints and restores the original camera', () => {
+  const house = { min: { x: 4, y: 1, z: -4 }, max: { x: 9, y: 5.5, z: 1 } };
+  for (const aspect of [16 / 9, .6]) {
+    const cam = new SceneCamera(aspect, document.createElement('div'), {
+      requestRender() {}, viewportChanged() {}, template() { throw Error('No pan expected'); },
+      viewHeight: () => 720, groundAt: flat,
+    });
+    try {
+      cam.frame({ halfX: 50, halfZ: 40, maxY: 3 });
+      cam.beginIntro(false);
+      const before = cam.pose(), fov = cam.camera.fov;
+      const lens = frontLens(house, aspect, 0, flat, () => true)!;
+      expect(lens.azimuth).toBe(0);
+      expect(lens.pitch).toBeLessThan(20);
+      expect(lens.distance).toBeGreaterThanOrEqual(closestOrbitDistance(lens.fov, aspect));
+      expect(cam.calibrate(lens)).toBe(true);
+      expect(cam.keepAboveGround()).toBe(false);
+      cam.camera.updateMatrixWorld();
+      const centre = new THREE.Vector3(6.5, 2.3, 1).project(cam.camera);
+      expect(centre.x).toBeCloseTo(0, 7);
+      expect(centre.y).toBeCloseTo(0, 7);
+      expect(cam.camera.position.z - house.max.z).toBeGreaterThan(3);
+      expect(cam.calibrate(null)).toBe(true);
+      expect(cam.camera.fov).toBe(fov);
+      expect(cam.controls.target.distanceTo(before.target)).toBeLessThan(1e-8);
+      expect(cam.camera.position.distanceTo(before.eye)).toBeLessThan(1e-8);
+    } finally {
+      cam.dispose();
+    }
+  }
+});
+
+it('looks at the chosen side of a stall and never forces an obstructed front view', () => {
+  const lens = frontLens(stall, 1.6, 90, flat, (eye, aim) => {
+    expect(eye.x).toBeGreaterThan(stall.max.x + 3);
+    expect(aim.y).toBeGreaterThan(0);
+    expect(aim.y).toBeLessThan(stall.max.y / 2);
+    return true;
+  })!;
+  expect(lens.azimuth).toBe(90);
+  let probes = 0;
+  const blocked = () => { probes++; return false; };
+  expect(frontLens(stall, 1.6, 0, flat, blocked)).toBeNull();
+  expect(probes).toBe(6);
+  expect(frontLens(stall, 1.6, 0, () => 6, () => true)).toBeNull();
+  expect(frontLens(stall, 0, 0, flat, () => true)).toBeNull();
+  expect(frontLens(stall, 1, NaN, flat, () => true)).toBeNull();
+  expect(frontLens({ ...stall, max: { ...stall.max, y: .5 } }, 1, 0, flat, () => true)).toBeNull();
 });

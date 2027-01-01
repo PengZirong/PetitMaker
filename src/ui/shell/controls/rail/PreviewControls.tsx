@@ -116,6 +116,15 @@ export function PreviewControls({ free }: { free: boolean }) {
             else setStatus(zh ? '请选择一件较高的物品，或将它对准画心后转向重试。'
               : 'Select a taller object, or centre it and try another bearing.');
           }}>{zh ? '主体特写' : 'Frame object'}</button>
+        <button type="button" data-testid="preview-front" style={{ ...button, background: '#f5eacb' }}
+          title={zh ? '选中或对准建筑或摊位，转到入口一侧。近看门面时屋顶可能出框。'
+            : 'Select or centre a building or stall, then turn towards the entrance. The roof may be cropped.'}
+          onClick={() => {
+            const lens = subjectLens3D('front');
+            if (lens) apply(lens, true);
+            else setStatus(zh ? '请选中或对准较高的物品，并转到开阔的一侧。'
+              : 'Select or centre a taller object and turn to an open side.');
+          }}>{zh ? '门前近景' : 'Front detail'}</button>
         <button type="button" style={button} onClick={() => apply(null)}>{zh ? '还原镜头' : 'Restore'}</button>
         <div role="status" style={{ fontSize: 12, marginBlock: 5 }}>{status}</div>
         <details>

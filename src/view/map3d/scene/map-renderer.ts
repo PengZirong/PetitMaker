@@ -42,7 +42,7 @@ import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
 import { fenceJoins } from '../../../state/objects/fence-joins';
 import { islandBounds } from '../camera/controls';
 import { SceneCamera, maxHeight } from '../camera/scene-camera';
-import { subjectLens, subjectVisible } from '../camera/subject-lens';
+import { frontLens, subjectLens, subjectVisible } from '../camera/subject-lens';
 import { streetLens } from '../camera/street-lens';
 import { SceneViews } from '../camera/scene-views';
 import type { SceneView } from '../../../state/display/scene-view';
@@ -619,7 +619,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
 
   /** Frame a selected object or the visible mesh at screen centre. Read its actual geometry,
    * not the placement footprint, which need not include the eaves or the crown. */
-  subjectLens(selected?: string): PreviewCamera | null {
+  subjectLens(selected?: string, framing: 'whole' | 'front' = 'whole'): PreviewCamera | null {
     if (this.sceneViews?.owns()) return null;
     const rect = viewportRect(this.renderer.domElement);
     if (rect.width <= 0 || rect.height <= 0) return null;
@@ -640,7 +640,8 @@ export class MapRenderer3D implements ViewSettingsTarget {
     const yaw = Math.atan2(eye.x - target.x, eye.z - target.z) * 180 / Math.PI;
     const state = this.meshState(), ray = new THREE.Raycaster();
     const height = (x: number, z: number) => surfaceHeightAt(state, x, z);
-    return subjectLens(box, this.camera.aspect, yaw, height, (eye, aim) => {
+    const compose = framing === 'front' ? frontLens : subjectLens;
+    return compose(box, this.camera.aspect, yaw, height, (eye, aim) => {
       if (this.walk.roofed(eye.x, eye.z, eye.y - .2)) return false;
       ray.ray.origin.copy(eye);
       return subjectVisible(box, aim, point => {

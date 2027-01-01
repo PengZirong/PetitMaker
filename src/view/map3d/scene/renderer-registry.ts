@@ -66,9 +66,9 @@ export function set3DCamera(angle: CameraAngle): void {
   if (state) parkCamera(state, 'view3d', angle);
 }
 
-export function subjectLens3D(): PreviewCamera | null {
+export function subjectLens3D(framing: 'whole' | 'front' = 'whole'): PreviewCamera | null {
   const selected = singleSelection(useEditorStore.getState().selection);
-  return liveMatchingScene()?.subjectLens(selected?.kind === 'object' ? selected.id : undefined) ?? null;
+  return liveMatchingScene()?.subjectLens(selected?.kind === 'object' ? selected.id : undefined, framing) ?? null;
 }
 
 export function streetLens3D(): PreviewCamera | null {
