@@ -95,6 +95,35 @@ it('keeps nine original unpacked reads and four independent tile loads', () => {
   expect(sun).toContain('NUM_DIR_LIGHT_SHADOWS == 1 && NUM_SPOT_LIGHT_SHADOWS == 0');
 });
 
+it('selects the exact nine depth lanes for all four shadow centre parities', () => {
+  const shader = filterSun(THREE.ShaderChunk.shadowmap_pars_fragment);
+  const tile = shader.split('if (uTilesReady) {')[1]!.split('} else')[0]!;
+  expect(tile).toContain('bvec3 east = bvec3((cell.x & 1) == 1);');
+  expect(tile).toContain('bvec3 south = bvec3((cell.y & 1) == 1);');
+  expect(tile).not.toMatch(/\?|ivec3 col|ivec3 row/);
+  // Number a 4x4 patch in raster order. Read the actual swizzles from
+  // the shader so an accidental x/y swap cannot pass a separate CPU copy.
+  const taps: Record<string, number[]> = {
+    nw:[0,1,4,5], ne:[2,3,6,7], sw:[8,9,12,13], se:[10,11,14,15],
+  };
+  const unpack = (expr: string) => expr.split(',').flatMap(term => {
+    const [key, channels] = term.split('.');
+    return [...channels!].map(c => taps[key!]!['xyzw'.indexOf(c)]);
+  });
+  const rows = [...tile.matchAll(/vec3 r(\d) = mix\(vec3\(([^)]+)\), vec3\(([^)]+)\), east\);/g)];
+  const kernel = [...tile.matchAll(/mix\(r(\d),r(\d),south\)/g)];
+  expect(rows).toHaveLength(4);
+  expect(kernel).toHaveLength(3);
+  for (const x of [0,1]) for (const y of [0,1]) {
+    const lanes = rows.map((row,i) => {
+      expect(row[1]).toBe(String(i));
+      return unpack(row[2+x]!);
+    });
+    expect(kernel.flatMap(row => lanes[Number(row[1+y])])).toEqual(
+      [0,1,2,4,5,6,8,9,10].map(i => i+x+4*y));
+  }
+});
+
 it('covers odd and even tap centres including UV 0 and 1 without reading outside the target', () => {
   for (const n of [1,2,3,8,2048]) {
     const clamp = (p: number) => Math.max(0, Math.min(n-1,p));

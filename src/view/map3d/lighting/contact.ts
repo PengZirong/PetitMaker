@@ -90,6 +90,11 @@ function sillFrame(geometry: THREE.BufferGeometry, steps: boolean): THREE.Matrix
 /** Contact is a small translucent footprint, depth-tested like the actual object.
  * Reuse visible transforms, including hidden slots. No additional picking surfaces. */
 export class ContactLayer {
+  // The catalog permits one player villa. Reuse the fitted, moving sill
+  // as a world-to-receiver frame for light on the existing road surface.
+  // A zero bottom-right coefficient means there is no active receiver.
+  readonly roadToPorch = new THREE.Matrix4().multiplyScalar(0);
+
   // A footprint type cannot be inferred from scale: short bridges and broad
   // trees may have identical transforms, but need different shadow rolloffs.
   private readonly kind = new THREE.InstancedBufferAttribute(new Float32Array(1024), 1)
@@ -381,6 +386,7 @@ export class ContactLayer {
     const mesh = this.shadows;
     const [x,y,z] = daylight.direction;
     mesh.count = 0;
+    this.roadToPorch.elements[15] = 0;
     if (!enabled) return;
     this.focus.value.copy(focus);
     let fringes = 0;
@@ -479,6 +485,7 @@ export class ContactLayer {
           this.world.elements[13] += ROAD_DECAL_LIFT + .006 - (steps ? SPAN_DECK_CLEARANCE : 0);
           mesh.setMatrixAt(mesh.count++,this.world);
           if (steps) continue;
+          if (!night) this.roadToPorch.copy(this.world).invert();
           group.mesh.getMatrixAt(i, this.world);
         }
         if (cabin && group.mesh.geometry.userData.cabinLanding && mesh.count + 1 < mesh.instanceMatrix.count) {

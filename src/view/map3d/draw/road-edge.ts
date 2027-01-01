@@ -1,5 +1,5 @@
 import { bindSunTiles } from '../lighting/sun-tiles';
-import type { Material } from 'three';
+import { Matrix4, type IUniform, type Material } from 'three';
 import type { RoadMaterialPattern } from '../../../config/catalog/road-material';
 
 type Finish = 'garden' | 'earth' | 'cobble';
@@ -50,10 +50,42 @@ const catalogEdge = (finish: Finish) => /* glsl */ `
   }
 `;
 
+// Share the plain road program, with no spill on user art, prints, ghosts
+// or maps with no active villa. Lambert already interpolates the view point.
+const noPorch = { value: new Matrix4().multiplyScalar(0) };
+const porchLight = /* glsl */ `
+  #if defined(USE_MAP) && defined(USE_COLOR_ALPHA) && NUM_DIR_LIGHTS > 0
+  if (uRoadPorch[3].w > .5 && directionalLights[0].color.g > 2.20) {
+    vec3 point = cameraPosition - vViewPosition * mat3(viewMatrix);
+    vec3 q = (uRoadPorch * vec4(point,1.)).xyz;
+    // The sill contact spans .48 cells, with the step ends at ±.465
+    // in its local X. Only illuminate the outside, on the same level.
+    float run = -.48*q.z;
+    if (abs(q.y) < .025 && run > 0. && run < 3.6 && abs(q.x) < .465) {
+      float nearSill = smoothstep(0.,.07,run);
+      float surround = (1.-smoothstep(.30,.465,abs(q.x))) *
+                       (1.-smoothstep(.25,3.6,run)) * nearSill;
+      // The sides of the portico cut skylight. Shade the exposed edge
+      // of the stones a little more without modifying feather or ink.
+      float aperture = 1.-smoothstep(.0,.31,abs(q.x));
+      float shoulder = 1.-smoothstep(.35,1.,vColor.a);
+      outgoingLight *= 1.-surround*(.22*(1.-aperture)+.25*shoulder);
+      // The entrance throws its warmest light just beyond the last
+      // slab. Keep the dark mortar and leave headroom on pale stones.
+      float pool = max(0.,1.-12.*q.x*q.x);
+      float flux = .64*surround*pool*pool/(1.+1.3*run*run);
+      outgoingLight += diffuseColor.rgb * vec3(1.,.48,.115) * flux *
+                       clamp(1.-outgoingLight.r,0.,1.);
+    }
+  }
+  #endif
+`;
+
 /** The stock feather is the same smoothstep in both modes. In HQ the
  * sampled ink opacity stays outside it, so a translucent surface print
  * keeps its authored alpha. Only the optional remodel perturbs coverage. */
-export function softenRoadEdge(material: Material, preview = false, stock?: Finish, clock = { value: 0 }, remodel = false): void {
+export function softenRoadEdge(material: Material, preview = false, stock?: Finish, clock = { value: 0 },
+  { remodel = false, porch }: { remodel?: boolean; porch?: IUniform<Matrix4> } = {}): void {
   const finish = remodel ? stock : undefined;
   material.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer, preview);
@@ -61,6 +93,7 @@ export function softenRoadEdge(material: Material, preview = false, stock?: Fini
     // to a cached program. Keep the same clock through Classic even
     // though only the preview shader declares and reads this uniform.
     shader.uniforms.uRoadTime = clock;
+    shader.uniforms.uRoadPorch = stock && porch ? porch : noPorch;
     if (!preview) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
@@ -74,6 +107,10 @@ export function softenRoadEdge(material: Material, preview = false, stock?: Fini
         .replace('#include <common>', '#include <common>\n' + varyings)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadPoint = (modelMatrix * vec4(transformed, 1.)).xz;\n');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varyings + field);
+    }
+    if (!finish) {
+      shader.fragmentShader = 'uniform mat4 uRoadPorch;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', porchLight + '#include <opaque_fragment>');
     }
     shader.fragmentShader = '#define HQ_SUN 1\n#define CLOUD_TIME uRoadTime\nuniform float uRoadTime;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `

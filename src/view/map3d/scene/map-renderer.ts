@@ -540,6 +540,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.contacts?.setBreeze(this.streamTime.value, wind && this.profile.trees, wind);
     this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
       this.profile.environment === 'night');
+    if (this.contacts) {
+      this.roads.setPorch(this.profile.grade && this.profile.environment === 'day'
+        ? this.contacts.roadToPorch : undefined);
+    }
     if (this.vegetation) {
       const options = this.vegetationOptions;
       const distance = this.controls.getDistance();

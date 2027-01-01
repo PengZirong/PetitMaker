@@ -7,6 +7,8 @@ import { OFF_MAP_ZONE } from '../../../core/game/zones';
 import { visibilityView } from '../../../view/map3d/geometry/terrain/visibility-view';
 import { buildChunkTerrain } from '../../../view/map3d/geometry/terrain/terrain-geometry';
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
+import { CAP_RADIUS } from '../../../view/map3d/geometry/terrain/rounded-cap';
+import { terraceFace } from '../../../view/map3d/draw/terrace-material';
 import { groundControls } from '../../../view/map3d/draw/ground-material';
 import { previewMaterial } from '../../../view/map3d/draw/preview-material';
 import { weather } from '../../../view/map3d/atmosphere/weather';
@@ -352,6 +354,26 @@ describe('terrain preview', () => {
     layer.setPreview(false, { value: 0 });
     expect(compile()).toEqual(classic);
     layer.dispose();
+  });
+
+  it('keeps both grass margins attached while exposing the centre of a raised bank', () => {
+    // Each signed field occupies [-.5,.5]. Test all simultaneous extrema
+    // of the actual shader gains, including the isolated sprigs at the foot.
+    const source = terraceFace.replace(/\/\/[^\n]*|\s+/g,'');
+    const band = /floatsod=([.\d]+)\+([.\d]+)\*\(landPatch-\.5\)\*uLand.y\+([.\d]+)\*roots\+([.\d]+)\*blade\+([.\d]+)\*scallop.x;/.exec(source)!;
+    const foot = /floattipsY=([.\d]+)\+([.\d]+)\*\(grain-\.5\)\*wallDetail\+([.\d]+)\*\(fleck-\.5\)\*hairs-([.\d]+)\*roots\+([.\d]+)\*scallop.y\+([.\d]+)\*sprig;/.exec(source)!;
+    const extrema = (coefficients: RegExpExecArray, sprig = false) => {
+      const [mid, a, b, c, e, shoot = 0] = coefficients.slice(1).map(Number);
+      const span = .5 * (a! + b! + c! + e!);
+      return { min: mid! - span, max: mid! + span + (sprig ? shoot : 0) };
+    };
+    const crest = extrema(band), landing = extrema(foot,true);
+    expect(crest.min).toBeGreaterThan(CAP_RADIUS);
+    expect(landing.min).toBeGreaterThan(0);
+    expect(landing.max).toBeLessThan(.12);
+    expect(1 - crest.max - landing.max).toBeGreaterThan(.55);
+    expect(source).toContain('floatlanding=vBank.y<0.?-vBank.y:');
+    expect(source).toContain('foot=(1.-smoothstep(tipsY-softTip,tipsY+softTip,base))*uLand.x;');
   });
 
   it('lights projecting grass clumps only below a dry daylight roll, with no new samples', () => {

@@ -91,6 +91,13 @@ export class RoadSurfaces3D {
     host.paint?.(this.material);
   }
 
+  private readonly porch = { value: new THREE.Matrix4().multiplyScalar(0) };
+
+  setPorch(frame?: THREE.Matrix4): void {
+    if (frame && this.preview && !this.remodel) this.porch.value.copy(frame);
+    else this.porch.value.elements[15] = 0;
+  }
+
   private preview = false;
   private remodel = false;
   private finishes = new Map<THREE.Material, ReturnType<typeof roadFinish>>();
@@ -110,9 +117,10 @@ export class RoadSurfaces3D {
     const rebuild = this.remodel !== reshape && this.meshes.length > 0;
     this.preview = enabled;
     this.remodel = reshape;
+    this.setPorch();
     if (rebuild) this.host.rebuildOwed();
     for (const mat of [this.material, ...this.tileMats.values()]) {
-      softenRoadEdge(mat, enabled, this.finishes.get(mat), this.host.clock, this.remodel);
+      softenRoadEdge(mat, enabled, this.finishes.get(mat), this.host.clock, { remodel: this.remodel, porch: this.porch });
       mat.needsUpdate = true;
     }
   }
@@ -191,7 +199,7 @@ export class RoadSurfaces3D {
     mat.color.setRGB(1, 1, 1);
     const finish = roadFinish(part.material, part.pattern);
     if (finish) this.finishes.set(mat, finish);
-    softenRoadEdge(mat, this.preview, finish, this.host.clock, this.remodel);
+    softenRoadEdge(mat, this.preview, finish, this.host.clock, { remodel: this.remodel, porch: this.porch });
     if (canvas) {
       const tex = new THREE.CanvasTexture(canvas);
       if (part.pattern) roadMaterialTexture(part.pattern, () => {

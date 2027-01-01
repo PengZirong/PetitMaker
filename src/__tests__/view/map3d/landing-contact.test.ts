@@ -32,6 +32,18 @@ it.each(['ramp-park-steps','building-myhouse'])('anchors the contact to the fitt
     expect(kind.getX(0)).toBe(29);
     if (!steps) expect(kind.getX(1)).toBe(2);
     batch.getMatrixAt(0,contact);
+    if (steps) expect(layer.roadToPorch.elements[15]).toBe(0);
+    else {
+      const toRoad = new THREE.Vector3(.22,-.006,-1.75).applyMatrix4(contact);
+      const q = toRoad.applyMatrix4(layer.roadToPorch);
+      expect(q.x).toBeCloseTo(.22,5);
+      expect(q.y).toBeCloseTo(-.006,5);
+      expect(q.z).toBeCloseTo(-1.75,5);
+      layer.update(groups,focus,true,true);
+      expect(layer.roadToPorch.elements[15]).toBe(0);
+      layer.update(groups,focus,true);
+      expect(layer.roadToPorch.elements[15]).toBeCloseTo(1);
+    }
     expect(contact.elements[13]).toBeCloseTo(surfaceY(elevation)+ROAD_DECAL_LIFT+.006,5);
     expect(new THREE.Vector3().setFromMatrixColumn(contact,2).length()).toBeCloseTo(.48,5);
     // Outer ends of the four top stones and the villa's third slab,
@@ -47,6 +59,7 @@ it.each(['ramp-park-steps','building-myhouse'])('anchors the contact to the fitt
   mesh.geometry = alt;
   layer.update(groups,focus,true);
   expect(batch.count).toBe(steps ? 0 : 1);
+  expect(layer.roadToPorch.elements[15]).toBe(0);
   mesh.geometry = geo;
   layer.update(groups,focus,true);
   expect(batch.count).toBe(steps ? 1 : 2);
@@ -56,6 +69,7 @@ it.each(['ramp-park-steps','building-myhouse'])('anchors the contact to the fitt
   layer.update(groups,focus,true);
   layer.update(groups,focus,false);
   expect(batch.count).toBe(0);
+  expect(layer.roadToPorch.elements[15]).toBe(0);
   writeMatrix(group,0,new THREE.Matrix4().makeScale(0,0,0));
   layer.update(groups,focus,true);
   expect(batch.count).toBe(0);

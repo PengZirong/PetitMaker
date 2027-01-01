@@ -70,7 +70,7 @@ it.each([
   expect(hook).not.toMatch(/diffuseColor(?!\.a\b)/);
   expect(hq.fragmentShader).not.toContain('roadNoise');
   expect(hq.vertexShader).toBe(classic.vertexShader);
-  softenRoadEdge(mat, true, finish, clock, true);
+  softenRoadEdge(mat, true, finish, clock, { remodel: true });
   const optional = source();
   if (plain) expect(optional).toEqual(hq);
   else {
@@ -95,6 +95,32 @@ it.each([
   expect(returned.uniforms.uRoadTime?.value).toBe(2);
   mat.dispose();
   texture.dispose();
+});
+
+it('uses the moving sill frame solely for outgoing light on stock paved receivers', () => {
+  const mat = new THREE.MeshLambertMaterial();
+  const frame = {value:new THREE.Matrix4().makeTranslation(12,0,2)};
+  function compile(preview: boolean, stock: 'garden' | undefined, remodel = false) {
+    softenRoadEdge(mat,preview,stock,undefined,{ remodel, porch: frame });
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    return shader;
+  }
+  const stock = compile(true,'garden');
+  expect(stock.uniforms.uRoadPorch).toBe(frame);
+  const shader = stock.fragmentShader;
+  const spill = shader.slice(shader.indexOf('if (uRoadPorch'),shader.indexOf('#include <opaque_fragment>'));
+  expect(spill).toContain('abs(q.y) < .025');
+  expect(spill).toContain('outgoingLight += diffuseColor.rgb');
+  expect(spill).not.toMatch(/texture|diffuseColor\.a|discard|vMapUv/);
+  const custom = compile(true,undefined);
+  expect(custom.uniforms.uRoadPorch).not.toBe(frame);
+  expect(custom.uniforms.uRoadPorch!.value.elements[15]).toBe(0);
+  const classic = compile(false,'garden');
+  expect(classic.uniforms.uRoadPorch).toBe(frame);
+  expect(classic.fragmentShader).not.toContain('uRoadPorch');
+  expect(compile(true,'garden',true).fragmentShader).not.toContain('uRoadPorch');
+  mat.dispose();
 });
 
 it.each(['path-garden-stone','path-rustic-dirt','path-cobblestone'])(

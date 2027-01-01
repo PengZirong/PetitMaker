@@ -4,11 +4,7 @@
  * A shared chunk guard preserves Three's stock branch on Classic materials. */
 const quadratic = /* glsl */ `
   vec2 scaled = shadowCoord.xy * shadowMapSize;
-  // The packed shadow map has nearest sampling and clamp-to-edge.
-  // Clamp each of the three unique columns/rows once, even at UV 1.
   ivec2 cell = ivec2(floor(scaled));
-  ivec3 col = clamp(cell.x + ivec3(-1,0,1),0,int(shadowMapSize.x)-1);
-  ivec3 row = clamp(cell.y + ivec3(-1,0,1),0,int(shadowMapSize.y)-1);
   vec2 offset = fract(scaled);
   vec2 first = .5 * (1.-offset) * (1.-offset);
   vec2 last = .5 * offset * offset;
@@ -34,20 +30,28 @@ const quadratic = /* glsl */ `
     vec4 ne = texelFetch(uSunTiles,origin+ivec2(1,0),0);
     vec4 sw = texelFetch(uSunTiles,origin+ivec2(0,1),0);
     vec4 se = texelFetch(uSunTiles,origin+ivec2(1,1),0);
-    bool east = (cell.x & 1) == 1, south = (cell.y & 1) == 1;
-    vec3 r0 = east ? vec3(nw.y,ne.xy) : vec3(nw.xy,ne.x);
-    vec3 r1 = east ? vec3(nw.w,ne.zw) : vec3(nw.zw,ne.z);
-    vec3 r2 = east ? vec3(sw.y,se.xy) : vec3(sw.xy,se.x);
-    vec3 r3 = east ? vec3(sw.w,se.zw) : vec3(sw.zw,se.z);
+    // Adjacent fragments frequently have opposite parity. Select the
+    // exact depth lanes with Boolean mix. This lets the compiler
+    // lower each parity choice directly to a vector select.
+    bvec3 east = bvec3((cell.x & 1) == 1);
+    bvec3 south = bvec3((cell.y & 1) == 1);
+    vec3 r0 = mix(vec3(nw.xy,ne.x), vec3(nw.y,ne.xy), east);
+    vec3 r1 = mix(vec3(nw.zw,ne.z), vec3(nw.w,ne.zw), east);
+    vec3 r2 = mix(vec3(sw.xy,se.x), vec3(sw.y,se.xy), east);
+    vec3 r3 = mix(vec3(sw.zw,se.z), vec3(sw.w,se.zw), east);
     // Preserve all nine receiver-plane tests and their evaluation order.
     shadow = dot(vertical,vec3(
-      dot(horizontal,step(reference - dz.y, south ? r1 : r0)),
-      dot(horizontal,step(reference,        south ? r2 : r1)),
-      dot(horizontal,step(reference + dz.y, south ? r3 : r2))
+      dot(horizontal,step(reference - dz.y, mix(r0,r1,south))),
+      dot(horizontal,step(reference,        mix(r1,r2,south))),
+      dot(horizontal,step(reference + dz.y, mix(r2,r3,south)))
     ));
   } else
   #endif
   {
+    // The packed map needs explicit clamping. The tile path above
+    // already has a padded border, including at UV 1.
+    ivec3 col = clamp(cell.x + ivec3(-1,0,1),0,int(shadowMapSize.x)-1);
+    ivec3 row = clamp(cell.y + ivec3(-1,0,1),0,int(shadowMapSize.y)-1);
     // Static offsets keep the nine reads independent. No implicit LOD or
     // normalisation of integer texel centres in a divergent shadow branch.
     shadow = dot(vertical,vec3(
