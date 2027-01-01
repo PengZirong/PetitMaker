@@ -765,6 +765,20 @@ const facade = /* glsl */ `
         float cone = max(0.,1.-dot(delta.xz,delta.xz)/(radius*radius));
         float facing = smoothstep(-.28,0.,up)*(.76+.24*max(0.,up));
         float flux = 1.54*cone*cone*smoothstep(.22,.65,drop)/(1.+.115*drop*drop);
+        // Beyond the raised sill the outer slabs see a broader, softer
+        // return from the lit entrance. Their vertical edges face away
+        // from the lamp and lose sky near the ground. Fade from the
+        // actual sill, keeping the riser and posts out of the footprint.
+        if (uHomeVilla && p.y < uHomeStep.w && p.z < uHomeStep.x-uHomeStep.z) {
+          float run = uHomeStep.x-uHomeStep.z-p.z;
+          float apron = relief*smoothstep(0.,uHomeStep.w+aa,run);
+          float tread = clamp(up,0.,1.);
+          float spread = max(0.,1.-.5*dot(delta.xz,delta.xz)/(radius*radius));
+          float foot = 1.-smoothstep(0.,.5*uHomeStep.w+aa,p.y);
+          outgoingLight *= 1.-apron*(.18*(1.-spread*spread)+.32*(1.-tread)*foot);
+          facing *= 1.-apron*(1.-tread);
+          flux += .36*apron*tread*spread*spread;
+        }
         float room = clamp(1.-outgoingLight.r,0.,1.);
         outgoingLight += c*vec3(1.,.48,.115)*(flux*facing*room);
       }

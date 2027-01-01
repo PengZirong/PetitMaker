@@ -558,6 +558,9 @@ it('specialises only zero flower and needle masks in both solid and fading catal
       expect(shader.fragmentShader.includes('float coolNeedles')).toBe(!compact);
       expect(shader.fragmentShader.includes('bloom * transmitted')).toBe(!compact);
       expect(shader.fragmentShader.includes('float foldGain')).toBe(compact);
+      expect(shader.vertexShader.includes('if (aLeafPaint.y < -1.5) vCrown.z = -vCrown.z;')).toBe(compact);
+      expect(shader.fragmentShader.includes('if (vCrown.z < 0.) {')).toBe(compact);
+      expect(shader.fragmentShader.includes('vec3 vTreeLight = vec3(abs(vCrown.z),0.,vCrown.w);')).toBe(compact);
       if (!compact) continue;
       expect(shader.vertexShader).toContain(
         'if (aLeafPaint.y < -.5 && uCrownSun.y > 0. && uSnowDust == 0.) vCrown.y = -vCrown.y;');

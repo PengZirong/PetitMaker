@@ -69,7 +69,7 @@ const relief = (broadleaf: boolean) => /* glsl */ `
   vec3 vPlanes = vRelief.xyz;
   float vFoliage = vRelief.w;
   vec3 vLeafPaint = vec3(vCrown.x,0.,abs(vCrown.y));
-  vec3 vTreeLight = vec3(vCrown.z,0.,vCrown.w);
+  vec3 vTreeLight = vec3(abs(vCrown.z),0.,vCrown.w);
   ` : ''}
   vec3 weights = vPlanes / max(.0001,dot(vPlanes,vec3(1.)));
   vec3 branch = vBranch.xyz;
@@ -181,7 +181,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 48 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 49 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -312,10 +312,6 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           vPlanes.xz = flankAxis*flankAxis;
           site.xz = (fan*site.xz)*(1.40+.48*opening.y);
           site.y = site.y*(1.29-.34*opening.y)+.37*dot(site.xz,opening);
-          // Wider, rounder orchard leaves catch skylight in broad
-          // patches. Narrow the lit folds across a ginkgo fan instead.
-          // Scale all three rest-space projections about one origin.
-          site *= aLeafPaint.y < -1.5 ? vec3(.74,.80,.74) : vec3(1.31,1.,1.31);
           // Prefer the projection facing the bough. At sloping edges
           // three unrelated folds otherwise average to a smooth patch.
           // One extra square here gives eighth powers after the common
@@ -356,6 +352,9 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           // Taper out by 85% of rest height even in still air.
           float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));
           if (aLeafPaint.y < -1.5) {
+            // Broaden all three orchard projections together. Ginkgo
+            // fans keep the spacing of the tilted relief above.
+            site *= vec3(.74,.80,.74);
             // Retain the baked sky return at the open shoulder. A closed
             // fold facing back into the same crown sees less of it.
             cap += (.28+.24*gapLight)*aTreeLight.x*tier*(1.-gap);
@@ -446,6 +445,10 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
       // Family is constant per mesh and weather is uniform, so the sign
       // cannot cancel across a face. Keep the original weight in abs(y).
       if (aLeafPaint.y < -.5 && uCrownSun.y > 0. && uSnowDust == 0.) vCrown.y = -vCrown.y;
+      // Baked exposure and all shelter factors stay strictly positive.
+      // Mark the entire orchard mesh, including bark, so interpolation
+      // preserves both the sign and the exposure magnitude at every edge.
+      if (aLeafPaint.y < -1.5) vCrown.z = -vCrown.z;
       ` : ''}
       ` : /* glsl */ `
       if (aLeafPaint.z < -1.5) {
@@ -539,14 +542,14 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
       outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim * transmission + (gl_FrontFacing ? .0 : .12));
       ${broadleaf ? /* glsl */ `
-      // A higher branch screens the warm rim and transmitted
-      // light together. Retain a cool return from the hemisphere,
-      // modulated by the existing pigment and shaded leaf relief.
-      // A fully open tip sees no screen. Only dry daylight leaves
-      // carry a negative selector, including under proximity fade.
-      float covered = clamp(max(0.,-vCrown.y)*(1.06-.62*skyFraction-.44*shelter)-foldGain,0.,1.);
-      outgoingLight += covered * (reflectedLight.indirectDiffuse * vec3(.05,.08,.78)
-                                - outgoingLight * vec3(.50,.48,.08));
+      // A higher orchard branch screens the warm rim and transmission.
+      // The dry leaf weight in y still excludes fruit, bark and snow.
+      // Ginkgo fans keep their fold gain without this second screen.
+      if (vCrown.z < 0.) {
+        float covered = clamp(max(0.,-vCrown.y)*(1.06-.62*skyFraction-.44*shelter)-foldGain,0.,1.);
+        outgoingLight += covered * (reflectedLight.indirectDiffuse * vec3(.05,.08,.78)
+                                  - outgoingLight * vec3(.50,.48,.08));
+      }
       ` : ''}
       #include <opaque_fragment>
     `);

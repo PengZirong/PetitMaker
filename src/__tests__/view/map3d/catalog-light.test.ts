@@ -581,6 +581,45 @@ it('keeps the daylight cone inside the original porch lamp and receiver guards',
   source.dispose();
 });
 
+it('keeps the daylight spill on the low slabs beyond the villa sill', async () => {
+  await loadModels(['building-myhouse','building-wave-cabin']);
+  const source = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+  const reset = previewMaterial(source,'object',{value:1});
+  const pool = new CatalogLighting();
+  const key = 'm:building-myhouse';
+  const {uniforms:u,fragmentShader} = compile(pool.material(key,source) as THREE.Material);
+  expect(u.uHomeVilla!.value).toBe(true);
+  const wave = compile(pool.material('m:building-wave-cabin',source) as THREE.Material);
+  expect(wave.uniforms.uHomeVilla!.value).toBe(false);
+  const glsl = fragmentShader.replace(/\/\/[^\n]*|\s+/g,'');
+  const start = glsl.indexOf('if(uHomeVilla&&p.y<uHomeStep.w&&p.z<uHomeStep.x-uHomeStep.z){');
+  expect(start).toBeGreaterThan(glsl.indexOf('floatflux=1.54*cone*cone'));
+  const spill = glsl.slice(start,glsl.indexOf('floatroom=',start));
+  expect(spill).toContain('apron=relief*smoothstep(0.,uHomeStep.w+aa,run)');
+  expect(spill).toContain('facing*=1.-apron*(1.-tread)');
+  expect(spill).toContain('flux+=.36*apron*tread*spread*spread;');
+  expect(spill).not.toMatch(/texture|discard|diffuseColor|gl_FragCoord/);
+
+  // Check the full mesh in its pre-fit local coordinates, including
+  // both ranges reached by the fixture. Only the last three boxes
+  // have any vertices below and beyond the front of the raised sill.
+  const step = u.uHomeStep!.value as THREE.Vector4;
+  const scale = (u.uHomeShell!.value as THREE.Vector4).w;
+  const ranges = u.uLampFaces!.value as THREE.Vector4;
+  const p = groupModelGeometry(key,'full')!.getAttribute('position');
+  const inside = (i:number) => p.getY(i)*scale < step.w && p.getZ(i)*scale < step.x-step.z-.0001;
+  for (let i=ranges.x; i<ranges.y; i++) expect(inside(i)).toBe(false);
+  expect(ranges.w-ranges.z).toBe(3*36);
+  for (let i=ranges.z; i<ranges.w; i+=36) {
+    const slab = Array.from({length:36},(_,j)=>i+j);
+    expect(slab.some(inside)).toBe(true);
+    expect(Math.max(...slab.map(j=>p.getY(j)*scale))).toBeCloseTo(.5*step.w,4);
+  }
+  pool.dispose();
+  reset();
+  source.dispose();
+});
+
 it('limits landing return to the original portico shafts and walls between projecting courses', async () => {
   const cases = [
     ['building-myhouse',[11,14,71,107]],
