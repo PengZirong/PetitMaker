@@ -1,5 +1,5 @@
 // Run from the checkout. ROOT contains lens/{ROUND-KEY-MODE,refs}.
-// node scripts/rendering/lens-compare.mjs ROOT 105 DEST.html
+// node scripts/rendering/lens-compare.mjs ROOT 106 DEST.html
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -8,7 +8,7 @@ import {createRequire} from 'node:module'
 import {join,resolve} from 'node:path'
 
 const [root,n,dest]=process.argv.slice(2)
-assert(root && ['102','103','104','105'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104|105 DEST.html')
+assert(root && ['102','103','104','105','106'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104|105|106 DEST.html')
 const lens=join(root,'lens')
 const tools=resolve('scripts/rendering/lens102')
 const sharp=createRequire(resolve('package.json'))('sharp')
@@ -20,6 +20,7 @@ const versions={
   103:'813835ff2af1143c284258e003f675976bc7daef',
   104:'f3fc8e3812db6c9f30a0641fa199087663e4991e',
   105:'2dfa4b5ce14febcbb2ab5efce91c6ed67562ee95',
+  106:'65ec5088b0d6633f06865c7b2df732f9ad9ef78b',
 }
 const rounds=[+n-1,+n]
 const data={rounds,commits:rounds.map(v=>versions[v].slice(0,8)),views:{},refs:{}}
@@ -98,6 +99,14 @@ function compare({rounds:[prev,next],commits,views,refs}){
       note:'比较小路上树影的空隙，再切到左侧草地查看斑驳的光点。'}
     scenes['G-wide']={title:'果园全景',start:54,spots:[['林下光斑',690,510],['左侧树影',210,510],['右侧树影',1230,630]],
       note:'比较两侧树下的透光，再看远近树列之间的明暗过渡。'}
+  }
+  if(next===106){
+    scenes.B={title:'门前石路',start:42,spots:[['左侧石缝',290,253],['门前',434,247],['右侧石缝',590,247]],
+      note:'门口是未调整的对照区。选择果园，检查果树上缘与下层叶片的受光。'}
+    scenes.G={title:'果园近景',start:24,spots:[['左上树冠',220,140],['枝叶交界',221,264],['右侧树冠',1086,254]],
+      note:'观察上层嫩叶和下层叶缘的亮度，再切到 Classic 检查枝干轮廓。'}
+    scenes['G-wide']={title:'果园全景',start:29,spots:[['左上银杏',385,74],['右上银杏',1144,58],['近处绿叶',350,345]],
+      note:'比较两棵银杏的侧向受光，再移到近处果树检查下缘阴影。'}
   }
   let key='B',classic=false,zoom=1,split=42,spot=1,x,y,generation=0,ready=false
   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))

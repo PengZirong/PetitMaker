@@ -10,10 +10,18 @@ function median(series) {
   return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2
 }
 
-export function checkPairs(root, n, selection, {count, reverse=false, trial, control, trialRef=n-1, folder='isolated', controlFolder}={}) {
+export function checkPairs(root, n, selection, {count, reverse=false, trial, control, trialRef=n-1, folder='isolated', controlFolder, extraWork}={}) {
   assert(Number.isInteger(count)&&count>=4&&count%2===0)
   assert(Number.isSafeInteger(n)&&n>51)
   assert(/^[A-L]+$/.test(selection)&&new Set(selection).size===selection.length)
+  // A depth-only trial submits additional geometry. Verify the exact
+  // extra work separately from its identical image and source bindings.
+  if(extraWork){
+    assert(trial && control && trialRef==='check' && folder==='isolated')
+    assert.deepEqual(Object.keys(extraWork).sort(),[...selection].sort())
+    for(const {calls,triangles} of Object.values(extraWork))
+      assert([calls,triangles].every(x=>Number.isSafeInteger(x)&&x>0))
+  }
   const runs=[n-1,n], directory='audit-pairs'+n
   if(trial){
     assert.match(trial,/^[a-f0-9]{40}$/)
@@ -72,7 +80,13 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
         assert.equal(f.sha,trial)
         const baseline=read(baselineRef+'/'+lens+'hq')
         assert.equal(baseline.sha,control)
-        for(const k of [...fields,'profile','map','view','mode','trees'])assert.deepEqual(f[k],baseline[k],master+' '+k)
+        const expected={...baseline}
+        if(extraWork){
+          expected.calls+=extraWork[key].calls
+          expected.triangles+=extraWork[key].triangles
+          assert(image(master).equals(image(baselineRef+'/'+lens+'hq')),master+' depth trial changed colour')
+        }
+        for(const k of [...fields,'profile','map','view','mode','trees'])assert.deepEqual(f[k],expected[k],master+' '+k)
       }
       pinned.push(trial?(i?trial:control??f.sha):f.sha)
       assert.equal(shot.sha,pinned[i])
