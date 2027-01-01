@@ -224,6 +224,13 @@ it('keeps the neighbour lookup out of fragment and shadow shaders and releases i
   mesh.customDepthMaterial!.onBeforeCompile(depth,renderer);
   expect(shader.vertexShader.match(/texelFetch\(uGrove,/g)).toHaveLength(1);
   expect(shader.vertexShader).toContain('ivec2(floor(plant))');
+  const leaf = shader.vertexShader;
+  const gate = leaf.indexOf('vTreeLight.z == 0. && aFlex < .066)');
+  expect(gate).toBeGreaterThan(leaf.indexOf('if (uGroveReady'));
+  expect(gate).toBeLessThan(leaf.indexOf('texelFetch(uGrove'));
+  expect(leaf).toContain('float openSky = smoothstep(.05,.76,aCrownAxis.y) * aTreeLight.x;');
+  expect(leaf).toContain('float low = 1.-smoothstep(.031,.066,aFlex);');
+  expect(leaf).toContain('facing * low * (1.-openSky) * vLeafPaint.z');
   expect(shader.fragmentShader).not.toContain('uGrove');
   expect(depth.vertexShader+depth.fragmentShader).not.toContain('uGrove');
   const table = shader.uniforms.uGrove!, ready = shader.uniforms.uGroveReady!;

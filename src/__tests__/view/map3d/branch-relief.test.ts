@@ -9,6 +9,32 @@ import { createProximityFade } from '../../../view/map3d/draw/proximity-fade';
 
 const ids = ['tree-ginkgo','tree-apple','tree-mango','tree-plum'];
 
+it.each(['full','lite'] as const)('retains lateral shade below open %s crowns', async quality => {
+  await loadModels(ids);
+  const { smoothstep } = THREE.MathUtils;
+  for (const id of ids) {
+    const g = catalogTree(modelGeometry(id,quality)!,id);
+    const paint = g.getAttribute('aLeafPaint'), light = g.getAttribute('aTreeLight');
+    const axis = g.getAttribute('aCrownAxis'), flex = g.getAttribute('aFlex');
+    const color = g.getAttribute('color');
+    let top = 0, lateral = 0, reopened = 0, invalid = 0;
+    for (let i = 0; i < flex.count; i++) {
+      if (paint.getZ(i) <= 0 || light.getY(i) || light.getZ(i)) continue;
+      if (paint.getY(i) < -1.5 && color.getY(i) < color.getX(i)) continue;
+      const h = flex.getX(i);
+      const previous = 1-smoothstep(h,.039,.087);
+      const opening = smoothstep(axis.getY(i),.05,.76)*light.getX(i);
+      const shade = (1-smoothstep(h,.031,.066))*(1-opening);
+      if (!(shade >= 0 && shade <= previous)) invalid++;
+      if (h >= .066 && shade === 0) top++;
+      if (axis.getY(i) <= .05 && shade > .3) lateral++;
+      if (h < .066 && opening > .1 && shade < previous) reopened++;
+    }
+    expect(invalid,id).toBe(0);
+    expect(Math.min(top,lateral,reopened),id).toBeGreaterThan(0);
+  }
+});
+
 it.each(['full','lite'] as const)('keeps %s root and fold selectors off fruit and on homogeneous triangles', async quality => {
   await loadModels(ids);
   for (const id of ids) {
@@ -142,7 +168,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v44-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v46-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));

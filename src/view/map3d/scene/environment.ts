@@ -114,6 +114,17 @@ function softenLambert(): void {
                 // lies outside the local shadow. Keep transmission intact.
                 float localAir = clearAir*(1.-fogFactor);
                 petitHaze *= 1.-mix(21.,12.,petitCloud)*petitShelter*localAir*localAir;
+                // Sunlit mist scatters more warm light when looking
+                // towards the sun. Opposite rays retain a cooler sky
+                // lobe. Three already supplies both unit directions
+                // in view space, including the orthographic case.
+                if (localAir > 0.) {
+                  float cosine = -dot(geometryViewDir,directionalLights[0].direction);
+                  float forward = smoothstep(-.81,.37,cosine);
+                  vec3 phase = mix(vec3(-2.2,-1.5,.36),vec3(5.8,3.1,.18),forward);
+                  float opening = (1.-petitCloud)*(1.-petitShelter);
+                  petitHaze += fogColor * phase * (opening*localAir*(1.-fogFactor));
+                }
               #endif
             }
           #endif

@@ -181,7 +181,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 44 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 46 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -413,15 +413,22 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
         // The crown profile is a vertex-only lighting input. Work in
         // world directions, with the existing rest-space bough and height.
         if (uGroveReady && uSnowDust == 0. && vLeafPaint.z > 0. &&
-            vTreeLight.y == 0. && vTreeLight.z == 0.) {
+            vTreeLight.y == 0. && vTreeLight.z == 0. && aFlex < .066) {
           ivec2 extent = textureSize(uGrove,0);
           ivec2 cell = ivec2(floor(plant)) + extent/2;
           vec4 mask = texelFetch(uGrove,clamp(cell,ivec2(0),extent-1),0);
           vec2 weight = mix(mask.yw,mask.xz,greaterThanEqual(bough,vec2(0.)));
           vec2 arc = bough*bough;
           float facing = dot(weight,arc)/max(.24,arc.x+arc.y);
-          float low = 1.-smoothstep(.039,.087,aFlex);
-          float blocked = facing * low * vLeafPaint.z * (.90-.20*sideLight);
+          // The four sectors measure lateral cover. An upward-facing
+          // spray with clear sky overhead still sees the sky in a row
+          // of trees. Use the original local sky, before lip and fold
+          // shading, so the upper surface of a lower bough can open too.
+          float openSky = smoothstep(.05,.76,aCrownAxis.y) * aTreeLight.x;
+          // Bend is .092 * restHeight^2. Taper out by 85% of the
+          // original height and skip the lookup entirely above it.
+          float low = 1.-smoothstep(.031,.066,aFlex);
+          float blocked = facing * low * (1.-openSky) * vLeafPaint.z * (.90-.20*sideLight);
           vTreeLight.x *= 1.-.48*blocked;
           vBranch.w *= 1.-.36*blocked;
           vLeafPaint.x -= .30*blocked*(1.+vLeafPaint.x);
