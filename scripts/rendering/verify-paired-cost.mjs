@@ -10,7 +10,7 @@ function median(series) {
   return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2
 }
 
-export function checkPairs(root, n, selection, {count, reverse=false, trial, control, trialRef=n-1, folder='isolated'}={}) {
+export function checkPairs(root, n, selection, {count, reverse=false, trial, control, trialRef=n-1, folder='isolated', controlFolder}={}) {
   assert(Number.isInteger(count)&&count>=4&&count%2===0)
   assert(Number.isSafeInteger(n)&&n>51)
   assert(/^[A-L]+$/.test(selection)&&new Set(selection).size===selection.length)
@@ -24,6 +24,11 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     if(trialRef==='check')assert(control && trial!==control)
     else assert(Number.isInteger(trialRef)&&trialRef>=51&&trialRef<n)
   }else assert(!control)
+  // An additional isolated change can use the first trial as its baseline.
+  // Both versions have independently captured, commit-pinned reference frames.
+  if(controlFolder!==undefined)
+    assert(trial && trialRef==='check' && folder==='compact' && controlFolder==='isolated')
+  const baselineRef=controlFolder?controlFolder+'/check':'audit'+(n-1)
   const rel=join(trial?folder:'',directory+(reverse?'-reverse':''))
   const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
   const image=path=>readFileSync(join(root,path+'.png'))
@@ -60,11 +65,12 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
       const shot=read(stem)
       // Compare each trial with its own standalone capture or pinned historic image.
       const standalone=trial&&i&&trialRef==='check'
-      const master=(standalone?folder+'/check':'audit'+(trial&&i?trialRef:r))+'/'+lens+'hq'
+      const reference=i===0?baselineRef:standalone?folder+'/check':'audit'+(trial?trialRef:r)
+      const master=reference+'/'+lens+'hq'
       const f=read(master)
       if(standalone){
         assert.equal(f.sha,trial)
-        const baseline=read('audit'+(n-1)+'/'+lens+'hq')
+        const baseline=read(baselineRef+'/'+lens+'hq')
         assert.equal(baseline.sha,control)
         for(const k of [...fields,'profile','map','view','mode','trees'])assert.deepEqual(f[k],baseline[k],master+' '+k)
       }

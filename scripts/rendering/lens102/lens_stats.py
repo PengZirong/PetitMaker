@@ -1,5 +1,5 @@
 """Compare saved Play captures, with no image registration or score.
-Usage: python3 -B lens_stats.py PATH_TO_PETITMAKER PATH_TO_LENS [102]
+Usage: python3 -B lens_stats.py PATH_TO_PETITMAKER PATH_TO_LENS [subsequent rounds...]
 """
 import json
 import sys
@@ -27,6 +27,6 @@ def measure(path, windows, size):
     return out
 
 evidence = dict(P10=measure(reference, player, (1080,1920)))
-for run in ['101'] + sys.argv[3:]:
+for run in (sys.argv[3:] if len(sys.argv) >= 5 else ['101'] + sys.argv[3:]):
     evidence[run]=measure(root/(run+'-G-hq/frame.png'), play, (720,1280))
 print(json.dumps(evidence,ensure_ascii=False,indent=2))

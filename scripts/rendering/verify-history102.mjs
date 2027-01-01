@@ -8,7 +8,12 @@ import {fileURLToPath} from 'node:url'
 
 export const baseline32='c01fcff4de2ded228a35bcd7c82b1e838f383f8e'
 export const captureHash='a87eab70caa1184f4dfcbe2cce4582af0b8e51d8b4a46e0790087a9fea0a1891'
-export const runs=[32,102]
+import {latestReview} from './review-range.mjs'
+export function historyRuns(round=102){
+  assert(Number.isInteger(round)&&round>=102&&round<=latestReview,'Unsupported history round')
+  return [32,round]
+}
+export const runs=historyRuns()
 export const pairs=6
 // docs/rendering/eight-scenes.md, 720p medium captures. Order is objects, draws, triangles.
 const workloads={
@@ -44,12 +49,13 @@ export function sourceDigests(root,key){
   return {map:sha(join(root,'twelve',key+'.json')),views:sha(join(root,'twelve/views.json'))}
 }
 
-export function compareHistoricalFrames(root,current,key,requireOfficial=true){
+export function compareHistoricalFrames(root,current,key,requireOfficial=true,round=102){
+  const runs=historyRuns(round)
   assert.match(current,/^[a-f0-9]{40}$/)
   assert.notEqual(current,baseline32)
   assert(Object.hasOwn(workloads,key))
   const base=key+'-medium-hq'
-  const stems=runs.map(n=>join(root,'history102','R'+n,base))
+  const stems=runs.map(n=>join(root,'history'+round,'R'+n,base))
   const frames=stems.map(stem=>read(stem+'.json'))
   const sum=stems.map(stem=>{
     const bytes=readFileSync(stem+'.png')
@@ -79,16 +85,17 @@ export function compareHistoricalFrames(root,current,key,requireOfficial=true){
     assert.deepEqual(old[field],now[field],key+' '+field)
   }
   if(requireOfficial){
-    const official=join(root,'audit102',base)
+    const official=join(root,'audit'+round,base)
     const frame=read(official+'.json')
     for(const field of [...common,'sha','calls','triangles','profile','trees','replacements'])
       assert.deepEqual(frame[field],now[field],key+' official '+field)
-    assert.equal(sha(official+'.png'),sum[1].png,key+' R102 official PNG')
+    assert.equal(sha(official+'.png'),sum[1].png,key+' R'+round+' official PNG')
   }
   return {frames,sum}
 }
 
-export function summarizeHistory(samples,index){
+export function summarizeHistory(samples,index,version=102){
+  const runs=historyRuns(version)
   assert.equal(samples.length,pairs*2)
   const series=[[],[]]
   const submit=[[],[]],wait=[[],[]]
@@ -112,20 +119,21 @@ export function summarizeHistory(samples,index){
     medianSubmission:submit.map(median),medianReadback:wait.map(median)}
 }
 
-export function verifyHistory102(root,current,selection='EFCD'){
+export function verifyHistory102(root,current,selection='EFCD',round=102){
+  const runs=historyRuns(round)
   checkSelection(selection)
   const results={},total=[0,0]
   let wins=0
   for(const [index,key] of [...selection].entries()){
-    const row=read(join(root,'history102',key+'.json'))
+    const row=read(join(root,'history'+round,key+'.json'))
     assert.deepEqual([row.key,row.selection,row.index,row.pairs,row.launch],[key,selection,index,pairs,runs])
     assert.deepEqual(row.revisions,[baseline32,current])
     assert.equal(row.capture,captureHash)
     assert.deepEqual(row.lighting,lighting)
     assert.deepEqual(row.inputs,sourceDigests(root,key))
-    const {frames,sum}=compareHistoricalFrames(root,current,key)
+    const {frames,sum}=compareHistoricalFrames(root,current,key,true,round)
     assert.deepEqual(row.hashes,sum)
-    const metrics=summarizeHistory(row.samples,index)
+    const metrics=summarizeHistory(row.samples,index,round)
     assert.deepEqual(row.metrics,metrics)
     total[0]+=metrics.before
     total[1]+=metrics.after
@@ -139,6 +147,6 @@ export function verifyHistory102(root,current,selection='EFCD'){
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const [root,current,keys]=process.argv.slice(2)
-  console.log(JSON.stringify(verifyHistory102(root,current,keys),null,2))
+  const [root,current,keys,version]=process.argv.slice(2)
+  console.log(JSON.stringify(verifyHistory102(root,current,keys,version===undefined?102:Number(version)),null,2))
 }

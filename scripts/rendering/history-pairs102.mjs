@@ -9,13 +9,14 @@ import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {
   baseline32,captureHash,checkSelection,compareHistoricalFrames,lighting,
-  pairs,runs,sourceDigests,summarizeHistory,verifyHistory102
+  pairs,historyRuns,sourceDigests,summarizeHistory,verifyHistory102
 } from './verify-history102.mjs'
 
-const [folder,old,current,selection='EFCD']=process.argv.slice(2)
-assert(folder&&old&&current,'history-pairs102.mjs ROOT R32_WORKTREE R102_WORKTREE [EFCD]')
+const [folder,old,current,selection='EFCD',version='102']=process.argv.slice(2)
+const round=Number(version),runs=historyRuns(round)
+assert(folder&&old&&current,'history-pairs102.mjs ROOT R32_WORKTREE CURRENT_WORKTREE [EFCD] [ROUND]')
 checkSelection(selection)
-const root=resolve(folder),out=join(root,'history102')
+const root=resolve(folder),out=join(root,'history'+round)
 const work=[resolve(old),resolve(current)]
 const capture=resolve(current,'scripts/rendering/capture.mjs')
 const digest=file=>createHash('sha256').update(readFileSync(file)).digest('hex')
@@ -34,15 +35,15 @@ function checkTrees(){
 }
 const revisions=checkTrees()
 const inputs=[...selection].map(key=>sourceDigests(root,key))
-const official=key=>join(root,'audit102',key+'-medium-hq')
+const official=key=>join(root,'audit'+round,key+'-medium-hq')
 const hasMaster=[...selection].every(key=>existsSync(official(key)+'.json')&&existsSync(official(key)+'.png'))
 if(hasMaster){
   for(const key of selection)
     assert.equal(JSON.parse(readFileSync(official(key)+'.json','utf8')).sha,revisions[1])
-}else console.warn('R102 standalone shots unavailable. Recheck against official captures before reporting.')
+}else console.warn('Current standalone shots unavailable. Recheck against official captures before reporting.')
 // Fail if any output directory is already present, including a partial run.
 mkdirSync(out)
-console.log('R32/R102 historical comparison',selection,revisions)
+console.log('R32/R'+round+' historical comparison',selection,revisions)
 const active=[]
 function exchange({child,done},command){
   const reply=once(child,'message').then(([value])=>value)
@@ -65,7 +66,7 @@ try {
   for(const [index,key] of [...selection].entries()){
     const ready=await Promise.all(active.map(c=>exchange(c,index?'next':null)))
     assert(ready.every(message=>message.ready===key),key)
-    const {sum}=compareHistoricalFrames(root,revisions[1],key,hasMaster)
+    const {sum}=compareHistoricalFrames(root,revisions[1],key,hasMaster,round)
     const samples=[]
     for(let i=0;i<pairs;i++){
       const first=(index+i)%2
@@ -74,9 +75,9 @@ try {
         samples.push({round:runs[slot],ms,submitMs,readMs})
       }
     }
-    const metrics=summarizeHistory(samples,index)
+    const metrics=summarizeHistory(samples,index,round)
     assert.deepEqual(sourceDigests(root,key),inputs[index])
-    assert.deepEqual(compareHistoricalFrames(root,revisions[1],key,hasMaster).sum,sum)
+    assert.deepEqual(compareHistoricalFrames(root,revisions[1],key,hasMaster,round).sum,sum)
     const record={key,selection,index,pairs,revisions,launch:runs,inputs:inputs[index],
       lighting,capture:captureHash,hashes:sum,samples,metrics}
     writeFileSync(join(out,key+'.json'),JSON.stringify(record,null,2)+'\n',{flag:'wx'})
@@ -91,6 +92,6 @@ try {
 assert.deepEqual(checkTrees(),revisions)
 assert.equal(digest(capture),captureHash)
 if(hasMaster){
-  const verified=verifyHistory102(root,revisions[1],selection)
+  const verified=verifyHistory102(root,revisions[1],selection,round)
   console.log('HISTORICAL_VERIFIED',verified.selection,verified.total,verified.wins)
 }
