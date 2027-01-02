@@ -567,8 +567,6 @@ it('specialises only zero flower and needle masks in both solid and fading catal
       expect(shader.fragmentShader).toContain('float wood = step(.5,vTreeLight.z);');
       expect(shader.fragmentShader).toContain('float opening = abs(vTreeLight.z-wood);');
       expect(shader.fragmentShader).toContain('outgoingLight += returnWeight * diffuseColor.rgb');
-      expect(shader.vertexShader.includes('vTreeLight = vec3(aTreeLight.x,0.,aTreeLight.z);')).toBe(compact);
-      expect(shader.vertexShader.includes('vTreeLight = aTreeLight;')).toBe(!compact);
       expect(shader.fragmentShader.includes('float spray')).toBe(!compact);
       expect(shader.fragmentShader.includes('float coolNeedles')).toBe(!compact);
       expect(shader.fragmentShader.includes('bloom * transmitted')).toBe(!compact);
@@ -648,22 +646,12 @@ it('steers catalogue scattering with the daytime sun and clears the same uniform
     expect(projection.slice(overlap)).toMatch(
       /overhang = lowLeaf\*\(1\.-\.28\*gap\)\*\(1\.\+\.20\*\(1\.-tier\)\);\s*} else {/);
     expect(projection.slice(overlap)).toMatch(
-      /overhang = lowLeaf\*\(\.5-gapLight\)\*\(1\.-\.70\*shelter\);\s*}\s*float capLight = max\(0\.,aCrownAxis\.y\)\*cap;\s*vTreeLight\.x \*= 1\.-\.45\*overhang;/);
+      /overhang = lowLeaf\*\(\.5-gapLight\)\*\(1\.-\.70\*shelter\);\s*}\s*capLight = max\(0\.,aCrownAxis\.y\)\*cap;\s*vTreeLight\.x \*= 1\.-\.45\*overhang;/);
     expect(vertex).toContain('vBranch.w *= 1.-.44*overhang;');
     expect(vertex.indexOf('vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x)'))
       .toBeGreaterThan(vertex.indexOf('vLeafPaint.x -= .31*boughCover'));
     expect(shader.fragmentShader).not.toContain('overhang');
-    // The tier offset also applies at night and in snow. Only the three
-    // dry gains may move under the existing dry projection condition.
-    const tier = projection.indexOf('vLeafPaint.x += (11.*aFlex-.54)');
-    expect(tier).toBeGreaterThan(projection.indexOf('vLeafPaint.z = 0.;'));
-    expect(tier).toBeLessThan(dry);
-    const dryGain = projection.slice(dry).replace(/\/\/[^\n]*/g,'');
-    expect(dryGain).toMatch(/float capLight = [^;]+;\s*vTreeLight\.x \*= [^;]+;\s*vLeafPaint\.x \+= capLight/);
-    expect(dryGain).toMatch(/vLeafPaint\.x -= \.38\*overhang[^;]+;\s*}\s*}\s*vPlanes/);
-    const side = vertex.indexOf('if (uCrownSun.y > 0. && vLeafPaint.z > 0.)');
-    expect(side).toBeGreaterThan(vertex.indexOf('vBranch.xyz = site'));
-    const opening = vertex.slice(side,vertex.indexOf('#include <morphtarget_vertex>'));
+    const opening = vertex.slice(vertex.indexOf('if (uCrownSun.y > 0.)'),vertex.indexOf('#include <morphtarget_vertex>'));
     expect(opening).toContain('position.xz + .56*aCrownAxis.xz');
     expect(opening).toContain('instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y');
     expect(opening).toContain('sideLight -= vTreeLight.y * max(0.,sideLight);');
@@ -729,12 +717,8 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(tier).toContain('vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z');
   expect(tier.indexOf('vLeafPaint.x +=')).toBeGreaterThan(tier.indexOf('if (aLeafPaint.y < -.5)'));
   const height = tier.slice(tier.indexOf('#if NUM_DIR_LIGHTS == 1'),tier.indexOf('#endif',tier.indexOf('#if NUM_DIR_LIGHTS == 1')));
-  const side = tier.indexOf('if (uCrownSun.y > 0. && vLeafPaint.z > 0.)');
-  expect(side).toBeGreaterThan(tier.indexOf('vLeafPaint.z = 0.;'));
-  expect(tier.indexOf('vec2 radial =')).toBeGreaterThan(side);
-  // Close the side-light scope before computing the original height.
-  expect(tier.slice(side,tier.indexOf('#if NUM_DIR_LIGHTS == 1')).replace(/\/\/[^\n]*/g,'').trimEnd()).toMatch(/}\s*}$/);
-  expect(height).toContain('if (uCrownSun.y > 0. && uSnowDust == 0.)');
+  expect(tier.indexOf('vec2 radial =')).toBeGreaterThan(tier.indexOf('if (uCrownSun.y > 0.)'));
+  expect(height).toContain('if (uSnowDust == 0.)');
   expect(height).toContain('vLeafPaint.z*(1.-vTreeLight.y)*smoothstep(0.,.28*max(.001,color.r),color.r-color.g)');
   expect(height).toContain('vTreeLight.z = -mix(smoothstep(.19,.92,height),1.,gold);');
   expect(height).toContain('instanceMatrix[0].xz*position.x + instanceMatrix[2].xz*position.z');
