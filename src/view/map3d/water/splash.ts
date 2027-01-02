@@ -161,7 +161,8 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
         vec3 whitewater = vec3(.765,.975,1.);
         float radius = length(vDrop.xy-.5);
         float aa = min(.17,fwidth(radius));
-        float detail = 1.-smoothstep(.038,.18,max(fwidth(vCross),fwidth(vDrop.z)));
+        float pixel = max(fwidth(vCross),fwidth(vDrop.z));
+        float detail = 1.-smoothstep(.038,.18,pixel);
         if (vDrop.w > 2.5) {
           // Top-lit rolling pockets. A cool return along the underside
           // separates individual lobes in front of the curtain.
@@ -195,14 +196,19 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
           // wave. Keep it joined under weaker jets even when that wave
           // rolls back. The outer lace can still split into free eddies.
           float contact = 1.-smoothstep(.0,.107+.085*power+.05*churn,travel);
-          float foam = (1.-smoothstep(-.062,.057,ring))*(.62+.36*churn);
+          // Soften the roll only where the return and individual
+          // bubbles are resolved. Preserve contact at the jet foot.
+          float nearby = 1.-smoothstep(.027,.069,pixel);
+          float foam = (1.-smoothstep(-.062-.043*nearby,.057+.036*nearby,ring))*(.62+.36*churn);
           float lace = smoothstep(.38,.95,curl)*smoothstep(-.065,.073,ring)
             * (1.-smoothstep(.16,.59,ring))*(.31+.66*churn);
           float core = max(contact*(.85+.13*churn),foam*(.76+.24*power));
           // The lip of the return can separate from the air beneath
           // it. Mask the interior holes at a coarse pixel footprint.
           float holes = smoothstep(.24,.74,-eddy)*smoothstep(.06,.26,travel)*detail;
-          opacity = max(core*(1.-.54*holes),max(lace*detail,bubbles*.79)*(.55+.45*power));
+          float outer = max(lace*detail,bubbles*.79)*(.55+.45*power);
+          outer *= 1.-nearby*(.23+.46*smoothstep(.0,.37,ring));
+          opacity = max(core*(1.-.54*holes),outer);
           opacity *= 1.-smoothstep(.72,1.,travel);
           // Beyond the tucked footprint, blend against the bank and
           // round off the free end faster than the impact itself.
@@ -211,7 +217,8 @@ export function splashMaterial(time: THREE.IUniform<number>, flags: THREE.IUnifo
             opacity *= 1.-smoothstep(.42,.99,side);
           }
           float rim = 1.-smoothstep(.012,.083,abs(ring));
-          float froth = max(rim,max(bubbles,churn*.81));
+          // Break the continuous white outline at the quieter pockets.
+          float froth = max(rim*(1.-.57*nearby*(1.-churn)),max(bubbles,churn*.81));
           whitewater *= mix(vec3(.33,.72,.82),vec3(1.13,1.04,1.),froth);
           whitewater *= mix(vec3(1.),vec3(.79,.932,1.),contact);
         }

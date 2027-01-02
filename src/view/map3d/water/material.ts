@@ -636,15 +636,19 @@ if (uWaterFlags.x > .5) {
     float cycle = 1.13*run-.8*t+.36*vGridW.y+.22*(swell-.5)+.17*(crossWave-.5)+.127*rippleSlope;
     float gap = abs(fract(cycle+.5)-.5);
     float blur = min(.21,.73*footprint);
-    float crest = (1.-smoothstep(.014,.144+blur,gap))*.14/(.14+blur);
+    // At close range let the crest spread and break into patches.
+    // Keep the original travelling contrast once the rows blend together.
+    float nearby = 1.-smoothstep(.036,.088,footprint);
+    float crest = (1.-smoothstep(.014,.144+blur+.045*nearby,gap))*.14/(.14+blur);
     float breaks = smoothstep(.27,.73,crossWave+.21*rippleSlope+.13*swell);
     float trough = smoothstep(.10,.34,gap);
     float air = (1.-smoothstep(.18,1.6,run))*(.46+.54*breaks);
-    pool *= 1.-vec3(.24,.36,.17)*trough*envelope;
+    float spent = nearby*smoothstep(.24,2.14,run);
+    pool *= 1.-vec3(.24,.36,.17)*trough*envelope*(1.-.28*nearby-.36*spent);
     pool += light*vec3(.019,.087,.135)*air*envelope;
-    float rim = crest*(.091+.43*breaks);
-    float lace = bubbleNet*air*(.08+.21*breaks);
-    foam = max(foam,max(rim,lace)*envelope);
+    float rim = crest*mix(.091+.43*breaks,.018+.238*breaks*breaks,nearby);
+    float lace = bubbleNet*air*(.08+.21*breaks)*(1.-.53*nearby);
+    foam = max(foam,max(rim,lace)*envelope*(1.-.79*spent));
   }
   outgoingLight = mix(pool,light*vec3(.85,1.,.94),foam*(.87-.055*sea));
   float layers = 1.65*path + 3.2*bedRecess + 5.*foam;
