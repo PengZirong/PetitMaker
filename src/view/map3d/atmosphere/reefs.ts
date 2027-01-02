@@ -159,15 +159,28 @@ export function reefs(width: number, height: number, environment: RenderProfile[
     // Recover some contrast on the nearer shore using actual eye range,
     // independent of pan, projection and the orbit target. Leave the
     // depth prepass, feathered alpha and distant ridge colours intact.
-    material.customProgramCacheKey = () => 'offshore-day-range-v1';
+    material.customProgramCacheKey = () => 'offshore-day-range-v2';
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uReefMist = { value: mist };
-      shader.vertexShader = 'uniform vec3 uReefMist;\n' + shader.vertexShader.replace(
+      shader.uniforms.uReefTide = { value: tide };
+      shader.vertexShader = 'uniform vec3 uReefMist, uReefTide;\n' + shader.vertexShader.replace(
         '#include <project_vertex>', /* glsl */ `
           #include <project_vertex>
           float nearShore = 1.-smoothstep(24.,96.,length(mvPosition.xyz));
           vec3 veil = max(uReefMist-vColor.rgb,vec3(0.));
           vColor.rgb -= .78*nearShore*vColor.rgb*veil;
+          // The two pale rings lie below the turf. At this height the
+          // darker rock and low tree roots have less green than the tide.
+          float level = transformed.y - (${SEA_Y});
+          if (level > .01 && level < .18 && vColor.g > .50) {
+            // Only the inner, sky-coloured ring catches a strong glint.
+            // The tide at its foot follows the same sheltered sections.
+            float swell = sin(dot(transformed.xz,vec2(.31,-.21)))
+                        + .58*cos(dot(transformed.xz,vec2(.13,.39)));
+            float exposure = smoothstep(-.12,1.25,swell);
+            float wash = .89 - mix(.13,.56,step(.50,vColor.r))*exposure;
+            vColor.rgb = mix(vColor.rgb,uReefTide,wash);
+          }
         `);
     };
   }

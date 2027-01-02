@@ -6,6 +6,7 @@ import { GRASS_ZONE, OFF_MAP_ZONE, RIM_ZONE, SAND_ZONE } from '../../../core/gam
 import { createGridUniforms } from '../../../view/map3d/draw/grid-drape';
 import { TerrainLayer3D } from '../../../view/map3d/layers/terrain-layer';
 import { CoastField } from '../../../view/map3d/water/coast';
+import { bindWater } from '../../../view/map3d/water/material';
 
 it('carries a continuous signed shelf beyond the outer cells, without uploads for inland river edits', () => {
   const state = makeState(32, 16);
@@ -105,6 +106,40 @@ it('preserves water depth, lighting and open-sea samples across the HQ frame sea
     for (const i of samples) expect(sample(inner.geometry,i)).toEqual(openSea);
   }
   layer.dispose();
+});
+
+it('shares a filtered daylight swell across the sea seam without moving the swash', () => {
+  const fragment = (fall: boolean, ocean: boolean) => {
+    const mat = new THREE.MeshLambertMaterial();
+    const shader = { ...THREE.ShaderLib.lambert, uniforms:{} } as Parameters<typeof bindWater>[1];
+    bindWater(mat,shader,fall,ocean);
+    mat.dispose();
+    return shader.fragmentShader;
+  };
+  const source = fragment(false,false), frame = fragment(false,true);
+  const wind = (s: string) => s.slice(s.indexOf('float windFold'),s.indexOf('if (nearBeach >='));
+  const waves = wind(source);
+  expect(waves).toBe(wind(frame));
+  expect(fragment(true,false)).not.toContain('windFold');
+  expect(source).toMatch(/!defined\(HQ_FRESH_WATER\)[\s\S]*if \(sea > 0\.\)[\s\S]*float windFold/);
+  expect(source).toContain('float t = uStreamTime * uWaterFlags.y');
+  expect(waves).toContain('uSceneStyle.x > .5 && uSceneStyle.y < .5 && directionalLights[0].color.g > 2.20');
+  expect(waves).not.toMatch(/texture|meadowNoise|coastDistance|cameraPosition|uStreamTime/);
+  expect(waves).toContain('smoothstep(.85,1.65,nearBeach)*sea');
+  expect(source).toContain('windFold*smoothstep(1.48,2.42,nearBeach)');
+  expect(source).toMatch(/float swellFront = [^;]*fold;[\s\S]*float crestLight = [^;]*fold/);
+  expect(source).toContain('(.014+.28*fresnel)*uWaterFlags.w');
+  // Once the old gradient fades out, bound the phase change across
+  // one pixel, including both extrema of the first sine's derivative.
+  const dirs = [...waves.matchAll(/dot\(p,vec2\(([-.\d]+),([-.\d]+)\)\)/g)];
+  expect(dirs).toHaveLength(2);
+  const [a,b] = dirs.map(d => new THREE.Vector2(Number(d[1]),Number(d[2]))) as [THREE.Vector2,THREE.Vector2];
+  const bend = Number(/\+([.\d]+)\*rise\)/.exec(waves)![1]);
+  const cutoff = Number(/1\.-smoothstep\([.\d]+,([.\d]+),footprint\)/.exec(waves)![1]);
+  expect(cutoff).toBeGreaterThan(.34);
+  for (const sign of [-1,1]) {
+    expect(cutoff*b.clone().addScaledVector(a,sign*bend).length()).toBeLessThan(Math.PI);
+  }
 });
 
 it('blends grass quarters into sand across bucket seams without changing the waterline', () => {

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { reefs } from '../../../view/map3d/atmosphere/reefs';
 import { weather } from '../../../view/map3d/atmosphere/weather';
+import { SEA_Y } from '../../../view/map3d/geometry/coords';
 
 it('isolates the daylight reef program and keeps its baked RGBA stable across camera changes', () => {
   const day = reefs(169,93,'day'), other = reefs(78,186,'day'), dusk = reefs(169,93,'sunset');
@@ -35,6 +36,43 @@ it('isolates the daylight reef program and keeps its baked RGBA stable across ca
     day.dispose();
     other.dispose();
     dusk.dispose();
+  }
+});
+
+it('limits the daylight tide to the two shelf rings at both ends of the haze range', () => {
+  const layer = reefs(169,140,'day');
+  try {
+    const { geometry, material } = layer.mesh;
+    const pos = geometry.getAttribute('position'), tint = geometry.getAttribute('color');
+    const shader = { ...THREE.ShaderLib.basic, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    const mist = shader.uniforms.uReefMist!.value as THREE.Color;
+    expect(shader.uniforms.uReefTide!.value).toEqual(new THREE.Color('#559da0'));
+    const source = shader.vertexShader.slice(shader.vertexShader.indexOf('float level ='),
+      shader.vertexShader.indexOf('#include <logdepthbuf_vertex>'));
+    expect(source).toContain('mix(vColor.rgb,uReefTide,wash)');
+    expect(source).not.toMatch(/mvPosition|cameraPosition|gl_Position|vColor\.[aw]|texture/);
+    const filter = /level > ([.\d]+) && level < ([.\d]+) && vColor.g > ([.\d]+)/.exec(source)!;
+    const glint = Number(/step\(([.\d]+),vColor.r\)/.exec(source)![1]);
+    // Locate the flat outer ring by elevation alone. The next sixteen
+    // vertices form the raised ring. Include all ridge feet and roots in
+    // the comparison so a future palette change cannot tint them silently.
+    const vertices = Array.from({ length: pos.count }, (_,i) => i);
+    const outer = vertices.filter(i => pos.getY(i) === Math.fround(SEA_Y+.014));
+    expect(outer).toHaveLength(16*16);
+    const inner = outer.map(i => i+16);
+    for (const near of [0,1]) {
+      const channel = (c: number, haze: number) => c-.78*near*c*Math.max(0,haze-c);
+      const selected = vertices.filter(i => {
+        const level = pos.getY(i)-SEA_Y;
+        return level > Number(filter[1]) && level < Number(filter[2]) &&
+          channel(tint.getY(i),mist.g) > Number(filter[3]);
+      });
+      expect(new Set(selected)).toEqual(new Set([...outer,...inner]));
+      expect(selected.filter(i => channel(tint.getX(i),mist.r) >= glint)).toEqual(inner);
+    }
+  } finally {
+    layer.dispose();
   }
 });
 

@@ -450,6 +450,23 @@ if (uWaterFlags.x > .5) {
   if (sea > 0.) {
     // The open sea and the saved rectangle share a single world-space shelf.
     float nearBeach = coastDistance(p);
+    // Long crossing waves still resolve at a shallow angle after the
+    // fine caustics disappear. Keep their phase in world space across
+    // the editable sheet and the outer strips. Leave the wet toe alone.
+    float windFold = 0.;
+    #if NUM_DIR_LIGHTS > 0
+      if (uSceneStyle.x > .5 && uSceneStyle.y < .5 && directionalLights[0].color.g > 2.20 &&
+          footprint > .046 && footprint < .86 && nearBeach > .85) {
+        float band = smoothstep(.046,.12,footprint)*(1.-smoothstep(.31,.86,footprint))
+                   * smoothstep(.85,1.65,nearBeach)*sea;
+        float rise = sin(dot(p,vec2(1.27,1.83))-.93*t+.84*grad.x);
+        float crossWind = sin(dot(p,vec2(-2.39,.94))-.68*t-1.06*grad.x+.52*rise);
+        windFold = band*(.54*rise+.46*crossWind);
+        // The face turning away from the horizon admits more of the
+        // existing water colour. The reflection switch still owns the sky.
+        fresnel *= 1.-(.43*band-.39*windFold);
+      }
+    #endif
     // Beyond the last sand bar the shelf colour, window and surf
     // weights are identically zero. This includes mixed river mouths:
     // |grad| <= (.672,.743), arc = nearBeach, so even the minimum
@@ -540,10 +557,15 @@ if (uWaterFlags.x > .5) {
         // shelf taps. The actual toe and optical depth stay on the mesh.
         float waveCoast = mix(coast,arc,.26);
         float rake = sin(direction*1.53-1.23*t+.54*bow);
-        float swellFront = waveCoast-3.92+.69*bow+.23*rake+.39*grad.x;
+        // Advance the windward sections of the curl and expose more
+        // air there. The returning film and the dry edge keep their phase.
+        float fold = windFold*smoothstep(1.48,2.42,nearBeach);
+        float swellFront = waveCoast-3.92+.69*bow+.23*rake+.39*grad.x+.41*fold;
         float signedGap = swellFront+.46*sin(.93*t+direction*.43);
         float gap = abs(signedGap);
-        float crestLight = smoothstep(.07,.72,.45+.20*bow+.33*rake+.40*grad.x+.21*grad.y);
+        // The trough still carries some white water from the last curl.
+        float crestLight = smoothstep(.07,.72,.45+.20*bow+.33*rake+.40*grad.x+.21*grad.y
+                                      +fold*(.43+.19*fold));
 
         // Thicken the landward lip where the crest catches up to the
         // cross swell. Reuse the filtered swell for quiet, tapering ends.
