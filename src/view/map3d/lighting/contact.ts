@@ -25,6 +25,26 @@ const fixtures = new Map<string, [shape: number, width: number, depth: number]>(
 // back. The catalog geometry stays stable as detail and pick LODs change.
 const plinths = new WeakMap<THREE.BufferGeometry, THREE.Box3>();
 
+// These catalog trunks start with a centred seven-sided collar. Its base
+// radius varies with the full model's height calibration. Measure the
+// planted ring once, ignoring the cap centre and everything above it.
+const collarWidths = new WeakMap<THREE.BufferGeometry, number>();
+function collarWidth(geometry: THREE.BufferGeometry): number {
+  const saved = collarWidths.get(geometry);
+  if (saved !== undefined) return saved;
+  const p = geometry.getAttribute('position');
+  let radiusSq = 0;
+  for (let i = 0; i < p.count; i++) {
+    if (Math.abs(p.getY(i)) > .0001) continue;
+    const x = p.getX(i), z = p.getZ(i);
+    radiusSq = Math.max(radiusSq, x*x + z*z);
+  }
+  const radius = Math.sqrt(radiusSq);
+  const width = radius >= .4 && radius <= .65 ? 3.5*radius : 0;
+  collarWidths.set(geometry,width);
+  return width;
+}
+
 // Only the arched deck slats end at z = ±.44. Read their actual
 // post-fit elevation (not the unscaled height in the catalog file).
 const gardenRises = new WeakMap<THREE.BufferGeometry, number>();
@@ -136,6 +156,11 @@ export class ContactLayer {
           vGust = smoothstep(.747,1.037,pulse);
           vPatch.xy = vec2(.049*rise,.035*sin(6.7*clock));
         }
+        if (footprint == 34.) {
+          // Vary the soft shoulder by planting position. The contact
+          // edge stays fixed to the trunk even when its crown sways.
+          vPatch.xy = fract(mat2(.2179,-.4673,.7217,.3149) * instanceMatrix[3].xz) - .5;
+        }
         if (footprint == 11. || footprint == 12.) {
           // Use the same undisturbed planting position and world wind
           // as leaf tips and shoots. Only the light fringe moves.
@@ -198,6 +223,22 @@ export class ContactLayer {
             strength = .32*rim*(1.-.82*gap)*(.46+.54*smoothstep(.12,.48,radius));
           }
           return vec4(ink,strength);
+        }
+        if (shape == 34.) {
+          // One corner faces local +Z (-UV.y). Fold across X to get all
+          // seven supporting planes from four normals. At the ground the
+          // apothem in these coordinates is cos(pi/7) * 2/3.5.
+          vec2 p = vec2(abs(coord.x),coord.y);
+          float face = max(max(p.y,dot(p,vec2(.781831,.623490))),
+                           max(dot(p,vec2(.974928,-.222521)),dot(p,vec2(.433884,-.900969))));
+          // The crease reaches farther at projecting corners. Round out
+          // the penumbra into the grass before the edge of the quad.
+          float radius = length(coord);
+          float corner = smoothstep(.01,.063,radius-face);
+          float reach = .118 + corner*(.097+.105*dot(coord,vPatch.xy));
+          float crease = 1.-smoothstep(0.,reach,face-.51484);
+          float shoulder = 1.-smoothstep(.47,.93,length(coord+.1*vPatch.xy));
+          return vec4(.016,.013,.012,.52*crease+.34*shoulder);
         }
         float root = 1.-smoothstep(.12,1.,length(coord));
         root = max(root, .47*(1.-smoothstep(.21,.91,length(coord*vec2(1.,1.51)))));
@@ -400,6 +441,8 @@ export class ContactLayer {
       const lamp = /lamp|streetlight/.test(key);
       const steps = key === 'm:ramp-park-steps';
       if (!group.mesh.visible || !(steps || fixture || house || bridge || tree || lamp || stake || key.includes('umbrella'))) continue;
+      const collar = tree && /^m:tree-(fir|ginkgo|mango|apple|plum|peach|flame|avocado)$/.test(key)
+        ? collarWidth(group.geo) : 0;
       const sill = (steps || key === 'm:building-myhouse') && group.mesh.geometry === group.geo
         ? sillFrame(group.geo,steps) : undefined;
       if (steps && !sill) continue;
@@ -416,7 +459,7 @@ export class ContactLayer {
         const margin = key.startsWith('m:flower-') ? .12 : stake ? .47 : cabin ? 1.06 : .81;
         this.local.makeScale(this.extent.x + margin, 1, this.extent.z + margin);
       } else {
-        const size = tree ? 1.51 : lamp ? 1.19 : .73;
+        const size = tree ? collar || 1.51 : lamp ? 1.19 : .73;
         this.local.makeScale(bridge ? 1.34 : size, 1, bridge ? 2.86 : size);
       }
       // The paving overlay sits above the grass plane. Keep the small
@@ -431,7 +474,7 @@ export class ContactLayer {
         : key === 'm:bridge-light-wood' ? 26 : 28;
       const deckHeight = span === 1 ? WATER_RECESS + SPAN_DECK_CLEARANCE
         : span === 26 ? WATER_RECESS + SPAN_DECK_CLEARANCE + gardenRise(group.geo) : .42;
-      const shape = fixture?.[0] ?? (cabin ? 13 : house ? 2 : bridge ? span : seat ? 7 : stake ? pad : pole && !lamp ? 8 : 0);
+      const shape = fixture?.[0] ?? (cabin ? 13 : house ? 2 : bridge ? span : seat ? 7 : stake ? pad : pole && !lamp ? 8 : collar ? 34 : 0);
       const fringe = wind && (tree || key.startsWith('m:flower-'));
       if (tree && fringe) {
         const box = group.geo.boundingBox!;
