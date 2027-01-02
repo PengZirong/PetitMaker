@@ -13,6 +13,11 @@ export function historyRuns(round=102){
   assert(Number.isInteger(round)&&round>=102&&round<=latestReview,'Unsupported history round')
   return [32,round]
 }
+// R108 uses the R107 recorder with the optional recast and GL probes off.
+export function historyCaptureHash(round){
+  historyRuns(round)
+  return round>=108?'70c96fdf76746d29b7a2f20672e9bbfc085be49a702b25eb2cc6bb9e9ee59dab':captureHash
+}
 export const runs=historyRuns()
 export const pairs=6
 // docs/rendering/eight-scenes.md, 720p medium captures. Order is objects, draws, triangles.
@@ -128,7 +133,7 @@ export function verifyHistory102(root,current,selection='EFCD',round=102){
     const row=read(join(root,'history'+round,key+'.json'))
     assert.deepEqual([row.key,row.selection,row.index,row.pairs,row.launch],[key,selection,index,pairs,runs])
     assert.deepEqual(row.revisions,[baseline32,current])
-    assert.equal(row.capture,captureHash)
+    assert.equal(row.capture,historyCaptureHash(round))
     assert.deepEqual(row.lighting,lighting)
     assert.deepEqual(row.inputs,sourceDigests(root,key))
     const {frames,sum}=compareHistoricalFrames(root,current,key,true,round)

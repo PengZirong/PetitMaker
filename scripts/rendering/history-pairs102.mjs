@@ -8,12 +8,12 @@ import {createHash} from 'node:crypto'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {
-  baseline32,captureHash,checkSelection,compareHistoricalFrames,lighting,
+  baseline32,historyCaptureHash,checkSelection,compareHistoricalFrames,lighting,
   pairs,historyRuns,sourceDigests,summarizeHistory,verifyHistory102
 } from './verify-history102.mjs'
 
 const [folder,old,current,selection='EFCD',version='102']=process.argv.slice(2)
-const round=Number(version),runs=historyRuns(round)
+const round=Number(version),runs=historyRuns(round),captureHash=historyCaptureHash(round)
 assert(folder&&old&&current,'history-pairs102.mjs ROOT R32_WORKTREE CURRENT_WORKTREE [EFCD] [ROUND]')
 checkSelection(selection)
 const root=resolve(folder),out=join(root,'history'+round)
@@ -55,7 +55,7 @@ try {
     const env={...process.env}
     // The surrounding formal audit may have enabled video, additional lenses,
     // alternative modes or geometry checks that do not exist in R32.
-    for(const k of Object.keys(env))if(/^(?:CHECK_|TRAIL_|STRICT_|VIDEO_|MOVIE_|EXTRA_|SAMPLE_|FIXED$|TOUR$|LIVE$|UI$|REGRESSION$|SHELF_CONTROL$|DETAILS$|COAST_DETAILS$|PATH_REPLAY$)/.test(k))delete env[k]
+    for(const k of Object.keys(env))if(/^(?:RECAST_|CHECK_|TRAIL_|STRICT_|VIDEO_|MOVIE_|EXTRA_|SAMPLE_|FIXED$|TOUR$|LIVE$|UI$|REGRESSION$|SHELF_CONTROL$|DETAILS$|COAST_DETAILS$|PATH_REPLAY$)/.test(k))delete env[k]
     Object.assign(env,{EDITOR_URL:'http://127.0.0.1:'+ [5373,5371][i],
       SCENES:join(root,'twelve'),WIDTH:'1280',HEIGHT:'720',QUALITY:'full',MODES:'hq',
       WARM_SMALL:'1',START_POSED:'1',SAMPLES:'1',INTERLEAVE:'1',CHECK_SETTLE:'1'})

@@ -8,7 +8,7 @@ import {createRequire} from 'node:module'
 import {join,resolve} from 'node:path'
 
 const [root,n,dest]=process.argv.slice(2)
-assert(root && ['102','103','104','105','106','107'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104|105|106|107 DEST.html')
+assert(root && ['102','103','104','105','106','107','108'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104|105|106|107|108 DEST.html')
 const lens=join(root,'lens')
 const tools=resolve('scripts/rendering/lens102')
 const sharp=createRequire(resolve('package.json'))('sharp')
@@ -22,6 +22,7 @@ const versions={
   105:'2dfa4b5ce14febcbb2ab5efce91c6ed67562ee95',
   106:'65ec5088b0d6633f06865c7b2df732f9ad9ef78b',
   107:'b50bfb0b4511160308c1f7abbfb28e36df0bdffe',
+  108:'9b3354f1dc591529d66533a8aba81e6c5f780631',
 }
 const rounds=[+n-1,+n]
 const data={rounds,commits:rounds.map(v=>versions[v].slice(0,8)),views:{},refs:{}}
@@ -109,7 +110,7 @@ function compare({rounds:[prev,next],commits,views,refs}){
     scenes['G-wide']={title:'果园全景',start:29,spots:[['左上银杏',385,74],['右上银杏',1144,58],['近处绿叶',350,345]],
       note:'比较两棵银杏的侧向受光，再移到近处果树检查下缘阴影。'}
   }
-  if(next===107){
+  if(next===107||next===108){
     scenes.B={title:'庭院门前',start:42,spots:[['左侧石缝',290,253],['门前',434,247],['右侧石缝',590,247]],
       note:'本轮检查瀑布之外的区域。并排核对门前石路，也可切到 Classic 查看原铺装。'}
     scenes.G={title:'果园近景',start:24,spots:[['左上树冠',220,140],['枝叶交界',221,264],['右侧树冠',1086,254]],
