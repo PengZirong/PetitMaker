@@ -187,7 +187,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 52 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 54 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -472,6 +472,26 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
             if (vTreeLight.z > .5) {
               vTreeLight.z = 1.+clamp(height,0.,1.);
             } else {
+              // Share some skylight between overlapping fans. Project a
+              // pair of curved lobes through the *whole* crown in its
+              // rest pose, so neither a new tier nor a change of face
+              // normal restarts the bright band. Opening and variant
+              // already vary per planting. Keep bright peach buds out.
+              bool petals = aLeafPaint.x > 1.16 && vTreeLight.y > .5 && color.r < .86;
+              if (vLeafPaint.z > 0. && (aLeafPaint.y < -.5 || petals)) {
+                vec2 p = position.xz + (.60-stem)*opening;
+                float lobes = (p.x*p.x-p.y*p.y)*opening.x + 2.*p.x*p.y*opening.y;
+                float shaft = smoothstep(-.40,.43,.70*lobes + .34*dot(p,vec2(.75,-.66)+opening)
+                  + .52*(variant-.5) + .30*(height-.67));
+                float sky = clamp(.50*height + .54*shaft - .12,0.,1.);
+                // Keep most of the existing local shading in orchards.
+                // All three targets are bounded, including the gain
+                // applied as 1 + x. Do not touch the pigment or mask.
+                float share = vLeafPaint.z * (aLeafPaint.y == -1. ? .68 : (petals ? .37 : .28));
+                vBranch.w = mix(vBranch.w,sky,share);
+                vTreeLight.x = mix(vTreeLight.x,.30+.65*sky,share);
+                vLeafPaint.x = mix(vLeafPaint.x,-.56+.80*shaft+.13*stem,share);
+              }
               // Give gold leaves the warm under-canopy return. The
               // fruit exclusion and blossom mask precede this test.
               float gold = vLeafPaint.z*(1.-vTreeLight.y)*smoothstep(0.,.28*max(.001,color.r),color.r-color.g);
