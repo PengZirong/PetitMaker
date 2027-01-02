@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## R108 白沫和河床
+
+[瀑布落点四帧](../../artifacts/PetitMaker-R108-wake.png)保留两版的原尺寸裁片。池畔和栈桥的回流高亮减少，上游与岸边检查框没有变化。[庭院和果园](../../artifacts/PetitMaker-R108-lens.html)保留三处附加构图。 [逐景对照与复算](review-108.md)
+
 ## R107 池畔和栈桥的四帧水面
 
 [瀑布落点](../../artifacts/PetitMaker-R107-wake.png)保留两版从 2 秒至 2.75 秒的原尺寸裁片。[庭院和果园](../../artifacts/PetitMaker-R107-lens.html)提供三处步行构图的滑动对照。 [逐景对照与复算](review-107.md)
