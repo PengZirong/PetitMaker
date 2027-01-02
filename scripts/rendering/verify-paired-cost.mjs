@@ -10,7 +10,7 @@ function median(series) {
   return (a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2
 }
 
-export function checkPairs(root, n, selection, {count, reverse=false, trial, control, trialRef=n-1, folder='isolated', controlFolder, extraWork}={}) {
+export function checkPairs(root, n, selection, {count, reverse=false, baseline=n-1, trial, control, trialRef=n-1, folder='isolated', controlFolder, extraWork}={}) {
   assert(Number.isInteger(count)&&count>=4&&count%2===0)
   assert(Number.isSafeInteger(n)&&n>51)
   assert(/^[A-L]+$/.test(selection)&&new Set(selection).size===selection.length)
@@ -22,7 +22,10 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     for(const {calls,triangles} of Object.values(extraWork))
       assert([calls,triangles].every(x=>Number.isSafeInteger(x)&&x>0))
   }
-  const runs=[n-1,n], directory='audit-pairs'+n
+  assert(Number.isInteger(baseline)&&baseline>=51&&baseline<n)
+  const adjacent=baseline===n-1
+  if(!adjacent)assert(reverse&&!trial&&!control)
+  const runs=[baseline,n], directory='audit-pairs'+n
   if(trial){
     assert.match(trial,/^[a-f0-9]{40}$/)
     if(control)assert.match(control,/^[a-f0-9]{40}$/)
@@ -36,7 +39,7 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
   // Both versions have independently captured, commit-pinned reference frames.
   if(controlFolder!==undefined)
     assert(trial && trialRef==='check' && folder==='compact' && controlFolder==='isolated')
-  const baselineRef=controlFolder?controlFolder+'/check':'audit'+(n-1)
+  const baselineRef=controlFolder?controlFolder+'/check':'audit'+baseline
   const rel=join(trial?folder:'',directory+(reverse?'-reverse':''))
   const read=path=>JSON.parse(readFileSync(join(root,path+'.json')))
   const image=path=>readFileSync(join(root,path+'.png'))
@@ -52,16 +55,16 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     assert.deepEqual(launch,reverse?[...runs].reverse():runs)
     assert.equal(series.length,2)
     assert.equal(intervals.length,2)
-    const first=reverse?read(join(trial?folder:'',directory,key)):null
+    const first=reverse&&adjacent?read(join(trial?folder:'',directory,key)):null
     if(first)assert.deepEqual(first.sha,sha)
-    const start=first?1-runs.indexOf(first.order[0]):index%2
+    const start=first?1-runs.indexOf(first.order[0]):(index+Number(reverse))%2
     assert.deepEqual(order,Array.from({length:count},(_,j)=>[(j+start)%2,1-(j+start)%2].map(k=>runs[k])).flat())
     const fields=['width','height','time','matrix','projection','objects','renderer','lite','calls','triangles']
     const lens=key+'-medium-'
     const stock='audit51/'+lens+'classic'
     const old=read(stock)
     for(const k of fields)assert.deepEqual(old[k],classic[k],path+' Classic '+k)
-    assert(image(stock).equals(image(join(rel,'R'+(n-1),lens+'classic'))))
+    assert(image(stock).equals(image(join(rel,'R'+baseline,lens+'classic'))))
     assert.equal(classic.times.length,count)
     assert.equal(classic.median,median(classic.times))
     const bindings=read(path+'-bindings')
@@ -114,7 +117,7 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     assert.deepEqual([before,after],pair.medians)
     const change=100*(after/before-1)
     const faster=series[1].filter((t,j)=>t<series[0][j]).length
-    assert.deepEqual(pair.comparisons,[{from:n-1,to:n,changePct:change,wins:faster}])
+    assert.deepEqual(pair.comparisons,[{from:baseline,to:n,changePct:change,wins:faster}])
     const omit=series[0].map((_,j)=>{
       const [a,b]=series.map(s=>median(s.filter((_,k)=>k!==j)))
       return 100*(b/a-1)

@@ -26,7 +26,7 @@ const fourth=process.env.FOURTH_DIR
 if(fourth)assert(stage&&process.env.FOURTH_URL)
 const start=Number(process.env.BASELINE_ROUND??n-1)
 assert(Number.isInteger(start)&&start>=51&&start<n)
-if(start!==n-1)assert(reverse&&!stage&&!middle,'Use separate reverse runs for earlier baselines')
+if(start!==n-1)assert(reverse&&!stage,'Use separate reverse runs for earlier baselines')
 const rounds=[start,n], clients=[]
 const worktrees=[resolve(other),process.cwd()]
 if(stage){worktrees.push(resolve(stage));rounds.push(n+1)}
@@ -59,6 +59,9 @@ function exchange(c,command){
   return Promise.race([reply,c.done.then(()=>{throw Error('Early exit '+c.folder)})])
 }
 try{
+  // Avoid three simultaneous WebGL uploads on the non-adjacent
+  // diagnostic. Prepare all clients before the first timed request.
+  const serialPrep=middle&&start!==n-1
   const launch=[...worktrees.entries()]
   if(reverse)launch.reverse()
   for(const [i,cwd] of launch){
@@ -68,10 +71,15 @@ try{
       WIDTH:'1280',HEIGHT:'720',WARM_SMALL:'1',MODES:'hq',QUALITY:'full',SAMPLES:'1',INTERLEAVE:'1',START_POSED:'1'}
     const child=fork(new URL('./capture.mjs',import.meta.url),[folder,selection,'medium'],{cwd,env})
     clients[i]={folder,child,done:once(child,'exit')}
+    if(serialPrep)assert.equal((await exchange(clients[i],null)).ready,selection[0])
   }
   for(const [j,key] of [...selection].entries()){
-    const status=await Promise.all(clients.map(c=>exchange(c,j?'next':null)))
-    assert(status.every(m=>m.ready===key))
+    if(serialPrep){
+      if(j)for(const [i] of launch)assert.equal((await exchange(clients[i],'next')).ready,key)
+    }else{
+      const status=await Promise.all(clients.map(c=>exchange(c,j?'next':null)))
+      assert(status.every(m=>m.ready===key))
+    }
     const frames=clients.map(c=>read(join(c.folder,key+'-medium-hq')))
     for(const [i,f] of frames.entries()){
       const commit=execFileSync('git',['rev-parse','HEAD'],{cwd:worktrees[i],encoding:'utf8'}).trim()
