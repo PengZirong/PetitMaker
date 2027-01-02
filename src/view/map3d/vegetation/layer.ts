@@ -680,7 +680,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
  * The visible tree, its trunk shadow and its picking mesh stay opaque. */
 function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
   const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  material.customProgramCacheKey = () => 'catalog-crown-depth-v3';
+  material.customProgramCacheKey = () => 'catalog-crown-depth-v4';
   material.onBeforeCompile = shader => {
     shader.uniforms.uCanopy = { value: paint };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
@@ -696,8 +696,10 @@ function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
       // losing isolated flecks to nine neighbouring depth tests.
       // A broadleaf crown has a mix of open and tightly knit sprays.
       // Keep its cutoff constant along each ray, even when that ray
-      // crosses several layers. Evergreens keep the dense cutoff.
-      float opening = aLeafPaint.y > .5 ? 0. : .018 + .040*offset.x;
+      // crosses several layers. Short gaps in needle sprays survive
+      // the shadow filter, with a higher cutoff than broad leaves on
+      // average. Seed from the other axis to decorrelate mixed stands.
+      float opening = aLeafPaint.y > .5 ? .014 + .030*offset.y : .018 + .040*offset.x;
       vSunPatch = vec4(mvPosition.xy * vec2(.16184,.20196)+offset,
                        aLeafPaint.z*(1.-aTreeLight.z), .66-opening);
     `);

@@ -799,8 +799,13 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(shader.vertexShader).toContain('mvPosition.xy * vec2(.16184,.20196)+offset');
   expect(shader.vertexShader).toContain('aLeafPaint.z*(1.-aTreeLight.z)');
   expect(shader.fragmentShader.match(/texture2D\(uCanopy/g)).toHaveLength(2);
-  expect(shader.vertexShader).toContain('float opening = aLeafPaint.y > .5 ? 0. : .018 + .040*offset.x;');
+  expect(shader.vertexShader).toContain('float opening = aLeafPaint.y > .5 ? .014 + .030*offset.y : .018 + .040*offset.x;');
   expect(shader.vertexShader).toContain('aLeafPaint.z*(1.-aTreeLight.z), .66-opening');
+  expect(depth.customProgramCacheKey()).toBe('catalog-crown-depth-v4');
+  // Each offset is fract(anchor). Every depth layer of a tree sees
+  // the same threshold even if that vertex bends with the breeze.
+  const cutoff = shader.vertexShader.split('float opening = ')[1]!.split(';')[0]!;
+  expect(cutoff).not.toMatch(/aFlex|position|Camera|[Tt]ime/);
   expect(shader.fragmentShader).toContain('if (light > vSunPatch.w) discard;');
   expect(shader.fragmentShader).toContain('if (vSunPatch.z > .75)');
   expect(shader.fragmentShader).not.toContain('uPlantTime');
