@@ -26,7 +26,7 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
   if(trial){
     assert.match(trial,/^[a-f0-9]{40}$/)
     if(control)assert.match(control,/^[a-f0-9]{40}$/)
-    assert(['isolated','compact','sort','mask'].includes(folder))
+    assert(['isolated','compact','sort','mask','faces'].includes(folder))
     // A lighting ablation has no matching older release. Require a
     // second standalone capture from its pinned checkout instead.
     if(trialRef==='check')assert(control && trial!==control)
