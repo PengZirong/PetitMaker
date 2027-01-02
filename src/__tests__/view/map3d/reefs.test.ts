@@ -106,3 +106,50 @@ it('keeps islands and their ridges in one trimmed interval on opposing shore vie
   expect(index.version).toBe(0);
   layer.dispose();
 });
+
+it('recovers contrast only on daylight reef colours, leaving the shared depth pass alone', () => {
+  const compile = (mat: THREE.Material) => {
+    const shader = { ...THREE.ShaderLib.basic, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    return shader;
+  };
+  for (const env of ['day','night','sunset','snow'] as const) {
+    const layer = reefs(169,140,env);
+    try {
+      const { mesh } = layer;
+      const depth = mesh.children[0] as typeof mesh;
+      const stock = THREE.ShaderLib.basic;
+      const shader = compile(mesh.material);
+      expect(compile(depth.material).vertexShader).toBe(stock.vertexShader);
+      expect(shader.fragmentShader).toBe(stock.fragmentShader);
+      if (env !== 'day') {
+        expect(shader.vertexShader).toBe(stock.vertexShader);
+        continue;
+      }
+      expect(shader.vertexShader).toMatch(/<color_vertex>[\s\S]*<project_vertex>\s+float nearShore/);
+      const extra = shader.vertexShader.slice(shader.vertexShader.indexOf('float nearShore'),
+        shader.vertexShader.indexOf(';',shader.vertexShader.indexOf('vColor.rgb -='))+1);
+      expect(extra).not.toMatch(/gl_Position|vColor\.[aw]|texture/);
+      expect(extra).toContain('max(uReefMist-vColor.rgb,vec3(0.))');
+      const range = /smoothstep\(([.\d]+),([.\d]+),length\(mvPosition.xyz\)\)/.exec(extra)!;
+      const gain = Number(/vColor.rgb -= ([.\d]+)\*nearShore\*vColor.rgb\*veil/.exec(extra)![1]);
+      const mist = shader.uniforms.uReefMist!.value as THREE.Color;
+      for (const channel of mist.toArray()) {
+        const response = (d: number, c: number) => c - gain *
+          (1-THREE.MathUtils.smoothstep(d,Number(range[1]),Number(range[2]))) * c * Math.max(0,channel-c);
+        const mid = channel/2;
+        expect(response(24,0)).toBe(0);
+        expect(response(24,channel)).toBe(channel);
+        expect(response(24,1)).toBe(1);
+        expect(response(24,mid)).toBeGreaterThan(0);
+        expect(response(24,mid)).toBeLessThan(response(60,mid));
+        expect(response(60,mid)).toBeLessThan(mid);
+        expect(response(96,mid)).toBe(mid);
+        // Minimum derivative with respect to the source channel occurs at black.
+        expect(1-gain*channel).toBeGreaterThan(0);
+      }
+    } finally {
+      layer.dispose();
+    }
+  }
+});

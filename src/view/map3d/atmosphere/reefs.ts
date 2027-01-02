@@ -154,6 +154,23 @@ export function reefs(width: number, height: number, environment: RenderProfile[
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,4));
   geometry.setIndex(indices);
   const material = new THREE.MeshBasicMaterial({ vertexColors:true, transparent:true, depthWrite:false, fog:false });
+  if (environment === 'day') {
+    // The baked haze follows each island's offset from the map edge.
+    // Recover some contrast on the nearer shore using actual eye range,
+    // independent of pan, projection and the orbit target. Leave the
+    // depth prepass, feathered alpha and distant ridge colours intact.
+    material.customProgramCacheKey = () => 'offshore-day-range-v1';
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uReefMist = { value: mist };
+      shader.vertexShader = 'uniform vec3 uReefMist;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>', /* glsl */ `
+          #include <project_vertex>
+          float nearShore = 1.-smoothstep(24.,96.,length(mvPosition.xyz));
+          vec3 veil = max(uReefMist-vColor.rgb,vec3(0.));
+          vColor.rgb -= .78*nearShore*vColor.rgb*veil;
+        `);
+    };
+  }
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'offshore-reefs';
   mesh.raycast = () => {};
