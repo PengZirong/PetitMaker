@@ -651,34 +651,38 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
  * The visible tree, its trunk shadow and its picking mesh stay opaque. */
 function crownDepth(paint: THREE.DataTexture): THREE.MeshDepthMaterial {
   const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  material.customProgramCacheKey = () => 'catalog-crown-depth-v2';
+  material.customProgramCacheKey = () => 'catalog-crown-depth-v3';
   material.onBeforeCompile = shader => {
     shader.uniforms.uCanopy = { value: paint };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */ `
       #include <common>
       attribute vec3 aLeafPaint;
       attribute vec3 aTreeLight;
-      varying vec3 vSunPatch;
+      varying vec4 vSunPatch;
     `).replace('#include <project_vertex>', /* glsl */ `
       #include <project_vertex>
       vec2 anchor = instanceMatrix[3].xz;
       vec2 offset = fract(mat2(.457,.243,-.183,.721)*anchor);
       // Keep openings together through the sun filter, instead of
       // losing isolated flecks to nine neighbouring depth tests.
-      vSunPatch = vec3(mvPosition.xy * vec2(.16184,.20196)+offset,
-                       aLeafPaint.z*(1.-aTreeLight.z));
+      // A broadleaf crown has a mix of open and tightly knit sprays.
+      // Keep its cutoff constant along each ray, even when that ray
+      // crosses several layers. Evergreens keep the dense cutoff.
+      float opening = aLeafPaint.y > .5 ? 0. : .018 + .040*offset.x;
+      vSunPatch = vec4(mvPosition.xy * vec2(.16184,.20196)+offset,
+                       aLeafPaint.z*(1.-aTreeLight.z), .66-opening);
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', /* glsl */ `
       #include <common>
       uniform sampler2D uCanopy;
-      varying vec3 vSunPatch;
+      varying vec4 vSunPatch;
     `).replace('#include <alphatest_fragment>', /* glsl */ `
       #include <alphatest_fragment>
       if (vSunPatch.z > .75) {
         vec2 uvA = vSunPatch.xy;
         vec2 uvB = mat2(1.43,.96,-.96,1.43)*uvA+.39;
         float light = .64*texture2D(uCanopy,uvA).r + .36*texture2D(uCanopy,uvB).r;
-        if (light > .66) discard;
+        if (light > vSunPatch.w) discard;
       }
     `);
   };
