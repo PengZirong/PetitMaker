@@ -266,7 +266,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v54-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v55-/);
     const petals = v.indexOf('bool petals = aLeafPaint.x > 1.16 && vTreeLight.y > .5 && color.r < .86;');
     const start = v.lastIndexOf('#if NUM_DIR_LIGHTS == 1',petals);
     expect(start).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));

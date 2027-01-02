@@ -553,6 +553,18 @@ it('specialises only zero flower and needle masks in both solid and fading catal
       expect(mesh.material.side).toBe(stock.side);
       expect(mesh.material.flatShading).toBe(stock.flatShading);
       expect(shader.uniforms.uSnowDust!.value).toBe(Number(atLens));
+      const spray = mesh.name === 'm:tree-fir' || mesh.name === 'm:tree-peach';
+      const vertex = shader.vertexShader;
+      expect(vertex.includes('#define PETIT_NO_FANS')).toBe(spray);
+      expect(shader.fragmentShader.includes('transmitted *= 1.-.74*bloom;')).toBe(!compact);
+      expect(vertex.includes('vTreeLight.y = 0.;')).toBe(compact);
+      const active = spray ? vertex.replace(/#ifndef PETIT_NO_FANS[^#]*#endif/g,'') : vertex;
+      expect(active.includes('vec2 heart = position.xz')).toBe(!spray);
+      expect(active.includes('float aperture = mix(')).toBe(!spray);
+      expect(active).toContain('vPlanes *= vPlanes;');
+      expect(active).toContain('texelFetch(uGrove,');
+      expect(active).toContain('bool petals =');
+      if (spray) expect(active).not.toMatch(/cleft|overhang|capLight|boughCover/);
       expect(shader.fragmentShader.includes('fadeDither')).toBe(atLens);
       expect(shader.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
       for (const stage of [shader.vertexShader,shader.fragmentShader]) {
@@ -591,7 +603,7 @@ it('specialises only zero flower and needle masks in both solid and fading catal
   update(false);
   update(true);
   update(false);
-  expect(keys.size).toBe(4);
+  expect(keys.size).toBe(6);
   layer.dispose();
   for (const {geo,mesh} of groups.values()) {
     expect(mesh.material).toBe(stock);
