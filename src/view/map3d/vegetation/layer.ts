@@ -187,7 +187,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 52 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 53 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -270,16 +270,24 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
       // Keep root lighting independent of the wind envelope.
       vFoliage = smoothstep(.0,${catalog ? '.02556' : '.015'},aFlex);
       ${catalog ? /* glsl */ `
-      vTreeLight = aTreeLight;
+      // broadleafOnly checked the entire mesh, including any paint
+      // overrides. Make the zero blossom mask visible to the compiler.
+      vTreeLight = ${broadleaf ? 'vec3(aTreeLight.x,0.,aTreeLight.z)' : 'aTreeLight'};
       // Only the conifer family reads the alpha relief. All projection
       // changes are in rest space, separate from placement and wind.
       vLeafPaint.y = max(0.,aLeafPaint.y);
       vPlanes = aCrownAxis*aCrownAxis;
       vec3 site = position * vec3(.46,.37,.46);
       float cleft = 0.;
-      float boughCover = 0.;
-      float overhang = 0.;
-      float capLight = 0.;
+      // Projected area of the sky hemisphere at this bough. Interpolate
+      // one scalar with the existing rest-space relief coordinates.
+      vBranch.w = .5+.5*aCrownAxis.y;
+      if (aLeafPaint.y < -.5) {
+        // On orchard lobes and ginkgo fans the opening favours one
+        // shoulder. Keep the projected sky fraction bounded on fruit
+        // as well, without changing the surface or the relief axes.
+        vBranch.w = clamp(vBranch.w + .29*shoulder,0.,1.);
+      }
       if (aLeafPaint.y < -.5 && aLeafPaint.z > 0.) {
         // A ginkgo fan is wider than it is tall. The three orchard
         // crowns have smaller, rounder blades. Keep mango fruit on
@@ -297,6 +305,11 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           // Keep aLeafPaint.z intact for wind bounds and the sun pass.
           vLeafPaint.z = 0.;
         }
+        // One tier gets more skylight through the gap, the opposite
+        // tier less. aFlex is .092 * relative height squared even
+        // when wind is off. Pivot near 73% of the full tree height.
+        // Only leaves use this gain, not fruit skins or bark.
+        vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z;
         if (uCrownSun.y > 0. && uSnowDust == 0. && vLeafPaint.z > 0. && vTreeLight.y == 0.) {
           // Lean the relief rows towards the gap in this crown. Offset
           // upper and lower fans in opposite directions about 73% of the
@@ -351,12 +364,13 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           // An upward-facing leaf can see the sky even at the centre of
           // a dense lobe. Darken sheltered skirts, leave the cap exposed.
           float shelter = 1.-smoothstep(-.42,.68,aCrownAxis.y);
-          boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)*shelter;
+          float boughCover = vLeafPaint.z*(1.-(.60+.40*tier)*gap)*shelter;
           vTreeLight.x *= 1.-.53*boughCover;
           // Offset the upper tier towards the closed side of each crown.
           // The same opening drives the existing relief and skylight.
           // Taper out by 85% of rest height even in still air.
           float lowLeaf = vLeafPaint.z*(1.-smoothstep(.033,.067,aFlex));
+          float overhang;
           if (aLeafPaint.y < -1.5) {
             // Broaden all three orchard projections together. Ginkgo
             // fans keep the spacing of the tilted relief above.
@@ -373,44 +387,32 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
             // the exposed shelf beneath it, fading on the underside.
             overhang = lowLeaf*(.5-gapLight)*(1.-.70*shelter);
           }
-          capLight = max(0.,aCrownAxis.y)*cap;
+          float capLight = max(0.,aCrownAxis.y)*cap;
           vTreeLight.x *= 1.-.45*overhang;
+          // Apply after the tier offset so the gain stays positive even
+          // at full flutter. Closed caps retain at least 39% of the gain.
+          vLeafPaint.x += capLight*(1.+vLeafPaint.x);
+          // Attenuate the final gain, including flutter. A fixed offset
+          // here could push a shaded leaf below zero in a headwind.
+          vLeafPaint.x -= .31*boughCover*(1.+vLeafPaint.x);
+          // Attenuate positive irradiance without changing the rest-space
+          // relief, pigment or silhouette. Leave sky-facing tips unfiltered.
+          vBranch.w *= 1.-.44*overhang;
+          vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x);
         }
       }
       vPlanes *= vPlanes;
       vBranch.xyz = site * (aLeafPaint.x * (.86+.32*variant))
         + vec3(variant,.37*variant,.74*variant);
-      // Projected area of the sky hemisphere at this bough. Interpolate
-      // one scalar with the existing rest-space relief coordinates.
-      vBranch.w = .5+.5*aCrownAxis.y;
-      if (aLeafPaint.y < -.5) {
-        // On orchard lobes and ginkgo fans the opening favours one
-        // shoulder. Keep the projected sky fraction bounded on fruit
-        // as well, without changing the surface or the relief axes.
-        vBranch.w = clamp(vBranch.w + .29*shoulder,0.,1.);
-        // One tier gets more skylight through the gap, the opposite
-        // tier less. aFlex is .092 * relative height squared even
-        // when wind is off. Pivot near 73% of the full tree height.
-        // Only leaves use this gain, not fruit skins or bark.
-        vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z;
-        // Apply after the tier offset so the gain stays positive even
-        // at full flutter. Closed caps retain at least 39% of the gain.
-        vLeafPaint.x += capLight*(1.+vLeafPaint.x);
-        // Attenuate the final gain, including flutter. A fixed offset
-        // here could push a shaded leaf below zero in a headwind.
-        vLeafPaint.x -= .31*boughCover*(1.+vLeafPaint.x);
-        // Attenuate positive irradiance without changing the rest-space
-        // relief, pigment or silhouette. Leave sky-facing tips unfiltered.
-        vBranch.w *= 1.-.44*overhang;
-        vLeafPaint.x -= .38*overhang*(1.+vLeafPaint.x);
-      }
       // Tilt the existing aperture for scattering and transmission.
       // The trunk-to-leaf offset separates adjacent crowns, the local
       // axis separates boughs. Rotate both with the planting, independent
       // of wind and view. Petals already have a separate sunlit lobe.
       // Keep their existing highlights and apply only half the shade
       // response on the far side. Closed undersides stay closed.
-      if (uCrownSun.y > 0.) {
+      // Use the corrected weight after wind and warm-fruit exclusion.
+      // At zero, response and cleft vanish and sky is already in [0,1].
+      if (uCrownSun.y > 0. && vLeafPaint.z > 0.) {
         vec2 reach = position.xz + .56*aCrownAxis.xz;
         vec2 bough = instanceMatrix[0].xz*reach.x + instanceMatrix[2].xz*reach.y;
         float sideLight = smoothstep(-.68,.68,dot(bough,uCrownSun.xz))-.5;
@@ -461,25 +463,26 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           float lip = (1.-fan)*(.18+.30*(1.-sky))*(1.-opening);
           vLeafPaint.x += vLeafPaint.z * (aperture*gain-lip) * (1.+vLeafPaint.x);
         }
-        #if NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0
-          if (uSnowDust == 0.) {
-            // Tilt the whole crown independently of the local facet,
-            // in the same rest frame as the bough opening. Long trunks
-            // need linear height so the contact band stays at the base.
-            vec2 radial = instanceMatrix[0].xz*position.x + instanceMatrix[2].xz*position.z;
-            float stem = sqrt(max(0.,aFlex/.092));
-            float height = stem + .32*smoothstep(.0,.38,stem)*dot(radial,uCrownSun.xz);
-            if (vTreeLight.z > .5) {
-              vTreeLight.z = 1.+clamp(height,0.,1.);
-            } else {
-              // Give gold leaves the warm under-canopy return. The
-              // fruit exclusion and blossom mask precede this test.
-              float gold = vLeafPaint.z*(1.-vTreeLight.y)*smoothstep(0.,.28*max(.001,color.r),color.r-color.g);
-              vTreeLight.z = -mix(smoothstep(.19,.92,height),1.,gold);
-            }
-          }
-        #endif
       }
+      // Height and root contact still apply to bark and fruit.
+      #if NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0
+        if (uCrownSun.y > 0. && uSnowDust == 0.) {
+          // Tilt the whole crown independently of the local facet,
+          // in the same rest frame as the bough opening. Long trunks
+          // need linear height so the contact band stays at the base.
+          vec2 radial = instanceMatrix[0].xz*position.x + instanceMatrix[2].xz*position.z;
+          float stem = sqrt(max(0.,aFlex/.092));
+          float height = stem + .32*smoothstep(.0,.38,stem)*dot(radial,uCrownSun.xz);
+          if (vTreeLight.z > .5) {
+            vTreeLight.z = 1.+clamp(height,0.,1.);
+          } else {
+            // Give gold leaves the warm under-canopy return. The
+            // fruit exclusion and blossom mask precede this test.
+            float gold = vLeafPaint.z*(1.-vTreeLight.y)*smoothstep(0.,.28*max(.001,color.r),color.r-color.g);
+            vTreeLight.z = -mix(smoothstep(.19,.92,height),1.,gold);
+          }
+        }
+      #endif
       ${broadleaf ? /* glsl */ `
       vRelief = vec4(vPlanes,vFoliage);
       vCrown = vec4(vLeafPaint.xz,vTreeLight.xz);
