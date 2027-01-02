@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
+import { disposeCrownGeometry } from '../../../view/map3d/vegetation/crown-faces';
 import { VisibleModels } from '../../../view/map3d/layers/visible-models';
 import { writeMatrix, type InstanceGroup } from '../../../view/map3d/layers/object-layer';
 
@@ -337,4 +338,65 @@ it('retains exact world spheres across moving lenses and invalidates on placemen
   expect(draw()).toHaveLength(16);
   cull.reset(groups);
   reads.mockRestore();
+});
+
+it('temporarily draws whole crown faces near first, reuses the index and leaves the caster and pick order intact', () => {
+  const { cull, camera, scene, renderer, mesh, groups, group, material, part } = fixture();
+  const tree = new THREE.BufferGeometry();
+  const p = new THREE.Float32BufferAttribute([
+    0,0,-1, 1,0,-1, 0,1,-1,
+    0,0,1, 1,0,1, 0,1,1,
+    0,0,1, 0,1,1, -1,0,1,
+  ],3);
+  tree.setAttribute('position',p);
+  tree.setAttribute('aFlex',new THREE.Float32BufferAttribute(new Float32Array(p.count),1));
+  tree.setAttribute('aLeafPaint',new THREE.Float32BufferAttribute(new Float32Array(p.count*3),3));
+  mesh.geometry = tree;
+  for (let i = 0; i < mesh.count; i++) writeMatrix(group,i,moved(i/8-1));
+  material.userData.solidCrown = true;
+  const args: Parameters<typeof mesh.onBeforeRender> = [renderer,scene,camera,tree,material,part];
+  const saved = p.array.slice(), after = mesh.onAfterRender;
+  const drawIndex = () => {
+    let index: THREE.BufferAttribute | undefined;
+    cull.draw(groups,camera,() => {
+      expect(tree.index).toBeNull();
+      mesh.onBeforeRender(...args);
+      index = tree.index ?? undefined;
+      mesh.onAfterRender(...args);
+      expect(tree.index).toBeNull();
+    });
+    expect(mesh.onAfterRender).toBe(after);
+    return index;
+  };
+  const index = drawIndex()!;
+  expect([...index.array]).toEqual([3,4,5,6,7,8,0,1,2]);
+  const version = index.version;
+  expect(drawIndex()).toBe(index);
+  expect(index.version).toBe(version);
+  camera.position.z = -10;
+  camera.lookAt(0,0,0);
+  expect(drawIndex()).toBe(index);
+  expect(index.version).toBeGreaterThan(version);
+  expect([...index.array]).toEqual([0,1,2,3,4,5,6,7,8]);
+  expect(() => cull.draw(groups,camera,() => {
+    mesh.onBeforeRender(...args);
+    expect(tree.index).toBe(index);
+    throw Error('draw failed');
+  })).toThrow('draw failed');
+  expect(tree.index).toBeNull();
+  expect(mesh.onAfterRender).toBe(after);
+  expect(p.array).toEqual(saved);
+  tree.setDrawRange(0,6);
+  expect(drawIndex()).toBeUndefined();
+  tree.setDrawRange(0,Infinity);
+  material.userData.solidCrown = false;
+  expect(drawIndex()).toBeUndefined();
+  material.userData.solidCrown = true;
+  mesh.count = 7;
+  expect(drawIndex()).toBeUndefined();
+  let disposed: THREE.BufferAttribute | null = null;
+  tree.addEventListener('dispose', () => { disposed = tree.index; });
+  disposeCrownGeometry(tree);
+  expect(disposed).toBe(index);
+  expect(tree.index).toBeNull();
 });
