@@ -8,7 +8,7 @@ def supplemental(stage, still, timed):
         stage('history109/' + key + '.json')
         for n in [32, 109]:
             still(f'history109/R{n}/{key}-medium-hq')
-    for key in ('trial-labels', 'pilot-votes', 'tiers-labels', 'tiers-votes'):
+    for key in ('native-order', 'native-votes', 'trial-labels', 'pilot-votes', 'tiers-labels', 'tiers-votes'):
         stage(key + '.json')
     for trial, patch in [('trial', 'crown'), ('tiers', 'tiers')]:
         stage(f'patches/{patch}.patch')
