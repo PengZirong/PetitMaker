@@ -45,14 +45,16 @@ const crownInputs = /* glsl */ `
   centroid varying vec4 vBranch;
   centroid varying vec3 vPlanes;
   centroid varying vec3 vTreeLight;
+  centroid varying float vSolarHeight;
 `;
-// Where both channel selectors are identically zero the original
-// lighting needs only 12 centroid-interpolated scalars instead of 14.
+// Where both channel selectors are identically zero the packed
+// lighting needs 13 centroid-interpolated scalars instead of 15.
 // Keep all three rest-space projections, the wood mask and sky fraction.
 const broadleafInputs = /* glsl */ `
   centroid varying vec4 vBranch;
   centroid varying vec4 vRelief;
   centroid varying vec4 vCrown;
+  centroid varying float vSolarHeight;
 `;
 function broadleafOnly(geometry: THREE.BufferGeometry): boolean {
   const paint = geometry.getAttribute('aLeafPaint'), light = geometry.getAttribute('aTreeLight');
@@ -183,7 +185,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 50 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 51 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -267,6 +269,13 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
       vFoliage = smoothstep(.0,${catalog ? '.02556' : '.015'},aFlex);
       ${catalog ? /* glsl */ `
       vTreeLight = aTreeLight;
+      // A single opening across the entire tree, independent of the
+      // orientation of any individual facet. Recover fractional height
+      // from the rest bend and raise the sunward shoulder in world space.
+      // Carry height, not gain, so long trunks can taper near the roots.
+      vec2 radial = instanceMatrix[0].xz*position.x + instanceMatrix[2].xz*position.z;
+      float stem = sqrt(max(0.,aFlex/.092));
+      vSolarHeight = stem + .32*smoothstep(.0,.38,stem)*dot(radial,uCrownSun.xz);
       // Only the conifer family reads the alpha relief. All projection
       // changes are in rest space, separate from placement and wind.
       vLeafPaint.y = max(0.,aLeafPaint.y);
@@ -559,7 +568,36 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
           * through * (.11+.23*forward+.09*rim));
       #endif
       `}
-      outgoingLight += vFoliage * diffuseColor.rgb * vec3(1.0,.93,.60)
+      ${catalog ? /* glsl */ `
+      float returnWeight = vFoliage;
+      #if NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0
+        if (directionalLights[0].color.g > 2.20 && uSnowDust == 0.) {
+          // Reuse the irradiance reaching this point after cloud and PCF.
+          // A completely screened vertical face still gets some warm
+          // bounce. Keep that bounce out of the directional lobe.
+          float beam = smoothstep(.15,1.08,directLight.color.g/directionalLights[0].color.g);
+          float opening = smoothstep(.19,.92,vSolarHeight);
+          float exposed = opening*beam;
+          float wood = vTreeLight.z;
+          float shadeDepth = (1.-opening)*(1.-.73*beam);
+
+          // In a shaded row the unoccluded warm rim can dominate the
+          // actual light. Let it see the same sky as the whole tree.
+          // Allow a softer, cool return into the lower tiers instead.
+          returnWeight *= .38 + .28*opening + .34*exposed;
+          outgoingLight *= 1.-shadeDepth*mix(vec3(.26,.15,.04),vec3(.33,.40,.16),wood);
+          outgoingLight += shadeDepth*reflectedLight.indirectDiffuse*vec3(.04,.16,.31)*tissue;
+          outgoingLight *= 1.-.41*wood*(1.-smoothstep(.0,.17,vSolarHeight));
+
+          // Broad, low-energy sky reflection on exposed shoulders.
+          // No glint on bark, in cast shadows or over bright petals.
+          float peak = max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+          float sheen = exposed*tissue*smoothstep(.30,.94,skyFraction)*(1.-smoothstep(.19,.61,peak));
+          outgoingLight += sheen*vec3(.038,.046,.039);
+        }
+      #endif
+      ` : ''}
+      outgoingLight += ${catalog ? 'returnWeight' : 'vFoliage'} * diffuseColor.rgb * vec3(1.0,.93,.60)
         * (.085 + .21 * rim * rim * transmission + (gl_FrontFacing ? .0 : .12));
       ${broadleaf ? /* glsl */ `
       // A higher orchard branch screens the warm rim and transmission.
