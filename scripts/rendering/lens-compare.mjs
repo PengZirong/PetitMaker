@@ -1,5 +1,5 @@
 // Run from the checkout. ROOT contains lens/{ROUND-KEY-MODE,refs}.
-// node scripts/rendering/lens-compare.mjs ROOT 114 DEST.html
+// node scripts/rendering/lens-compare.mjs ROOT 115 DEST.html
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -8,7 +8,7 @@ import {createRequire} from 'node:module'
 import {join,resolve} from 'node:path'
 
 const [root,n,dest]=process.argv.slice(2)
-assert(root && ['102','103','104','105','106','107','108','109','110','111','112','113','114'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104|105|106|107|108|109|110|111|112|113|114 DEST.html')
+assert(root && ['102','103','104','105','106','107','108','109','110','111','112','113','114','115'].includes(n) && dest?.endsWith('.html'),'Expected ROOT 102|103|104|105|106|107|108|109|110|111|112|113|114|115 DEST.html')
 const lens=join(root,'lens')
 const tools=resolve('scripts/rendering/lens102')
 const sharp=createRequire(resolve('package.json'))('sharp')
@@ -29,6 +29,7 @@ const versions={
   112:'e4c0d1aa1102ceb7b90a1fbe72b9bf08af258f9e',
   113:'c2bb7162a7b6dfac6afe31ab8af3add008833582',
   114:'920905478ec86f51877a7d762885ce8aa4ed8db4',
+  115:'aa5f8f1e98355118a7a5be8793d945f881499f1d',
 }
 // R113 kept only the contact change after timing the full trial.
 if(n==='114')versions[113]='fa8a81ce250aa11c3987593cc082abbb07f17ae9'
@@ -110,7 +111,7 @@ function compare({rounds:[prev,next],commits,views,refs}){
     scenes['G-wide']={title:'果园全景',start:54,spots:[['林下光斑',690,510],['左侧树影',210,510],['右侧树影',1230,630]],
       note:'比较两侧树下的透光，再看远近树列之间的明暗过渡。'}
   }
-  if(next===106||next===109||next===110||next===111||next===112||next===113||next===114){
+  if(next===106||next===109||next===110||next===111||next===112||next===113||next===114||next===115){
     scenes.B={title:'门前石路',start:42,spots:[['左侧石缝',290,253],['门前',434,247],['右侧石缝',590,247]],
       note:'核对门前石路，切到 Classic 检查铺装。选择果园观察叶缘和下层阴影。'}
     scenes.G={title:'果园近景',start:24,spots:[['左上树冠',220,140],['枝叶交界',221,264],['右侧树冠',1086,254]],

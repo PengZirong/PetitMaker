@@ -493,10 +493,18 @@ for(const map of maps){
        if(!entry.isBufferGeometry){
          const paint=geometry.getAttribute('aLeafPaint'),light=geometry.getAttribute('aTreeLight')
          if(!paint?.count||paint.count!==light?.count)throw Error('Invalid tree masks: '+key)
-         let plain=true
-         for(let i=0;i<paint.count;i++)if(!(paint.getY(i)<=0)||light.getY(i)!==0){plain=false;break}
-         const mats=plain?[layer.broadleafMat,layer.broadleafSolid]:[layer.catalogMat,layer.catalogSolid]
-         if(entry.broadleaf!==plain||!mats.includes(group.mesh.material))throw Error('Inconsistent tree program: '+key)
+         let plain=true, spray=true
+         for(let i=0;i<paint.count;i++){
+           const y=paint.getY(i)
+           if(!(y<=0)||light.getY(i)!==0)plain=false
+           if(!(y>=0))spray=false
+         }
+         const path=plain?'broadleaf':spray?'spray':'catalog'
+         const mixed=entry.path!==undefined&&path==='catalog'
+         const mats=plain?[layer.broadleafMat,layer.broadleafSolid]:
+           mixed?[layer.mixedMat,layer.mixedSolid]:[layer.catalogMat,layer.catalogSolid]
+         const ok=entry.path===undefined?entry.broadleaf===plain:entry.path===path
+         if(!ok||!mats.includes(group.mesh.material))throw Error('Inconsistent tree program: '+key)
        }
      }
      return

@@ -15,7 +15,7 @@ const baseline={
   G:'5f14ba98127b22d1e093e4998a95f721b289c1b91e8b210ed6b8a3f1606a3816',
   K:'be20e84a594be510dc0d0f16441719a2fe1a068bb39c0bb23c41d1bf8aa32ddc'
 }
-const windows={
+const baseWindows={
   yellow:['C',536,424,662,499],
   fruit:['C',730,390,818,480],
   blossom:['C',760,112,898,166],
@@ -24,7 +24,7 @@ const windows={
   gold:['K',74,233,302,285],
   trunk:['K',155,341,221,450]
 }
-const panels={
+const basePanels={
   C:[440,52,520,500,'密林   /   混合树冠'],
   G:[0,0,520,350,'果园步道   /   逆光侧枝'],
   K:[0,44,520,408,'溪谷栈桥   /   银杏下缘']
@@ -57,7 +57,15 @@ export function measureCrowns(root,output){
 }
 
 // Reuse the same crops and controls across rounds without moving the windows.
-export async function measureCrownPair(root,output,{rounds,versions,baseline}){
+export async function measureCrownPair(root,output,{rounds,versions,baseline,additional={}}){
+  const panels={...basePanels,...additional.panels}
+  const windows={...baseWindows,...additional.windows}
+  const views={C:'player',G:'trail95-trail',K:'trail95-trail',...additional.views}
+  assert.deepEqual(Object.keys(views),Object.keys(panels))
+  for(const [key,l,y,r,b] of Object.values(windows)){
+    const [x,top,w,h]=panels[key]
+    assert(l>=x && y>=top && r<=x+w && b<=top+h,'Window must fit in displayed crop')
+  }
   assert.equal(rounds.length,2)
   assert.equal(rounds[1],rounds[0]+1)
   assert.deepEqual(Object.keys(baseline),Object.keys(panels))
@@ -66,11 +74,11 @@ export async function measureCrownPair(root,output,{rounds,versions,baseline}){
   let top=16
   for(const k of Object.keys(baseline)){
     const [left,y,width,height,title]=panels[k]
-    const view=k==='C'?'player':'trail95-trail'
+    const view=views[k]
     let ref
     const hashes=[]
     for(const [i,n] of rounds.entries()){
-      const dir=k==='C'?join(root,'audit'+n):join(root,'trials'+rounds[1]+'/probes/lens',String(n))
+      const dir=view!=='trail95-trail'?join(root,'audit'+n):join(root,'trials'+rounds[1]+'/probes/lens',String(n))
       const stem=join(dir,k+'-'+view+'-hq')
       const meta=JSON.parse(readFileSync(stem+'.json'))
       assert.deepEqual([meta.sha,meta.map,meta.view,meta.mode,meta.time,meta.lite,meta.replacements],
