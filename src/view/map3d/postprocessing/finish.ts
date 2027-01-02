@@ -97,6 +97,9 @@ uniform bool uNative, uHighlights;
 // after ambient occlusion, glow and exposure have contributed.
 vec3 daylightHighlights(vec3 rgb) {
   if (!uHighlights) return rgb;
+  // Every knee is at least .76. Below it min returns the input and
+  // all three roll-off terms are zero. Leave a margin for mix rounding.
+  if (all(lessThanEqual(rgb,vec3(.75)))) return rgb;
   // Raise the knee when two channels are bright, so a single hot
   // channel cannot weaken its own roll-off. The median is continuous
   // across hue changes. Below the knee all gradients remain untouched.

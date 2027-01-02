@@ -199,6 +199,32 @@ it('only substitutes slope differences for taps that actually coincide with the 
   }
 });
 
+it('bypasses the daylight curve only when every channel is below every possible knee', () => {
+  const target = new THREE.WebGLRenderTarget(32, 16, { type: THREE.HalfFloatType });
+  const copy = new THREE.MeshBasicMaterial({ map: target.texture });
+  const finish = new Finish(target, copy);
+  for (const depth of [true, false]) {
+    finish.configure({ ...defaultProfile, ao: depth, contact: depth });
+    const shader = { ...THREE.ShaderLib.basic, uniforms: {} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    copy.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    const code = shader.fragmentShader.replace(/\s+/g, '');
+    const guard = code.indexOf('if(all(lessThanEqual(rgb,vec3(.75))))returnrgb;');
+    const knee = /floatknee=mix\(([.\d]+),([.\d]+),smoothstep\(/.exec(code)!;
+    expect(guard).toBeGreaterThanOrEqual(0);
+    expect(guard).toBeLessThan(code.indexOf('floatpaired='));
+    // smoothstep ranges over [0,1], so the smaller endpoint bounds
+    // the entire curve, including tied channels and saturated colours.
+    expect(Math.min(Number(knee[1]), Number(knee[2]))).toBeGreaterThan(.75);
+    expect(Math.max(Number(knee[1]), Number(knee[2]))).toBeLessThan(.994);
+    expect(code).toContain('floatspan=.994-knee;');
+    expect(code).toContain('vec3high=max(rgb-knee,vec3(0.));');
+    expect(code).toContain('returnmin(rgb,vec3(knee))+span*high/(span+high);');
+  }
+  finish.configure();
+  target.dispose();
+  copy.dispose();
+});
+
 it('rolls off daylight after exposure on the linear float resolve and restores other modes', () => {
   for (const type of [THREE.HalfFloatType, THREE.UnsignedByteType]) {
     const target = new THREE.WebGLRenderTarget(32, 16, { type });
