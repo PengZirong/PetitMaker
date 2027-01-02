@@ -10,6 +10,7 @@ import { crown, treeDetail, type TreeDetail } from './trees';
 import { crownLight, leafPaint } from './leaves';
 import { barkChip, orchardPaint } from './fruit-stock';
 import { CrownNeighbours } from './crown-neighbours';
+import { disposeCrownGeometry } from './crown-faces';
 import { catalogTree } from './catalog-tree';
 import { varyTrees } from './variation';
 import { treeBounds, windBasis } from './wind';
@@ -947,7 +948,7 @@ export class VegetationLayer {
     this.meadow = undefined;
     for (const geo of this.cache.values()) geo?.dispose();
     this.cache.clear();
-    for (const {geometry} of this.catalog.values()) geometry.dispose();
+    for (const {geometry} of this.catalog.values()) disposeCrownGeometry(geometry);
     this.catalog.clear();
     this.broadleafMat.dispose();
     this.broadleafSolid.dispose();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { crownFaceOrder } from '../vegetation/crown-faces';
 import { treeBounds, treeEnvelope, type TreeEnvelope } from '../vegetation/wind';
 import type { InstanceGroup } from './object-layer';
 
@@ -122,6 +123,8 @@ class ModelBatch {
   private sorted = false;
   private source: THREE.InstancedBufferAttribute['array'];
   private before: THREE.InstancedMesh['onBeforeRender'];
+  private after: THREE.InstancedMesh['onAfterRender'];
+  private indexed?: THREE.BufferGeometry;
 
   constructor(private mesh: THREE.InstancedMesh) {
     prefixHooks.add(this.trim);
@@ -130,11 +133,32 @@ class ModelBatch {
     this.source = mesh.instanceMatrix.array;
     this.packed = new Float32Array(this.source.length);
     this.before = mesh.onBeforeRender;
+    this.after = mesh.onAfterRender;
   }
 
   private trim: THREE.InstancedMesh['onBeforeRender'] = (...args) => {
     this.before.apply(this.mesh, args);
     this.mesh.count = Math.min(this.prefix, this.mesh.count);
+    const [, , camera, geometry, material] = args;
+    if (!this.trees || geometry !== this.mesh.geometry || material !== this.mesh.material ||
+        !material.userData.solidCrown || !material.depthTest || !material.depthWrite ||
+        !material.colorWrite || material.transparent || !(camera instanceof THREE.PerspectiveCamera)) return;
+    const index = crownFaceOrder(this.mesh, camera);
+    if (index) {
+      this.indexed = geometry;
+      geometry.index = index;
+    }
+  };
+
+  private restoreFaces(): void {
+    if (!this.indexed) return;
+    this.indexed.index = null;
+    this.indexed = undefined;
+  }
+
+  private finish: THREE.InstancedMesh['onAfterRender'] = (...args) => {
+    this.restoreFaces();
+    this.after.apply(this.mesh, args);
   };
 
   prepare(frustum: THREE.Frustum, matrix: THREE.Matrix4, sphere: THREE.Sphere, view: number): void {
@@ -173,6 +197,7 @@ class ModelBatch {
       this.select(frustum, matrix, sphere, edited, moved);
     }
     this.before = mesh.onBeforeRender;
+    this.after = mesh.onAfterRender;
     if (this.sorted) {
       // Three sorts even non-culled meshes by their cached sphere centre.
       // Unioning instance spheres depends on slot order. Let the first HQ
@@ -182,6 +207,7 @@ class ModelBatch {
       instanceMatrix.array = this.packed;
     }
     mesh.onBeforeRender = this.trim;
+    if (this.trees) mesh.onAfterRender = this.finish;
   }
 
   private cover?: CrownCover;
@@ -287,7 +313,9 @@ class ModelBatch {
   restore(): void {
     this.mesh.count = this.length;
     this.mesh.instanceMatrix.array = this.source;
+    this.restoreFaces();
     this.mesh.onBeforeRender = this.before;
+    if (this.trees) this.mesh.onAfterRender = this.after;
   }
 
   invalidate(): void {
