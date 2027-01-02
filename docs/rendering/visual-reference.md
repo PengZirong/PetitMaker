@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## R115 树冠固定取样
+
+[原尺寸裁片](../../artifacts/PetitMaker-R115-crowns.png)沿用 R112 七个窗口，另测大型街区和林间营地。 [逐景对照与复算](review-115.md)
+
 ## R114 树冠固定取样
 
 [原尺寸裁片](../../artifacts/PetitMaker-R114-crowns.png)沿用 R112 的七个窗口，分别记录密林、果园步道和溪谷栈桥。 [逐景对照与复算](review-114.md)
