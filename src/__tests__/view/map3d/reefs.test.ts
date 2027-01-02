@@ -1,6 +1,42 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { reefs } from '../../../view/map3d/atmosphere/reefs';
+import { weather } from '../../../view/map3d/atmosphere/weather';
+
+it('isolates the daylight reef program and keeps its baked RGBA stable across camera changes', () => {
+  const day = reefs(169,93,'day'), other = reefs(78,186,'day'), dusk = reefs(169,93,'sunset');
+  try {
+    const { mesh } = day;
+    const depth = mesh.children[0] as typeof mesh;
+    const stock = new THREE.MeshBasicMaterial();
+    const key = stock.customProgramCacheKey();
+    stock.dispose();
+    expect(mesh.material.customProgramCacheKey()).not.toBe(key);
+    expect(other.mesh.material.customProgramCacheKey()).toBe(mesh.material.customProgramCacheKey());
+    for (const mat of [depth.material,dusk.mesh.material]) expect(mat.customProgramCacheKey()).toBe(key);
+
+    const tint = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const rgba = tint.array.slice(), version = tint.version;
+    const shader = { ...THREE.ShaderLib.basic, uniforms:{} } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
+    expect(shader.uniforms.uReefMist!.value).toEqual(new THREE.Color(weather.day.haze));
+    const camera = new THREE.PerspectiveCamera(55,16/9);
+    for (const sign of [-1,1]) {
+      camera.position.set(0,10,sign*40);
+      camera.lookAt(0,0,sign*58);
+      camera.updateMatrixWorld();
+      day.update(camera,22);
+      expect(mesh.visible).toBe(true);
+      expect(mesh.geometry.getAttribute('color')).toBe(tint);
+      expect(tint.version).toBe(version);
+      expect(tint.array).toEqual(rgba);
+    }
+  } finally {
+    day.dispose();
+    other.dispose();
+    dusk.dispose();
+  }
+});
 
 it('keeps distant reefs beyond both editable axes, facing up and out of picking', () => {
   const layer = reefs(169, 93, 'day');
