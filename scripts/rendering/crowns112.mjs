@@ -52,7 +52,15 @@ export function summarizeWindow(raw,box){
     redMinusGreen:round(redGreen/sorted.length),meanGap8:round(gap/((right-left-8)*(bottom-top)))}
 }
 
-export async function measureCrowns(root,output){
+export function measureCrowns(root,output){
+  return measureCrownPair(root,output,{rounds,versions,baseline})
+}
+
+// Reuse the same crops and controls across rounds without moving the windows.
+export async function measureCrownPair(root,output,{rounds,versions,baseline}){
+  assert.equal(rounds.length,2)
+  assert.equal(rounds[1],rounds[0]+1)
+  assert.deepEqual(Object.keys(baseline),Object.keys(panels))
   const report={rounds,versions,windows,frames:{},samples:{}}
   const tiles=[]
   let top=16
@@ -62,7 +70,7 @@ export async function measureCrowns(root,output){
     let ref
     const hashes=[]
     for(const [i,n] of rounds.entries()){
-      const dir=k==='C'?join(root,'audit'+n):join(root,'trials112/probes/lens',String(n))
+      const dir=k==='C'?join(root,'audit'+n):join(root,'trials'+rounds[1]+'/probes/lens',String(n))
       const stem=join(dir,k+'-'+view+'-hq')
       const meta=JSON.parse(readFileSync(stem+'.json'))
       assert.deepEqual([meta.sha,meta.map,meta.view,meta.mode,meta.time,meta.lite,meta.replacements],
