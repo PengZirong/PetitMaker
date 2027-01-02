@@ -18,30 +18,161 @@ import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, stillSide } from './terrain-water-faces';
 import { emitStrata, neighborsOf, pushBevelQuads, pushRevealBacking } from './terrain-mountain';
+import { FALL_PROUD, crownOffset, fallPulse, landingOffset } from './fall-profile';
+import { joinFallColumns } from './fall-join';
+import { poolTurn, POOL_TURN } from './rounded-cap';
 import { fallRecess, fallSides, massTop } from './ground-top';
 
-const FALL_PROUD = 0.04;    // a cascade stands this far out from the wall under its lip, never in its plane
 const LANDING_REACH = 0.25; // how far past its lip a fall is asked what it lands on
+
+/** Optional preview metadata. The visible sheet, end caps and lip all share this drop. */
+export interface FallSheet {
+  start: number;
+  end: number;
+  a: Pt;
+  b: Pt;
+  out: readonly [number, number];
+  landing: number;
+  top: number;
+  /** Along-flow coordinate of the unrecessed lip. Adjacent jets draw
+   * from the same upstream current even when one lip is set back. */
+  source?: number;
+  /** World-space impacts from the actual columns, including ends tucked against a bank. */
+  foot?: Pt[];
+  /** Endpoints that meet a bank or a neighbouring jet of different reach. */
+  rims?: readonly [boolean, boolean];
+  /** Rise of the spray from a neighbouring, higher landing at each end. */
+  splashRise?: readonly [number, number];
+  joins?: { start: number; weights: number[]; lip: number; landing: number }[];
+}
+
+type FallJoin = { lip: Pt; landing: number };
 
 /** A waterfall's sheet under its lip, the line `edge` at `drop.top`, down to `drop.landing`: one
  *  flat, upright face of water FALL_PROUD out along `out`, in front of the cliff under the lip, which
  *  shows through it, joined to the lip by a strip of that width and closed at the ends `drop.ends` names. */
 function cascade(
-  m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number], drop: { landing: number; top: number; ends: readonly [boolean, boolean] },
-): void {
+  m: MeshData, edge: readonly [Pt, Pt], out: readonly [number, number],
+  drop: { landing: number; top: number; source: number; ends: readonly [boolean, boolean]; tuck: readonly [number,number] },
+  joins?: (FallJoin | undefined)[],
+): Pick<FallSheet,'foot'|'joins'> | undefined {
+  let foot: Pt[] | undefined;
+  let panels: FallSheet['joins'];
   const [b1, b2] = edge;
   const { landing, top } = drop;
+  // Classic omits join metadata and retains its original flat sheet.
+  const curved = joins !== undefined;
   if (top <= landing) return;
   const col = waterColor();
   const at = (b: Pt, o: number, y: number): [number, number, number] => [b[0] + out[0] * o, y, b[1] + out[1] * o];
-  quad(m, [at(b1, FALL_PROUD, landing), at(b2, FALL_PROUD, landing), at(b2, FALL_PROUD, top), at(b1, FALL_PROUD, top)], col);
-  quad(m, [at(b1, 0, top), at(b1, FALL_PROUD, top), at(b2, FALL_PROUD, top), at(b2, 0, top)], col);
-  // Its ends, where the waterfall itself ends, so no view along the cliff looks in behind it.
-  [b1, b2].forEach((b, i) => {
+  if (curved) {
+    // Follow a jet out over the lip, then break it into uneven lobes. Evaluate
+    // the profile in world space so two independently meshed cells agree.
+    const steps = 6, columns = 4;
+    // Where only one lip is recessed, its last half-cell bends forward
+    // towards the adjacent jet. Keep the true pool edge, tier and landing
+    // height. A bridge panel still closes the remaining physical step.
+    const setback = (k: number): number => {
+      const peer = joins[k];
+      if (!peer) return 0;
+      const p = edge[k]!;
+      return (peer.lip[0] - p[0])*out[0] + (peer.lip[1] - p[1])*out[1];
+    };
+    const startGap = setback(0), endGap = setback(1);
+    // Coupling runs from zero in the interior to one on the shared edge.
+    const column = (p: Pt, impact: number, end: number, gap = 0, coupling = 0) => {
+      const across = p[0] * out[1] - p[1] * out[0];
+      const lip = p[0] * out[0] + p[1] * out[1] + FALL_PROUD;
+      const seed = top * 4.18 + lip * 1.82;
+      const jet = fallPulse(across, drop.source, top);
+      const width = 1 - .45 * Math.abs(end);
+      const reach = landingOffset(top - impact, jet) * width;
+      const crown = crownOffset(top - impact, jet) * width;
+      return Array.from({ length: steps + 1 }, (_, j) => {
+        // Concentrate one existing sample at the turn into the vertical
+        // sheet. Keep all three shoulder segments and the final segment
+        // feeding the splash at their original positions.
+        const turn = coupling === 1 && j === steps - 2;
+        const t = (turn ? j - .5 : j) / steps;
+        // Start horizontal. Keep a fuller shoulder under the strongest
+        // jets, easing back to the original landing height and slope.
+        const descent = t*t * (1 + .87*(.5-jet)*(1-t)*(1-t));
+        const y = j === steps ? impact : top - (top - impact) * descent;
+        // At a low bank the two jets share one splash. Let the recessed
+        // jet catch up after the crown, before the aerated part of the
+        // fall. Leave clearance for the joining panel down to the foot.
+        let sweep = gap * (.09 + .55*t*t);
+        if (turn) {
+          // The lower jet has a longer free throw. Compensate for the
+          // shorter flight at the joint, in proportion to the bank step.
+          const lead = (reach - crown) * t*(1-t) / (top - impact + gap);
+          sweep = gap * (.99 + lead);
+        } else if (coupling > 0) {
+          const f = Math.min(1, Math.max(0, 2*t - 1/3));
+          sweep = gap * (.09 + .90*f*f*(3-2*f));
+        }
+        const d = FALL_PROUD + crown + (reach - crown) * t * (1.28 - .28*t) + sweep;
+        const q = at(p, d, y);
+        const tuck = end * t * (.19 + .08 * Math.sin(seed));
+        q[0] += (b2[0] - b1[0]) * tuck;
+        q[2] += (b2[1] - b1[1]) * tuck;
+        return q;
+      });
+    };
+    const rows = Array.from({ length: columns + 1 }, (_, i) => {
+      const u = i / columns;
+      const p: Pt = [b1[0] + (b2[0] - b1[0]) * u, b1[1] + (b2[1] - b1[1]) * u];
+      const gap = u < .5 ? startGap : endGap;
+      const peer = joins[u < .5 ? 0 : 1];
+      // Match only short jets landing a bank depth apart. Spread the
+      // bend over both outer strips to avoid a steep last triangle.
+      const coupled = gap > 0 && top - landing <= 1 && peer !== undefined &&
+        Math.abs(landing - peer.landing - gap) < 1e-6;
+      const weight = coupled ? Math.abs(2*u - 1) : (2*u - 1)**2;
+      return column(p,landing,drop.tuck[0]*(1-u)-drop.tuck[1]*u,gap*weight,coupled ? weight : 0);
+    });
+    foot = rows.map((row): Pt => [row[steps]![0], row[steps]![2]]);
+    // Keep the pool edge unsplit. The pulse varies by at most .587 over
+    // a quarter cell. Twice either quarter's reach exceeds the midpoint
+    // by at least .04 + .49*(.11*.55 - .204*.587), keeping both fans open.
+    const start = m.positions.length/3;
+    for (const q of [at(b1,0,top),at(b2,0,top),...rows.map(row=>row[0]!)]) {
+      m.positions.push(...q);
+      m.colors.push(...col);
+    }
+    m.index.push(start,start+2+columns/2,start+1);
+    for (let i = 0; i < columns; i++) {
+      const left = rows[i]!, right = rows[i+1]!;
+      m.index.push(i<columns/2 ? start : start+1,start+2+i,start+3+i);
+      for (let j = 0; j < steps; j++) {
+        quad(m, [left[j+1]!, right[j+1]!, right[j]!, left[j]!], col);
+      }
+    }
+    [b1, b2].forEach((b, k) => {
+      const edge = rows[k * columns]!;
+      const peer = joins[k];
+      if (peer) {
+        const start = m.positions.length/3;
+        const weights = joinFallColumns(m,edge,column(peer.lip,peer.landing,0),out,col);
+        const lip = peer.lip[0]*out[0] + peer.lip[1]*out[1] + FALL_PROUD;
+        if (weights.length) (panels ??= []).push({ start, weights, lip, landing: peer.landing });
+      }
+      if (!drop.ends[k]) return;
+      for (let j = 0; j < steps; j++) {
+        const lo = edge[j+1]!, hi = edge[j]!;
+        quad(m, [at(b, 0, lo[1]), lo, hi, at(b, 0, hi[1])], col);
+      }
+    });
+  } else {
+    quad(m, [at(b1, FALL_PROUD, landing), at(b2, FALL_PROUD, landing), at(b2, FALL_PROUD, top), at(b1, FALL_PROUD, top)], col);
+  }
+  if (!curved) quad(m, [at(b1, 0, top), at(b1, FALL_PROUD, top), at(b2, FALL_PROUD, top), at(b2, 0, top)], col);
+  if (!curved) [b1, b2].forEach((b, i) => {
     if (drop.ends[i]) quad(m, [at(b, 0, landing), at(b, FALL_PROUD, landing), at(b, FALL_PROUD, top), at(b, 0, top)], col);
   });
   const alpha = (m.alpha ??= []);
   while (alpha.length < m.positions.length / 3) alpha.push(FALL_OPACITY / WATER_OPACITY);
+  return curved ? { foot, joins: panels } : undefined;
 }
 
 /** The mountain at (x, y) as the block that can bank water: its own mass with its cuts, or under a
@@ -73,18 +204,66 @@ function waterTop(state: GridState, x: number, y: number): number {
  *  side where it falls in a recess; else the still side of the water's own layer, from its bed (or
  *  `floor`, a bank standing in its plane) up. */
 function emitWaterSide(
-  r: Region, edge: readonly [Pt, Pt], tier: number,
-  side: { falls: boolean; out: readonly [number, number]; floor: number; back: number; ends: readonly [boolean, boolean] },
+  r: Region, at: CellAt, tier: number,
+  side: { edge: readonly [Pt, Pt]; falls: boolean; out: readonly [number, number]; floor: number; back?: number },
 ): void {
+  const { edge, back = 0 } = side;
   const yTop = waterSurfaceY(tier);
   if (!side.falls) {
     stillSide(r, edge, Math.max(bedY(tier), side.floor), yTop);
     return;
   }
   const [a, b] = edge, [ox, oz] = side.out;
-  const reach = side.back + LANDING_REACH;
+  const reach = back + LANDING_REACH;
   const landing = surfaceHeightAt(r.state, (a[0] + b[0]) / 2 + ox * reach, (a[1] + b[1]) / 2 + oz * reach);
-  cascade(r.fall, edge, side.out, { landing, top: yTop, ends: side.ends });
+  const start = r.fall.positions.length / 3;
+  // Adjacent pours normally share a boundary. A recessed lip against
+  // a flush one, or unequal landing heights, instead need a side panel.
+  // Let the recessed side own it, breaking ties with the lower landing.
+  // Read the neighbouring cell rather than the neighbouring mesh so the
+  // closure also works when the two pours are in different buckets.
+  const joins: (FallJoin | undefined)[] | undefined = r.onFall ? [] : undefined;
+  const rims: [boolean,boolean] = [false,false];
+  const splashRise: [number,number] = [0,0];
+  const tuck: [number,number] = [0,0];
+  const ends = edge.map((p,i) => {
+    const lx = ox !== 0 ? 0 : p[0] > at.x0 + .5 ? 1 : -1;
+    const ly = oz !== 0 ? 0 : p[1] > at.z0 + .5 ? 1 : -1;
+    const x = at.x+lx, y = at.y+ly;
+    if (!fallSides(r.state,x,y)(ox,oz)) {
+      rims[i] = true;
+      // In a walled chute the jet follows the bank instead of drawing
+      // away from it and exposing the entire side of the recess. Keep a
+      // small clearance for the end cap and the original two lip corners.
+      const confined = joins && back > 0 && massTop(r.state,x,y) >= tier &&
+        squareCorner(r.state,x,y,ox-lx,oz-ly) &&
+        waterTop(r.state,at.x+ox,at.y+oz) >= 1 &&
+        layerToY(massTop(r.state,x+ox,y+oz)) > landing &&
+        squareCorner(r.state,x+ox,y+oz,-ox-lx,-oz-ly);
+      tuck[i] = confined ? .075 : 1;
+      return true;
+    }
+    if (joins && side.back !== undefined && squarePool(r.state,x,y,tier)) {
+      const other = surfaceHeightAt(r.state,p[0]+lx*.5+ox*reach,p[1]+ly*.5+oz*reach);
+      if (other < yTop) {
+        splashRise[i] = Math.max(0,other-landing);
+        const shift = back - fallRecess(r,x,y,ox,oz);
+        // Both jets aerate at the change of level, though just one
+        // owns the panel. This also works across bucket boundaries.
+        rims[i] = shift !== 0 || landing !== other;
+        if (shift > 0 || (shift === 0 && landing < other)) {
+          joins[i] = { lip: [p[0]+ox*shift,p[1]+oz*shift], landing: other };
+        }
+      }
+    }
+    return false;
+  }) as [boolean,boolean];
+  const source = a[0]*ox + a[1]*oz + back + FALL_PROUD;
+  const profile = cascade(r.fall, edge, side.out, { landing, top: yTop, ends, source, tuck }, joins);
+  if (r.onFall && yTop > landing) {
+    const foot = (p: Pt): Pt => [p[0] + ox * FALL_PROUD, p[1] + oz * FALL_PROUD];
+    r.onFall({ start, end: r.fall.positions.length / 3, a: foot(a), b: foot(b), out: side.out, top: yTop, landing, source, rims, splashRise, ...profile });
+  }
   if (r.beds) fallBacking(r, edge, { landing, tier });
 }
 
@@ -167,16 +346,25 @@ function emitCellSide(
   }
   const floor = waterSideFloor(bankAt(state, nx, ny));
   if (floor >= yTop) {
-    if (basin) basinWall(r, side.edge, centre, tier);
+    if (basin && r.rounded && side.back === 0) {
+      // The rounded mountain emits the curved basin liner. Shorten the
+      // two straight liners so the pointed corner cannot show through.
+      const tip = (p: Pt): Pt => {
+        const tx = dx ? 0 : (p[0]-centre[0])*2;
+        const tz = dy ? 0 : (p[1]-centre[1])*2;
+        if (Math.abs(tx+tz) !== 1 || !poolTurn(r,nx,ny,[tx-dx,tz-dy],tier)) return p;
+        return [p[0]-tx*POOL_TURN,p[1]-tz*POOL_TURN];
+      };
+      basinWall(r,[tip(side.edge[0]),tip(side.edge[1])],centre,tier);
+    } else if (basin) basinWall(r, side.edge, centre, tier);
     return;
   }
-  // An end of this stretch ends the waterfall unless the cell beside it pours the same way.
-  const falls = side.pours();
-  const ends = side.edge.map((p) => {
-    const lx = dx !== 0 ? 0 : p[0] > at.x0 + 0.5 ? 1 : -1, ly = dy !== 0 ? 0 : p[1] > at.z0 + 0.5 ? 1 : -1;
-    return !falls || !fallSides(state, at.x + lx, at.y + ly)(dx, dy);
-  }) as [boolean, boolean];
-  emitWaterSide(r, side.edge, tier, { falls, out: side.out, floor, back: side.back ?? 0, ends });
+  emitWaterSide(r, at, tier, { edge: side.edge, falls: side.pours(), out: side.out, floor, back: side.back });
+}
+
+function squarePool(state: GridState, x: number, y: number, tier: number): boolean {
+  const t = getCell(state.cells,x,y)?.terrain;
+  return !!t && t.type===TerrainType.Water && t.elevation===tier && !t.patchOnly && !t.corners?.some(c=>c!=='square');
 }
 
 /** Whether the cell at (x, y) stands square at its corner toward (cx, cy), each -1 or 1: a mountain's
@@ -216,13 +404,26 @@ function emitRecess(r: Region, at: CellAt, tier: number, out: readonly [number, 
   }
   for (const sign of [-1, 1]) {
     const lx = dy * sign, ly = dx * sign;
-    if (fallRecess(r, x + lx, y + ly, dx, dy) > 0) continue;
     const px = lx > 0 ? x1 : x0, pz = ly > 0 ? z1 : z0;
     const edge: readonly [Pt, Pt] = dx !== 0 ? [[xa, pz], [xb, pz]] : [[px, za], [px, zb]];
+    if (fallRecess(r, x + lx, y + ly, dx, dy) > 0) {
+      // Two neighbouring pours can land on a pool and a solid terrace.
+      // The latter owns its floor but has no wet face underneath. Continue
+      // the pool's existing liner across the ledge, once on the lower side.
+      if (r.onFall && pool >= 1 && massTop(state,x+lx+dx,y+ly+dy) >= pool &&
+          squareCorner(state,x+lx+dx,y+ly+dy,-lx-dx,-ly-dy)) {
+        basinWall(r,edge,inside,pool);
+      }
+      continue;
+    }
     // A cut that opens the flank beside the recess leaves no bank for the pool to lie against there.
     if (pool >= 1 && squareCorner(state, x + lx, y + ly, dx || -lx, dy || -ly)) basinWall(r, edge, inside, pool);
     const beside = getCell(state.cells, x + lx, y + ly)?.terrain;
-    if (beside?.type === TerrainType.Water && solidTopOf(beside, TerrainType.Water) === tier) stillSide(r, edge, bedY(tier), waterSurfaceY(tier));
+    if (beside?.type === TerrainType.Water && solidTopOf(beside, TerrainType.Water) === tier) {
+      // A joined curtain already closes the visible part of this plane.
+      if (r.onFall && squarePool(state,x+lx,y+ly,tier) && fallSides(state,x+lx,y+ly)(dx,dy)) continue;
+      stillSide(r, edge, bedY(tier), waterSurfaceY(tier));
+    }
   }
 }
 

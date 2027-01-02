@@ -4,7 +4,9 @@
  * and a rebuild costs far less than tracking it per chunk.
  */
 import * as THREE from 'three';
-import type { GridState } from '../../../core/model/types';
+import type { RoadMaterialSpec } from '../../../config/catalog/road-material';
+import { hasLanding } from '../geometry/roads/landings';
+import type { GridState, PlacedObject } from '../../../core/model/types';
 import type { RoadLookup } from '../../../core/domain/edge-cut/road-lookup';
 import type { MeshData } from '../geometry/types';
 import { coatingLayer } from '../../../core/model/catalog/traits';
@@ -14,11 +16,13 @@ import { iconArt } from '../../../assets/icon-urls';
 import { roadTileCanvas } from '../../shared/road/tile-texture';
 import { roadMaterialTexture } from '../../shared/road/material-texture';
 import { buildRoadTrimMeshes, RoadTrimCache, type RoadTrimPart } from '../geometry/roads/road-mesh';
-import { softenRoadEdge } from '../draw/road-edge';
+import { roadFinish, softenRoadEdge } from '../draw/road-edge';
+import { drawLevelSheet } from '../draw/level-sheet';
 import { toGeometry } from '../draw/mesh-upload';
 
 /** What the road surfaces read from the scene that holds them. */
 interface RoadSurfacesHost {
+  readonly clock?: THREE.IUniform<number>;
   /** What the surfaces are added to: the scene, or a placement ghost's group. */
   readonly scene: THREE.Object3D;
   /** The live map. */
@@ -40,6 +44,23 @@ interface RoadSurfacesHost {
   origin?(): { x: number; y: number };
   /** Applied once to every material the surfaces create, after its own colour: a ghost's look. */
   paint?(mat: THREE.MeshLambertMaterial): void;
+}
+
+// Keep the same identity for the band layout cache. The inset and trim must agree in
+// both paths, including a stand-in drawn before the polygon clipper is ready.
+const softened = new WeakMap<RoadMaterialSpec, RoadMaterialSpec>();
+
+export function remodelRoadSurface(id: string, original: RoadMaterialSpec): RoadMaterialSpec {
+  const finish = roadFinish(id, original.edge.pattern);
+  if (!finish || original.layers.length || original.edgeJoints || original.mound) return original;
+  let spec = softened.get(original);
+  if (!spec) {
+    // Square cobbles have a crisp laid edge. A full garden-stone fade
+    // washes a wide band of grass through the outer course in low views.
+    spec = { ...original, feather: finish === 'earth' ? .217 : finish === 'cobble' ? .098 : .156 };
+    softened.set(original, spec);
+  }
+  return spec;
 }
 
 export class RoadSurfaces3D {
@@ -66,8 +87,42 @@ export class RoadSurfaces3D {
     this.material = new THREE.MeshLambertMaterial({
       vertexColors: true, flatShading: true, side: THREE.DoubleSide, transparent: true, depthWrite: false,
     });
-    softenRoadEdge(this.material);
+    softenRoadEdge(this.material, false, undefined, host.clock);
     host.paint?.(this.material);
+  }
+
+  private readonly porch = { value: new THREE.Matrix4().multiplyScalar(0) };
+
+  setPorch(frame?: THREE.Matrix4): void {
+    if (frame && this.preview && !this.remodel) this.porch.value.copy(frame);
+    else this.porch.value.elements[15] = 0;
+  }
+
+  private preview = false;
+  private remodel = false;
+  private finishes = new Map<THREE.Material, ReturnType<typeof roadFinish>>();
+
+  private readonly landingIds = new Set<string>();
+
+  affectsLandings(change: { removed?: readonly string[]; added?: readonly PlacedObject[] }): boolean {
+    return this.remodel && !!(change.removed?.some(id => this.landingIds.has(id)) || change.added?.some(hasLanding));
+  }
+
+  setPreview(enabled: boolean, remodel = false): void {
+    const reshape = enabled && remodel;
+    if (this.host.paint || (this.preview === enabled && this.remodel === reshape)) return;
+    // A lighting comparison reuses the existing road geometry. Entering
+    // or leaving remodel also affects untextured stand-ins while the
+    // polygon clipper loads, before finishes have been registered.
+    const rebuild = this.remodel !== reshape && this.meshes.length > 0;
+    this.preview = enabled;
+    this.remodel = reshape;
+    this.setPorch();
+    if (rebuild) this.host.rebuildOwed();
+    for (const mat of [this.material, ...this.tileMats.values()]) {
+      softenRoadEdge(mat, enabled, this.finishes.get(mat), this.host.clock, { remodel: this.remodel, porch: this.porch });
+      mat.needsUpdate = true;
+    }
   }
 
   /** Rebuilds the surfaces of `state` (the live map by default). `offsets` displaces named roads
@@ -75,7 +130,14 @@ export class RoadSurfaces3D {
    *  matrix to back-date. */
   rebuild(offsets?: ReadonlyMap<string, { dx: number; dz: number }>, state = this.host.state()): void {
     this.clear();
-    const read = { roads: this.host.roads?.(state), frame: this.host.origin?.() };
+    this.landingIds.clear();
+    if (this.remodel) for (const obj of state.objects.values()) {
+      if (hasLanding(obj)) this.landingIds.add(obj.id);
+    }
+    const read = {
+      roads: this.host.roads?.(state), frame: this.host.origin?.(),
+      surface: this.remodel ? remodelRoadSurface : undefined,
+    };
     for (const part of buildRoadTrimMeshes(state, this.host.hiddenLayers(), offsets, this.cache, read)) {
       const drawn = this.host.clip ? this.host.clip(part.mesh) : part.mesh;
       if (drawn.index.length === 0) continue;
@@ -84,6 +146,7 @@ export class RoadSurfaces3D {
       mesh.renderOrder = part.mound ? 0 : coatingLayer(getCatalogItem(part.material));
       // A flat decal on the surface casts no shadow of its own — and the shadow depth pass ignores
       // vertex alpha, so letting it cast would print the feather's full square silhouette. A mound is solid.
+      if (!part.mound && !this.host.paint) drawLevelSheet(mesh, () => this.preview);
       mesh.castShadow = !!part.mound;
       mesh.receiveShadow = true;
       this.host.scene.add(mesh);
@@ -104,6 +167,7 @@ export class RoadSurfaces3D {
     for (const geo of this.geometries) geo.dispose();
     this.geometries = [];
     this.meshes = [];
+    this.finishes.clear();
     this.material.dispose();
     for (const d of this.disposables) d.dispose();
   }
@@ -133,7 +197,9 @@ export class RoadSurfaces3D {
     if (hit) return hit;
     const mat = this.material.clone();
     mat.color.setRGB(1, 1, 1);
-    softenRoadEdge(mat);
+    const finish = roadFinish(part.material, part.pattern);
+    if (finish) this.finishes.set(mat, finish);
+    softenRoadEdge(mat, this.preview, finish, this.host.clock, { remodel: this.remodel, porch: this.porch });
     if (canvas) {
       const tex = new THREE.CanvasTexture(canvas);
       if (part.pattern) roadMaterialTexture(part.pattern, () => {

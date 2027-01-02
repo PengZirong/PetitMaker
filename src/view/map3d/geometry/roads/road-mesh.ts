@@ -2,10 +2,12 @@
  * Pure road surface mesher: every connected road region as flat feathered decals batched by
  * material and finish, plus the per-cell surface prints. No three.js; the scene wraps the arrays.
  */
+import { trailOutline } from './trail';
+import { RoadLandings } from './landings';
 import earcut from 'earcut';
 import type { GridState, PlacedObject } from '../../../../core/model/types';
 import { PLACEMENT_GRID } from '../../../../core/game/profile';
-import type { RoadMaterialPattern } from '../../../../config/catalog/road-material';
+import type { RoadMaterialPattern, RoadMaterialSpec } from '../../../../config/catalog/road-material';
 import { roadPatternKey } from '../../../shared/road/pattern';
 import { objectElevation } from '../../../../state/objects/object-geometry';
 import { getCatalogItem } from '../../../../state/catalog/catalog';
@@ -31,7 +33,23 @@ import type { MeshData } from '../types';
  *  over the real terrain beneath rather than over a guessed ground tint (two fades meeting at a
  *  seam must show the ground, and only alpha can show the ground as it is actually shaded).
  *  Coincident pairs (an edge that does not fade) emit zero-area quads, which draw nothing. */
-function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, col: Rgb): void {
+function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number,
+  { col, landings }: { col: Rgb; landings?: RoadLandings }): void {
+  if (landings) {
+    const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const rim: Pt[] = [], inset: Pt[] = [];
+    for (let i = 0; i < outer.length; i++) {
+      const j = (i + 1) % outer.length;
+      rim.push(outer[i]!);
+      inset.push(inner[i]!);
+      for (const t of landings.stops(outer[i]!, outer[j]!, y)) {
+        rim.push(lerp(outer[i]!, outer[j]!, t));
+        inset.push(lerp(inner[i]!, inner[j]!, t));
+      }
+    }
+    outer = rim;
+    inner = inset;
+  }
   for (let k = 0; k < outer.length; k++) {
     const k2 = (k + 1) % outer.length;
     const [o1, o2, i2, i1] = [outer[k]!, outer[k2]!, inner[k2]!, inner[k]!];
@@ -41,10 +59,12 @@ function pushFeatherRing(m: MeshData, outer: Pt[], inner: Pt[], y: number, col: 
     for (const [p, a] of [[o1, 0], [o2, 0], [i2, 1], [i1, 1]] as const) {
       m.positions.push(p[0], y, p[1]);
       m.colors.push(col[0], col[1], col[2]);
-      m.alpha!.push(a);
+      m.alpha!.push(a || landings?.coverage(p, y) || 0);
     }
     if (t1) m.index.push(base, base + 1, base + 2);
     if (t2) m.index.push(base, base + 2, base + 3);
+    const tread = landings?.tread(o1,o2,i1,y);
+    if (tread) pushRegionCore(m,[tread],y,col);
   }
 }
 
@@ -169,7 +189,12 @@ export function buildRoadTrimMeshes(
   hiddenLayers?: ReadonlySet<number>,
   offsets?: ReadonlyMap<string, { dx: number; dz: number }>,
   cache: RoadTrimCache = new RoadTrimCache(),
-  read: { roads?: RoadLookup; frame?: { x: number; y: number } } = {},
+  read: {
+    roads?: RoadLookup;
+    frame?: { x: number; y: number };
+    /** The renderer may alter how far inside the fixed outline the feather reaches. */
+    surface?: (id: string, original: RoadMaterialSpec) => RoadMaterialSpec;
+  } = {},
 ): RoadTrimPart[] {
   const { roads = roadLookup(state), frame = { x: 0, y: 0 } } = read;
   const { width, height } = state.template;
@@ -207,27 +232,43 @@ export function buildRoadTrimMeshes(
     }
   };
 
+  let landings: RoadLandings | undefined;
   const drawSurface = (region: RoadRegion, y: number, off?: { dx: number; dz: number }): void => {
     const item = getCatalogItem(region.material);
-    const spec = item?.roadMaterial;
+    const original = item?.roadMaterial;
+    const spec = original && read.surface ? read.surface(region.material, original) : original;
     const banded = !!spec && bands;
     const part = partFor(region.material, banded ? spec.edge.pattern : undefined);
     const m = part.mesh;
     const col: Rgb = banded ? hexToRgb01(spec.edge.color)
-      : spec ? hexToRgb01(item.color ?? spec.edge.color)
+      : spec ? hexToRgb01(item?.color ?? spec.edge.color)
         : part.icon ? [1, 1, 1] : objectColor(region.members[0]!, item);
     const dx = origin.x + frame.x + (off?.dx ?? 0), dz = origin.z + frame.y + (off?.dz ?? 0);
     const place = (pts: readonly (readonly [number, number])[]): Pt[] =>
       pts.map(([px, pz]) => [px + dx, pz + dz] as Pt);
+    const meet = spec !== original && !off && !read.frame;
+    if (meet) landings ??= new RoadLandings(state, origin);
+    // Both HQ paths use joined outlines. The single unbanded finish
+    // needs the matching core, not the cached square band-window triangulation.
+    const paved = region.material === 'path-garden-stone';
+    const trail = meet && (paved || region.material === 'path-rustic-dirt') && spec?.layers.length === 0;
     const cores: Pt[][] = [];
     for (const ring of region.rings) {
+      if (trail) {
+        const rounded = trailOutline(place(ring.points(0)), p => landings!.coverage(p, y) > 0, paved);
+        if (rounded) {
+          pushFeatherRing(m, rounded.outer, rounded.core, y, { col, landings });
+          cores.push(rounded.core);
+          continue;
+        }
+      }
       const outlineAt = roadFeatherOutline(ring.points);
       const outer = place(outlineAt(0));
       const core = place(outlineAt(spec?.feather ?? ROAD_FEATHER));
-      pushFeatherRing(m, outer, core, y, col);
+      pushFeatherRing(m, outer, core, y, { col, landings: meet ? landings : undefined });
       cores.push(core);
     }
-    if (!banded) { pushRegionCore(m, cores, y, col); return; }
+    if (!banded || trail) { pushRegionCore(m, cores, y, col); return; }
     for (const window of roadBandLayout(region, spec).windows) {
       for (const core of cache.cores.get(window.key, () => triangulateWindow(window.patches()))) {
         const target = partFor(region.material, core.pattern).mesh;

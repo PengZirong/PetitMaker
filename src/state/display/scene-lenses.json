@@ -1,0 +1,16 @@
+{
+  "A": { "azimuth": -37.5, "fov": 29, "pitch": 42, "distance": 25 },
+  "B": { "azimuth": 36, "fov": 37, "pitch": 31, "distance": 19 },
+  "C": { "azimuth": 0, "fov": 33, "pitch": 41, "distance": 22 },
+  "D": { "azimuth": 135, "fov": 31, "pitch": 41, "distance": 25 },
+  "woodland": { "azimuth": -6, "fov": 36, "pitch": 17.6, "distance": 11.6 },
+  "orchardRow": { "azimuth": 0, "fov": 34, "pitch": 17.6, "distance": 11.6 },
+  "house": { "azimuth": 42.25, "fov": 40.34, "pitch": 27.31, "distance": 13 },
+  "shore": { "azimuth": 138, "fov": 37, "pitch": 24, "distance": 16 },
+  "pier": { "azimuth": 155, "fov": 32, "pitch": 25, "distance": 17 },
+  "surf": { "azimuth": 135, "fov": 32, "pitch": 42, "distance": 16 },
+  "approach": { "azimuth": 42.25, "fov": 40.34, "pitch": 27.31, "distance": 16.85 },
+  "entry": { "azimuth": -4, "fov": 38.5, "pitch": 35, "distance": 10.6 },
+  "inlet": { "azimuth": 116, "fov": 32, "pitch": 42, "distance": 12.4 },
+  "ramp": { "azimuth": 151, "fov": 31, "pitch": 21.5, "distance": 13.3 }
+}

@@ -31,6 +31,7 @@ import { TURN_RAD_PER_PX, TURN_STEP_PX, ZOOM_STEP } from '../../shared/viewport/
 import type { ProximityFade } from '../draw/proximity-fade';
 import { FLOOR_CLEAR, cameraRoom, landEntry, lensFov, openBearing, playOrbit, settleEntry, towardCamera, walkedIn, type WorldBox } from '../geometry/walk/scene-view-rules';
 import type { Place, WalkWorld } from '../geometry/walk/walk';
+import type { PhotoLanding } from './photo-landing';
 import { TeleportAim } from './scene-view-aim';
 import { StandingMark, arrivalRing, freeMark } from './scene-view-marks';
 import { screenRay } from './screen-ray';
@@ -96,6 +97,7 @@ const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - fr
 
 export class SceneViews {
   private view: SceneView = 'free';
+  private guided = false;
   private lens = 1;
   private readonly stand = new THREE.Vector3();
   /** The bearing of the camera from the standing place, and the pitch and distance a drag asks;
@@ -120,7 +122,7 @@ export class SceneViews {
   /** The way the character faces (the way it last walked), and the way its wedge is drawn. */
   private heading = 0;
   private headingShown = 0;
-  private free: { pos: THREE.Vector3; tgt: THREE.Vector3; fov: number } | null = null;
+  private free: { pos: THREE.Vector3; tgt: THREE.Vector3; fov: number; orientation: THREE.Quaternion } | null = null;
   private tween: { t0: number; ms: number; from: Pose; lift: number } | null = null;
   /** A change of level in flight, and a flight between two places (a jump over water, a teleport). */
   private hop: { from: number; to: number; t0: number } | null = null;
@@ -213,14 +215,24 @@ export class SceneViews {
 
   // ── Changing view ──────────────────────────────────────────────────────────
 
-  setView(next: SceneView): void {
+  /** A guided visit borrows the camera. Preserve the exact free orbit in saves
+   * and on a direct return. Changing to Play or Build resumes ordinary navigation. */
+  guidedOrbit(): { pos: THREE.Vector3; tgt: THREE.Vector3 } | null {
+    return this.guided ? this.free : null;
+  }
+
+  setView(next: SceneView, requested?: PhotoLanding): void {
     if (next === this.view) return;
+    const entry = next === 'photo' && !this.owns() ? requested : undefined;
+    const returning = next === 'free' && this.guided;
+    if (this.guided && !returning && this.free) this.host.controls.target.copy(this.free.tgt);
+    this.guided = !!entry || returning;
     const { camera, controls } = this.host;
     const from = this.currentPose();
     if (this.view === 'free' && !this.tween) {
       this.host.settleFree();
       this.unmoved = this.host.freeFramed();
-      this.free = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov };
+      this.free = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, orientation: camera.quaternion.clone() };
       const t = controls.target;
       this.yaw = this.yawShown = Math.atan2(camera.position.x - t.x, camera.position.z - t.z);
       this.heading = this.headingShown = this.yaw + Math.PI;
@@ -239,10 +251,10 @@ export class SceneViews {
       // A character already standing keeps its place and the floor it is on; a view that comes
       // from one no character stands in lands in the open, never against a wall.
       const kept = walked ? world.standAt(this.stand.x, this.stand.z, this.stand.y) : null;
-      const anchor = this.unmoved ? this.host.anchorPlace() : null;
-      const start = kept
+      const anchor = !entry && this.unmoved ? this.host.anchorPlace() : null;
+      const start = entry ?? (kept
         ? settleEntry(world, this.host.largeBoxes(), next, { x: this.stand.x, y: kept.y, z: this.stand.z }, this.yaw)
-        : landEntry(world, this.host.largeBoxes(), next, anchor ?? this.stand, this.yaw);
+        : landEntry(world, this.host.largeBoxes(), next, anchor ?? this.stand, this.yaw));
       // A camera nothing has moved says no more of where to look than of where to stand.
       if (anchor && !kept) start.yaw = openBearing(world, this.host.largeBoxes(), next, start.at, start.yaw);
       this.unmoved = false;
@@ -255,13 +267,13 @@ export class SceneViews {
       this.stand.y = world.floorAt(this.stand.x, this.stand.z)?.y ?? world.groundAt(this.stand.x, this.stand.z)?.h ?? 0;
     }
     if (next === 'play') this.ride = this.rideShown = 0;
-    if (next === 'photo') this.photoPitch = this.pitchShown = 0;
+    if (next === 'photo') this.photoPitch = this.pitchShown = entry?.pitch ?? 0;
     if (walksMap(next)) this.lensShown = this.lens;
     if (next === 'build') {
       this.buildDist = this.buildDistShown = SCENE_VIEWS.build.distance.far;
       this.buildPitch = this.pitchShown = SCENE_VIEWS.build.pitch.least;
     }
-    if (next === 'free' && this.free) {
+    if (next === 'free' && this.free && !returning) {
       // The free camera at its own distance and tilt, turned to the bearing held and set over the place.
       const off = new THREE.Spherical().setFromVector3(this.free.pos.clone().sub(this.free.tgt));
       off.theta = this.yaw;
@@ -276,7 +288,10 @@ export class SceneViews {
     const flat = Math.hypot(to.x - from.pos.x, to.z - from.pos.z);
     this.tween = {
       t0: performance.now(), from,
-      ms: isMotionReduced() ? 0 : clamp(MOTION.travelMs.least + flat * MOTION.travelMs.perCell, MOTION.travelMs.least, MOTION.travelMs.most),
+      // The landing and its sightline are clear. The path from a distant
+      // overhead camera to the landing may pass through walls, so cut to it.
+      ms: entry || returning || isMotionReduced() ? 0
+        : clamp(MOTION.travelMs.least + flat * MOTION.travelMs.perCell, MOTION.travelMs.least, MOTION.travelMs.most),
       lift: Math.min(flat * TRAVEL.liftShare, TRAVEL.liftMost),
     };
     this.pulseAt = 0;
@@ -396,6 +411,14 @@ export class SceneViews {
           camera.updateProjectionMatrix();
           camera.lookAt(controls.target);
           controls.update();
+          if (this.guided) {
+            // OrbitControls recomputes spherical coordinates and the target
+            // radius. Put back the captured doubles, including orientation.
+            camera.position.copy(this.free!.pos);
+            camera.quaternion.copy(this.free!.orientation);
+            controls.target.copy(this.free!.tgt);
+            this.guided = false;
+          }
           this.pulse.visible = false;
           this.aim.draw();
           this.host.fade.byObject();
@@ -407,6 +430,9 @@ export class SceneViews {
     camera.position.copy(pose.pos);
     if (camera.fov !== pose.fov) { camera.fov = pose.fov; camera.updateProjectionMatrix(); }
     camera.lookAt(pose.look);
+    // Local grass, contact shadows, LOD and fog use controls.target even
+    // while orbit input rests. Follow the walk six cells down its sightline.
+    if (this.guided) controls.target.lerpVectors(pose.pos, pose.look, .5);
     this.placeMark();
     this.aim.draw();
     // The arrival: a ring that widens from the place and fades.

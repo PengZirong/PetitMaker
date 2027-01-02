@@ -24,7 +24,7 @@ export function bedY(tier: number): number {
 }
 
 /** Where the bed of water one layer above the ground is drawn: just over the land slab it lies on. */
-const SLAB_BED_Y = GROUND_SLAB_Y + ROAD_DECAL_LIFT;
+export const SLAB_BED_Y = GROUND_SLAB_Y + ROAD_DECAL_LIFT;
 
 /** Marks the water vertices from `from` on as the surface of a raised body, clearer than the rest of
  *  the water material, so its bed shows through; the vertices before them keep the material's opacity. */

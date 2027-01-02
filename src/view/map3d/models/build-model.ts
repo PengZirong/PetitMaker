@@ -146,7 +146,7 @@ function fullBounds(spec: ModelSpec): THREE.Box3 {
 
 /** Build calibrated geometry with its authored contact plane on the supporting ground. `calibration`
  *  is the spec whose full bounds place and scale it, `spec` itself unless given. */
-function buildModel(
+export function buildModel(
   spec: ModelSpec, footprint?: { width: number; height: number }, quality: GlQuality = 'full', elevation = 1, calibration?: ModelSpec,
 ): THREE.BufferGeometry {
   if (spec.fitToFootprint && (!footprint || spec.heightInLayers === undefined)) {

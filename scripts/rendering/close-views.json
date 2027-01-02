@@ -1,0 +1,32 @@
+{
+ "B": {
+  "detail86": {"tx":-25.5,"tz":-20.5,"azimuth":-6,"pitch":30,"fov":38,"distance":10.7},
+  "oblique86": {"tx":-27.5,"tz":-22,"azimuth":-23,"pitch":31,"fov":35,"distance":16}
+ },
+ "E": {
+  "detail86": {"tx":-29,"tz":-24.5,"azimuth":17,"pitch":34,"fov":36,"distance":11.4},
+  "oblique86": {"tx":-27.5,"tz":-22,"azimuth":-38,"pitch":37,"fov":34,"distance":16}
+ },
+ "C": {
+  "detail92": {"tx":-23,"tz":-20.5,"azimuth":-6,"pitch":17.6,"fov":36,"distance":11.6},
+  "oblique92": {"tx":-24.6,"tz":-23.2,"azimuth":-32,"pitch":18.5,"fov":39,"distance":10.8}
+ },
+ "G": {
+  "detail92": {"tx":-24.5,"tz":-23.3,"azimuth":0,"pitch":17.6,"fov":34,"distance":11.6},
+  "oblique92": {"tx":-31,"tz":-24,"azimuth":31,"pitch":18.5,"fov":39,"distance":10.8},
+  "detail86": {"tx":-26,"tz":-26,"azimuth":11,"pitch":20,"fov":38,"distance":10.8},
+  "oblique86": {"tx":-24,"tz":-14.5,"azimuth":-8,"pitch":24,"fov":36,"distance":12.3}
+ },
+ "F": {
+   "detail87": {"tx":-22,"tz":-53,"azimuth":2,"pitch":20,"fov":36,"distance":12.2},
+   "oblique87": {"tx":-26,"tz":-27,"azimuth":-87,"pitch":45,"fov":34,"distance":11.9}
+ },
+ "J": {
+   "detail87": {"tx":-22.9,"tz":-27,"azimuth":-3,"pitch":17.622297228668273,"fov":32,"distance":13.212622306076028},
+   "oblique87": {"tx":-25.5,"tz":-24,"azimuth":18,"pitch":33,"fov":36,"distance":11.7}
+ },
+ "K": {
+   "detail87": {"tx":-22.8,"tz":-26.8,"azimuth":-24,"pitch":35,"fov":34,"distance":11.9},
+   "oblique87": {"tx":-26,"tz":-19.5,"azimuth":59,"pitch":34,"fov":36,"distance":11.5}
+ }
+}

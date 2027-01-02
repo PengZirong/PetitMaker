@@ -14,6 +14,8 @@ export const SHAPE_COLUMN = 0.2;
 export interface ShapeSource {
   readonly positions: ArrayLike<number>;
   readonly index: ArrayLike<number> | null;
+  /** Model-space bounds already computed by the view. Only used to index occupied cells. */
+  readonly box?: { min: { x: number; z: number }; max: { x: number; z: number } };
 }
 
 /** A placed model: its triangles and where it stands, as a column-major 4x4 that keeps it upright
@@ -50,12 +52,11 @@ function cut(poly: number[], axis: 0 | 2, at: number, keepAbove: boolean): numbe
   return out;
 }
 
-function bounds(source: ShapeSource): { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number } {
+function bounds(source: ShapeSource): { minX: number; maxX: number; minZ: number; maxZ: number } {
   const p = source.positions;
-  const b = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  const b = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
   for (let i = 0; i + 2 < p.length; i += 3) {
     b.minX = Math.min(b.minX, p[i]!); b.maxX = Math.max(b.maxX, p[i]!);
-    b.minY = Math.min(b.minY, p[i + 1]!); b.maxY = Math.max(b.maxY, p[i + 1]!);
     b.minZ = Math.min(b.minZ, p[i + 2]!); b.maxZ = Math.max(b.maxZ, p[i + 2]!);
   }
   return b;
@@ -125,9 +126,17 @@ export class WalkShapes {
   private readonly byCell = new Map<number, Entry[]>();
 
   constructor(shapes: Iterable<PlacedShape>) {
+    // Repeated instances share local positions. Keep this memo local to the build:
+    // a new world may follow a mesh edit or a change of detail level.
+    const envelopes = new Map<ShapeSource, ReturnType<typeof bounds>>();
     for (const { source, matrix } of shapes) {
       if (source.positions.length < 9) continue;
-      const box = bounds(source);
+      let box = envelopes.get(source);
+      if (!box) {
+        const b = source.box;
+        box = b ? { minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z } : bounds(source);
+        envelopes.set(source, box);
+      }
       const entry: Entry = { grid: null, source, inverse: inverseOf(matrix), scaleY: matrix[5]!, liftY: matrix[13]! };
       let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
       for (const lx of [box.minX, box.maxX]) for (const lz of [box.minZ, box.maxZ]) {

@@ -31,27 +31,41 @@ export function anchorMiddle(state: GridState): { x: number; z: number } | null 
   return { x: (at.minX + at.maxX) / 2, z: (at.minZ + at.maxZ) / 2 };
 }
 
+type DrawnShapes = (obj: PlacedObject) => readonly PlacedShape[];
+
+/** One catalog filter for both entry points. A solid index requested by the camera can be
+ * reused when a walking view later asks for the crossings of the same map. */
+export function walkSolidsOf(
+  state: GridState, shapesOf: DrawnShapes, existing?: WalkShapes,
+  crossing?: (obj: PlacedObject) => void,
+): WalkShapes {
+  const solid: PlacedShape[] = [];
+  for (const obj of state.objects.values()) {
+    const item = getCatalogItem(obj.catalogId);
+    if (!item || isWalkedThrough(item)) continue;
+    if (isCrossing(item)) crossing?.(obj);
+    else if (!existing) solid.push(...shapesOf(obj));
+  }
+  return existing ?? new WalkShapes(solid);
+}
+
 /**
  * The walking world of `state`. `shapesOf` gives what the view draws for one object, as placed;
  * an object the view has no model for yet gives none, and a crossing without one is a straight
  * deck between the ground at its ends. `halls` are the footprints of the objects large enough to
  * be gone into.
  */
-export function walkWorldOf(state: GridState, shapesOf: (obj: PlacedObject) => readonly PlacedShape[], halls: readonly GroundRect[] = []): WalkWorld {
+export function walkWorldOf(
+  state: GridState, shapesOf: DrawnShapes, halls: readonly GroundRect[] = [], existing?: WalkShapes,
+): WalkWorld {
   const groundAt = walkGround(() => state);
-  const solid: PlacedShape[] = [], crossing: PlacedShape[] = [], footprints: DeckFootprint[] = [];
-  for (const obj of state.objects.values()) {
-    const item = getCatalogItem(obj.catalogId);
-    if (!item || isWalkedThrough(item)) continue;
-    if (isCrossing(item)) {
-      crossing.push(...shapesOf(obj));
-      footprints.push({ ...footprintOf(state, obj), alongX: crossingRunsAlongX(obj) });
-    } else {
-      solid.push(...shapesOf(obj));
-    }
-  }
+  const crossing: PlacedShape[] = [], footprints: DeckFootprint[] = [];
+  const solid = walkSolidsOf(state, shapesOf, existing, obj => {
+    crossing.push(...shapesOf(obj));
+    footprints.push({ ...footprintOf(state, obj), alongX: crossingRunsAlongX(obj) });
+  });
   const crossingShapes = new WalkShapes(crossing);
   const dry = (x: number, z: number): number | null => { const g = groundAt(x, z); return g && !g.wet ? g.h : null; };
   const decks = footprints.map((fp) => deckOf(fp, (x, z) => crossingShapes.topsAt(x, z), dry));
-  return new WalkWorld(groundAt, new WalkShapes(solid), crossingShapes, decks, halls);
+  return new WalkWorld(groundAt, solid, crossingShapes, decks, halls);
 }

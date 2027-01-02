@@ -19,6 +19,7 @@ import type { Rect } from '../../../core/grid/rect';
 import { viewportRect } from '../../../platform/device/viewport/viewport-space';
 import { animConfig, easeOutCubic } from '../../shared/motion/anim-config';
 import { ZOOM_STEP, TURN_RAD_PER_PX, TURN_STEP_PX } from '../../shared/viewport/view-constants';
+import type { PreviewCamera } from '../../../state/display/preview-camera';
 import { introStartOffset, reportedCameraAngle } from './camera-pose';
 import { mapCenterOffset } from '../geometry/coords';
 import { makeCamera, makeControls, frameBounds, closestDistance, type MapBounds } from './controls';
@@ -142,8 +143,11 @@ export class SceneCamera {
     return Math.atan2(this.introTo.x - this.introTarget.x, this.introTo.z - this.introTarget.z);
   }
 
+  private bounds?: MapBounds;
+
   /** Frames `bounds` as the resting view, which also sets the controls' dolly range. */
   frame(bounds: MapBounds): void {
+    this.bounds = bounds;
     frameBounds(this.camera, this.controls, bounds);
   }
 
@@ -241,6 +245,70 @@ export class SceneCamera {
     this.host.requestRender();
   }
 
+  private beforeCalibration?: {
+    fov: number; position: THREE.Vector3; target: THREE.Vector3;
+    framed: boolean; lift: { phi: number; radius: number };
+  };
+
+  /** Calibration is independent of shading. By default preserve azimuth and aim at the terrain under the pivot.
+   * Keep Fit and dolly limits consistent with the changed vertical field of view. */
+  calibrate(lens: PreviewCamera | null): boolean {
+    if (lens?.azimuth !== undefined && !Number.isFinite(lens.azimuth)) return false;
+    if (lens?.pivot && ![lens.pivot.x, lens.pivot.y, lens.pivot.z].every(Number.isFinite)) return false;
+    if (!lens && !this.beforeCalibration) return false;
+    this.landIntro();
+    const { camera, controls } = this;
+    const fov = lens?.fov ?? this.beforeCalibration!.fov;
+    const position = camera.position.clone(), target = controls.target.clone();
+    if (lens) {
+      const offset = new THREE.Spherical().setFromVector3(position.sub(target));
+      offset.phi = Math.PI / 2 - lens.pitch * Math.PI / 180;
+      if (lens.azimuth !== undefined) offset.theta = lens.azimuth * Math.PI / 180;
+      offset.radius = lens.distance;
+      if (lens.pivot) target.set(lens.pivot.x, lens.pivot.y, lens.pivot.z);
+      else target.y = this.host.groundAt(target.x, target.z);
+      position.setFromSpherical(offset).add(target);
+    } else {
+      position.copy(this.beforeCalibration!.position);
+      target.copy(this.beforeCalibration!.target);
+    }
+    const prior = {
+      fov: camera.fov, position: camera.position.clone(), target: controls.target.clone(),
+      framed: this.framed, lift: { ...this.lift },
+    };
+    const changeLens = (value: number): void => {
+      camera.fov = value;
+      camera.updateProjectionMatrix();
+      if (this.bounds) {
+        frameBounds(camera, controls, this.bounds);
+        this.introTo.copy(camera.position);
+        this.introTarget.copy(controls.target);
+      }
+    };
+    changeLens(fov);
+    const d = position.distanceTo(target);
+    if (lens && (d < controls.minDistance || d > controls.maxDistance)) {
+      changeLens(prior.fov);
+      controls.target.copy(prior.target);
+      camera.position.copy(prior.position);
+      controls.update();
+      return false;
+    }
+    // Restore the free camera's intended tilt as well as its visible pose. A camera lifted
+    // above a cliff must still relax to that tilt when the user pans away after restoring.
+    this.framed = lens ? false : this.beforeCalibration!.framed;
+    this.lift = lens ? { phi: 0, radius: 0 } : this.beforeCalibration!.lift;
+    this.beforeCalibration = lens ? this.beforeCalibration ?? prior : undefined;
+    this.camTween = null;
+    this.cancelGlides();
+    controls.target.copy(target);
+    camera.position.copy(position);
+    controls.update();
+    this.host.viewportChanged();
+    this.host.requestRender();
+    return true;
+  }
+
   /** Takes `other`'s pose exactly, as a scene over the same template drawn in its place: the same
    *  position and orbit target in the world, with no fly-in or glide left running. */
   adopt(other: SceneCamera): void {
@@ -261,7 +329,9 @@ export class SceneCamera {
    *  user orbited to ("Use this view"), and io/storage/autosave persists what the user is looking at. While
    *  the intro fly-in is in flight it reports the resting frame instead (see reportedCameraAngle). */
   getCurrentAngle(): CameraAngle {
-    return reportedCameraAngle(this.camera.position, this.controls.target, this.introTo, this.introTarget, this.introActive);
+    const orbit = this.sceneViews?.guidedOrbit();
+    return reportedCameraAngle(orbit?.pos ?? this.camera.position, orbit?.tgt ?? this.controls.target,
+      this.introTo, this.introTarget, this.introActive);
   }
 
   /** The camera's place and the point it looks at in world terms, the resting frame's while the

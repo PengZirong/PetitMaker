@@ -40,27 +40,91 @@ export function createProximityFade(): ProximityFade {
   };
 }
 
+const sphereDistance = /* glsl */ `
+  #ifdef USE_INSTANCING
+    vec3 fadeOrigin = ( modelViewMatrix * instanceMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;
+    float fadeScale = max( length( instanceMatrix[0].xyz ), max( length( instanceMatrix[1].xyz ), length( instanceMatrix[2].xyz ) ) );
+  #else
+    vec3 fadeOrigin = ( modelViewMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;
+    float fadeScale = max( length( modelMatrix[0].xyz ), max( length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) ) );
+  #endif
+  // PERSISTENT_GROUND: a negative radius never fades.
+  vFadeDist = ( aObjFade.w < 0.0 ) ? 1e6 : length( fadeOrigin ) - aObjFade.w * fadeScale;
+`;
+
+// A span stretches along its axis, not upwards. Project the local
+// half-extents independently into world space. Exact at the four grid
+// orientations, conservative even for a sheared instance.
+const boxDistance = /* glsl */ `
+  mat4 placement = modelMatrix;
+  #ifdef USE_INSTANCING
+    placement *= instanceMatrix;
+  #endif
+  vec3 middle = (placement * vec4(uFadeCenter,1.)).xyz;
+  vec3 extent = abs(placement[0].xyz)*uFadeHalf.x +
+                abs(placement[1].xyz)*uFadeHalf.y +
+                abs(placement[2].xyz)*uFadeHalf.z;
+  vFadeDist = aObjFade.w < 0. ? 1e6 : length(max(abs(cameraPosition-middle)-extent,vec3(0.)));
+`;
+
+// Use the geometry actually submitted, including changes between full,
+// detailed and distant meshes. Each span model has its own HQ material.
+function bindBox(mat: THREE.Material) {
+  const center = new THREE.Vector3(), half = new THREE.Vector3();
+  mat.onBeforeRender = (_renderer, _scene, _camera, geometry) => {
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    geometry.boundingBox!.getCenter(center);
+    geometry.boundingBox!.getSize(half).multiplyScalar(.5);
+  };
+  return { uFadeCenter: {value: center}, uFadeHalf: {value: half} };
+}
+
+// Only a registered spherical source may take the same shortcut as
+// outsideFade. Scope it to this exact source *and* compile invocation:
+// preview and catalog hooks still run, as do depth ranking and clipping.
+type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
+const sphereFades = new WeakMap<THREE.Material, ProximityFade>();
+const omitted = new WeakMap<Shader, THREE.Material>();
+
+/** Create a caller-owned opaque variant of the lit material. Do not
+ * infer a fade shape from geometry size or patch shader text after the
+ * fact. A custom source or another scene's uniforms stay on their path. */
+export function solidSphereMaterial(source: THREE.Material, lit: THREE.Material, fade: ProximityFade): THREE.Material | undefined {
+  if (sphereFades.get(source) !== fade) return;
+  const solid = lit.clone();
+  solid.onBeforeRender = lit.onBeforeRender;
+  solid.customProgramCacheKey = () => lit.customProgramCacheKey() + '|solid-sphere-v1';
+  solid.onBeforeCompile = (shader, renderer) => {
+    const previous = omitted.get(shader);
+    omitted.set(shader, source);
+    try {
+      lit.onBeforeCompile(shader, renderer);
+    } finally {
+      if (previous) omitted.set(shader, previous);
+      else omitted.delete(shader);
+    }
+  };
+  return solid;
+}
+
 /** Parts in one fade group discard the same screen pixels, keeping their interiors hidden. The
  *  objects' materials are the faded ones, so the same shader gives ranked faces their depth.
  *  `fade` is the scene's own, which every faded material of that scene reads. */
-export function addProximityFade(mat: THREE.Material, fade: ProximityFade): void {
+export function addProximityFade(mat: THREE.Material, fade: ProximityFade, shape: 'sphere' | 'box' = 'sphere'): void {
+  const bounds = shape === 'box' ? bindBox(mat) : undefined;
+  if (bounds) sphereFades.delete(mat);
+  else sphereFades.set(mat, fade);
   mat.onBeforeCompile = (shader) => {
     applyDepthRank(shader);
-    Object.assign(shader.uniforms, fade.uniforms);
+    if (!bounds && omitted.get(shader) === mat) return;
+    Object.assign(shader.uniforms, fade.uniforms, bounds);
+    const declarations = bounds ? '\nuniform vec3 uFadeCenter;\nuniform vec3 uFadeHalf;' : '';
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vFadeDist;\nvarying vec3 vFadeView;\nattribute vec4 aObjFade;')
+      .replace('#include <common>', '#include <common>\nvarying float vFadeDist;\nvarying vec3 vFadeView;\nattribute vec4 aObjFade;' + declarations)
       .replace('#include <project_vertex>', [
         '#include <project_vertex>',
         '\tvFadeView = mvPosition.xyz;',
-        '\t#ifdef USE_INSTANCING',
-        '\t\tvec3 fadeOrigin = ( modelViewMatrix * instanceMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;',
-        '\t\tfloat fadeScale = max( length( instanceMatrix[0].xyz ), max( length( instanceMatrix[1].xyz ), length( instanceMatrix[2].xyz ) ) );',
-        '\t#else',
-        '\t\tvec3 fadeOrigin = ( modelViewMatrix * vec4( aObjFade.xyz, 1.0 ) ).xyz;',
-        '\t\tfloat fadeScale = max( length( modelMatrix[0].xyz ), max( length( modelMatrix[1].xyz ), length( modelMatrix[2].xyz ) ) );',
-        '\t#endif',
-        // PERSISTENT_GROUND: a negative radius never fades.
-        '\tvFadeDist = ( aObjFade.w < 0.0 ) ? 1e6 : length( fadeOrigin ) - aObjFade.w * fadeScale;',
+        bounds ? boxDistance : sphereDistance,
       ].join('\n'));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vFadeDist;\nvarying vec3 vFadeView;\nuniform float uFadeMode;\nuniform vec2 uFadeRange;\nuniform vec3 uFadeMark;\nuniform vec3 uFadeTube;')
@@ -98,18 +162,43 @@ export function markPersistentGround(geo: THREE.BufferGeometry): void {
 }
 
 /** Unpartitioned objects share one origin and radius across all their vertices. */
-export function ensureFadeRadius(geo: THREE.BufferGeometry): void {
+export function ensureFadeRadius(geo: THREE.BufferGeometry, center?: THREE.Vector3): void {
   if (geo.getAttribute('aObjFade')) return;
   const pos = geo.getAttribute('position');
   if (!pos) return;
+  const x = center?.x ?? 0, y = center?.y ?? 0, z = center?.z ?? 0;
   let maxR = 0;
   for (let i = 0; i < pos.count; i++) {
-    const d = Math.hypot(pos.getX(i), pos.getY(i), pos.getZ(i));
+    const d = Math.hypot(pos.getX(i)-x, pos.getY(i)-y, pos.getZ(i)-z);
     if (d > maxR) maxR = d;
   }
   const data = new Float32Array(pos.count * 4);
-  for (let i = 0; i < pos.count; i++) data[i * 4 + 3] = maxR;
+  for (let i = 0; i < pos.count; i++) {
+    if (center) center.toArray(data, i * 4);
+    data[i * 4 + 3] = maxR;
+  }
   const fade = new THREE.BufferAttribute(data, 4);
   geo.setAttribute('aObjFade', fade);
   releaseOnUpload(fade);
+}
+
+/** A stock span inherits the catalog shader, including its per-object
+ * fade. Replace only the distance calculation on a private material.
+ * Stretching a six-cell deck must not enlarge its vertical fade range. */
+export function fitSpanFade(variant: THREE.Material): void {
+  const render = variant.onBeforeRender;
+  const bounds = bindBox(variant);
+  const bind = variant.onBeforeRender;
+  variant.onBeforeRender = function (...args) {
+    render.apply(this,args);
+    bind.apply(this,args);
+  };
+  const compile = variant.onBeforeCompile;
+  variant.onBeforeCompile = function (shader, renderer) {
+    compile.call(this,shader,renderer);
+    if (!shader.vertexShader.includes(sphereDistance)) return;
+    Object.assign(shader.uniforms,bounds);
+    shader.vertexShader = 'uniform vec3 uFadeCenter;\nuniform vec3 uFadeHalf;\n'
+      + shader.vertexShader.replace(sphereDistance,boxDistance);
+  };
 }

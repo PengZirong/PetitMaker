@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PetitMaker · 十二景盲评与实测 · {{current}}</title>
+<style>
+:root{color-scheme:light;--ink:#143e37;--muted:#4d6963;--line:#d8dfd5;--accent:#ffd895}
+*{box-sizing:border-box}
+body{margin:auto;background:#f6f4ee;color:var(--ink);font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif}
+header{background:#103b35;color:#fff}
+.wrap{width:min(1560px,94%);margin:auto;padding:20px 0}
+header .wrap{display:flex;align-items:center;justify-content:space-between}
+header b{font-size:20px}header span{color:var(--accent);font-size:14px}
+button{color:inherit;background:#fff;border:1px solid var(--line);padding:8px 12px;cursor:pointer;font:inherit;border-radius:8px}
+button:hover{border-color:#36655c}button[aria-pressed=true]{color:white;background:#164d44}
+button:focus-visible,input:focus-visible,#stage:focus-visible{outline:3px solid #ca7219;outline-offset:2px}
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+nav button{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+nav small{font-variant-numeric:tabular-nums;font-size:13px}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,2.3vw,32px)}h2{font-size:20px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:18px 0 10px}
+#views,#modes{display:flex;gap:5px;flex-wrap:wrap}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:#102d27}
+figure{position:relative;margin:0;aspect-ratio:16/9;overflow:hidden;cursor:crosshair}
+#stage[data-zoom="1"] figure{cursor:zoom-in}
+#stage img{pointer-events:none;transform-origin:0 0;transform:translate(var(--dx,0%),var(--dy,0%)) scale(var(--zoom,1))}
+#stage .overlay{position:absolute;inset:0}
+#inspect,#zoom{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#inspect{margin:12px 0 6px;column-gap:12px}
+#inspect button{padding:4px 11px;font-variant-numeric:tabular-nums}
+#inspect .note{margin:0}
+#position{font-size:14px;font-variant-numeric:tabular-nums}
+figure img{display:block;width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+figcaption{position:absolute;left:9px;top:9px;padding:3px 9px;background:#0a201aeb;color:#fff;border-radius:5px;font-size:13px}
+figcaption.next{right:9px;left:auto;color:var(--accent)}
+#stage.split{display:block;max-width:1050px;margin:auto}
+input{display:block;width:min(98%,1040px);accent-color:#156352;margin:12px auto}
+#divider{position:absolute;inset:0 auto 0 50%;width:2px;background:white;box-shadow:0 0 3px #000}
+.note{font-size:14px;color:var(--muted);margin-top:9px}
+[hidden]{display:none!important}
+section{padding:18px 0;border-bottom:1px solid var(--line)}
+#total{font-size:16px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;background:#fff;overflow:hidden;border-radius:8px}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:10px}
+th{background:#e2eae1}td:first-child{font-weight:600}
+#scores td:first-child{width:18%}#scores td:not(:first-child){width:41%}
+#scores strong{display:block;font-size:16px}
+#focus{margin:10px 0 2px}
+#bars{margin-top:14px;display:grid;gap:8px}
+.cost{display:grid;grid-template-columns:5em 1fr 7em;gap:12px;align-items:center;font-variant-numeric:tabular-nums}
+.track{background:#e2e6dc;border-radius:4px}
+.fill{height:14px;background:#267261;border-radius:4px}
+.cost:last-child .fill{background:#d28735}
+#raw{font-size:14px;margin-top:10px}
+details{margin-top:12px}summary{cursor:pointer}
+@media(max-width:900px){nav{grid-template-columns:repeat(3,1fr)}nav button{padding:6px}nav small{font-size:12px}}
+@media(max-width:560px){body{font-size:14px}header .wrap{padding:12px 0}header span{font-size:11px}nav{grid-template-columns:repeat(2,1fr)}#stage{grid-template-columns:1fr}td,th{padding:7px}figcaption{font-size:12px}button{padding:6px 8px}.cost{grid-template-columns:4.4em 1fr 6em}}
+</style>
+<header><div class="wrap"><b>PetitMaker</b><span>{{current}}　/　十二景 · 36 个机位</span></div></header>
+<main class="wrap">
+<nav id="scene" aria-label="选择场景"></nav>
+<div class="bar"><h1 id="title"></h1><span id="total" aria-live="polite"></span></div>
+<div class="bar"><div id="views"></div><div id="modes"></div></div>
+<div id="inspect">
+<div id="zoom" role="group" aria-label="同步缩放">
+<span>同步缩放</span>
+<button aria-pressed="true">1×</button><button aria-pressed="false">2×</button><button aria-pressed="false">4×</button>
+</div>
+<span id="position" aria-live="polite"></span>
+<p id="help" class="note">点图放大或选取中心。聚焦画面后用方向键移动，＋ / − 缩放，Esc 复位。</p>
+</div>
+<div id="stage" tabindex="0" role="group" aria-label="同步画面对比" aria-describedby="help"></div>
+<input id="slide" hidden type="range" min="0" max="100" value="50" aria-label="调整画面对比分界线">
+<p class="note" id="caption"></p>
+<section>
+<div class="bar"><h2>独立盲评</h2><span>满分 100 分</span></div>
+<p class="note">评审逐景查看两组随机排列的静帧和转镜。各项满分 10 分，不可见项按其余权重归一。密林、海岸、果园步道和溪谷栈桥的补充步行镜头不参与评分。</p>
+<p id="focus"></p>
+<table id="scores"><thead><tr><th>指标与权重</th><th>{{previous}}</th><th>{{current}}</th></tr></thead><tbody></tbody></table>
+</section>
+<section><h2>完整档中景耗时</h2>
+<p class="note">单位为毫秒，越短越好。预热后每版采样{{samples}}次，{{previous}} 和 {{current}} 交替绘制。Classic 使用同一编辑器恢复原版后采样。</p>
+<div id="bars"></div><p id="delta"></p>
+<details><summary>逐次采样</summary><div id="raw"></div></details>
+<p class="note">四核配额，Chromium 使用 ANGLE Vulkan SwiftShader，1280 × 720，含同步读回等待。结果不能代表独立显卡帧率。</p></section>
+</main>
+<script>
+const {scenes,images}=/*DATA*/
+const $=s=>document.querySelector(s)
+const dims=['地形与草皮','植被与树木','水体与瀑布','建筑与物体','光照与阴影','色彩与材质','相机与空间','环境氛围','动态表现']
+const weights=[15,20,15,15,15,8,5,4,3]
+const names={medium:'中景',focus:'近景',side:'侧视',player:'玩家构图'}
+const walks={C:'林间步行',D:'海岸步行',G:'果园步行',K:'溪谷步行'}
+const labels=['玩家实机','Classic · R51','{{previous}}','{{current}}']
+let current=0,view=0,mode=0
+const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node}
+function buttons(parent,options,index,select){
+ const holder=$(parent)
+ holder.replaceChildren()
+ options.forEach((label,i)=>{
+  const b=el('button',label)
+  b.setAttribute('aria-pressed',String(i===index))
+  if(parent==='#scene')b.append(el('small',scenes[i].score[1].toFixed(2)))
+  b.onclick=()=>{select(i);holder.children[i].focus({preventScroll:true})}
+  holder.append(b)
+ })
+}
+// Store the centre in full-frame coordinates. Clip the split view in
+// screen space, independently of the transform on both image layers.
+const stage=$('#stage'),zoomButtons=[...document.querySelectorAll('#zoom button')]
+let scale=1,cx=.5,cy=.5
+function locate(level=1,x=.5,y=.5){
+ scale=level
+ const limit=v=>Math.max(.5/level,Math.min(1-.5/level,v))
+ cx=limit(x);cy=limit(y)
+ stage.dataset.zoom=String(level)
+ stage.style.setProperty('--zoom',level)
+ stage.style.setProperty('--dx',(50-cx*level*100)+'%')
+ stage.style.setProperty('--dy',(50-cy*level*100)+'%')
+ zoomButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(2**i===level)))
+ $('#position').textContent=level===1?'全图':'中心　'+Math.round(cx*100)+'% × '+Math.round(cy*100)+'%'
+}
+zoomButtons.forEach((b,i)=>b.onclick=()=>locate(2**i,cx,cy))
+stage.onclick=e=>{
+ const frame=e.target.closest('figure')
+ if(!frame)return
+ const r=frame.getBoundingClientRect()
+ const x=cx+((e.clientX-r.left)/r.width-.5)/scale
+ const y=cy+((e.clientY-r.top)/r.height-.5)/scale
+ locate(Math.max(2,scale),x,y)
+ stage.focus({preventScroll:true})
+}
+stage.onkeydown=e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return
+ const step=.1/scale
+ switch(e.key){
+  case 'ArrowLeft': locate(scale,cx-step,cy);break
+  case 'ArrowRight': locate(scale,cx+step,cy);break
+  case 'ArrowUp': locate(scale,cx,cy-step);break
+  case 'ArrowDown': locate(scale,cx,cy+step);break
+  case '+': case '=': locate(Math.min(4,scale*2),cx,cy);break
+  case '-': locate(Math.max(1,scale/2),cx,cy);break
+  case 'Escape': locate();break
+  default:return
+ }
+ e.preventDefault()
+}
+function show(){
+ const s=scenes[current],shot=s.views[view]
+ const pose=v=>v.view.startsWith('trail95-')?walks[s.key]:names[v.view]
+ buttons('#views',s.views.map(pose),view,i=>{view=i;locate();show()})
+ buttons('#modes',['四图对照','{{previous}} 与 {{current}}','原版与 {{current}}','差异定位'],mode,i=>{mode=i;show()})
+ const slider=$('#slide')
+ slider.oninput=null
+ stage.replaceChildren()
+ stage.classList.toggle('split',mode===1||mode===2)
+ slider.hidden=mode===0||mode===3
+ const draw=i=>{
+   const img=el('img');img.src=images[shot.images[i]];img.alt=s.name+' '+pose(shot)+' '+labels[i];return img
+ }
+ if(mode===3){
+   const left=el('figure'),right=el('figure'),map=el('img')
+   map.src=shot.diff.url
+   map.alt='按原图 RGB 通道差着色的变化区域'
+   left.append(draw(3),el('figcaption','{{current}}'))
+   right.append(map,el('figcaption','差异分布'))
+   stage.append(left,right)
+   const {changed,large,peak}=shot.diff
+   $('#caption').textContent='{{previous}} 与 {{current}} 高清原图的 921,600 个像素中，有 '+changed.toLocaleString('zh-CN')+' 个发生变化，其中 '+large.toLocaleString('zh-CN')+' 个的通道差至少为 8。最大通道差为 '+peak+'。每个色点取对应 2 × 2 像素的最大值，蓝绿表示 1 至 7，金色表示 8 及以上。缩放只放大预览。'
+   return
+ }
+ if(!mode){
+   for(let i=0;i<4;i++){
+     const f=el('figure')
+     f.append(draw(i),el('figcaption',labels[i]));stage.append(f)
+   }
+ }else{
+   const f=el('figure'),left=mode===1?2:1
+   const a=el('div'),line=el('div'),right=el('figcaption','{{current}}')
+   a.className='overlay'
+   a.append(draw(left))
+   line.id='divider';right.className='next'
+   f.append(draw(3),a,line,el('figcaption',labels[left]),right)
+   stage.append(f)
+   slider.oninput=()=>{line.style.left=slider.value+'%';a.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)'}
+   slider.oninput()
+ }
+ const ref=({A:'P1',B:'P7',C:'P8',D:'P11'})[shot.ref]||shot.ref
+ const guide=mode===0?'玩家图 '+ref+' 来自其他存档，仅供风格参考。后三幅画面':'拖动滑块调整分界线。两版画面'
+ $('#caption').textContent=guide+'使用相同存档、机位和时钟。缩放仅放大压缩预览，像素核验使用原始 PNG。'
+}
+const pct=x=>(x>0?'+':'')+x.toFixed(2)+'%'
+function change(i){
+ current=i;view=0;locate()
+ const scene=scenes[i],p=scene.pair
+ buttons('#scene',scenes.map(s=>s.key+' '+s.name),i,change)
+ $('#title').textContent=scene.key+'　'+scene.name
+ $('#total').textContent='{{previous}}　'+scene.score[0].toFixed(2)+'　→　{{current}}　'+scene.score[1].toFixed(2)
+ show()
+ const table=$('#scores tbody')
+ table.replaceChildren()
+ dims.forEach((name,k)=>{
+   const tr=el('tr')
+   tr.append(el('td',name+' '+weights[k]+'%'))
+   for(const r of scene.review){
+     const td=el('td')
+     td.append(el('strong',r.scores[k]===null?'不可见':r.scores[k].toFixed(1)),document.createTextNode(r.observations[k]||''))
+     tr.append(td)
+   }
+   table.append(tr)
+ })
+ $('#focus').textContent='优先调整　'+scene.review[1].priorities[0]
+ const values=[p.classic,p.before,p.after]
+ $('#bars').replaceChildren()
+ values.forEach((v,j)=>{
+   const row=el('div'),track=el('div'),bar=el('div')
+   row.className='cost';track.className='track';bar.className='fill'
+   bar.style.width=v/Math.max(...values)*100+'%'
+   track.append(bar)
+   row.append(el('span',['Classic','{{previous}}','{{current}}'][j]),track,el('span',v.toFixed(2)+' ms'))
+   $('#bars').append(row)
+ })
+ $('#delta').textContent='{{current}} 相对 {{previous}} 耗时变化 '+pct(p.change)+'，{{pairs}} 对中有 '+p.wins+' 对更快。'+(scene.reverse?'反向复测 '+pct(scene.reverse.change)+'。':'')
+ $('#raw').replaceChildren(...scene.cost.map(({name,times})=>el('p',name+'　'+times.map(t=>t.toFixed(2)).join('　'))))
+}
+change(0)
+</script>
+</html>

@@ -10,6 +10,7 @@
  * latches on leaving touch mode and puts the new mode's UI scale in force. No field holds an engine
  * handle and nothing here imports `engine`.
  */
+import { defaultProfile, type RenderProfile } from '../display/render-profile';
 import { LENS_RANGE, type SceneView } from '../display/scene-view';
 import { clamp } from '../../core/base/math';
 import type { StateCreator } from 'zustand';
@@ -199,6 +200,11 @@ export interface ShellSlice {
    *  2D view all start from the free view, and a session that holds the map has no other. */
   sceneView: SceneView;
   setSceneView: (view: SceneView) => void;
+  /** Session-only rendering choice. */
+  renderProfile: RenderProfile;
+  setRenderProfile: (profile: RenderProfile) => void;
+  highQualityPreview: boolean;
+  setHighQualityPreview: (enabled: boolean) => void;
   /** The walking views' lens, from half to double. */
   sceneLens: number;
   setSceneLens: (lens: number) => void;
@@ -373,6 +379,10 @@ export const createShellSlice = (startMode: InputMode): StateCreator<ShellDeps, 
     setSceneView: (view) => set((st) => (
       st.sceneView === view || (view !== 'free' && (st.viewMode !== '3d' || framePose(st) !== 'map')) ? st : { sceneView: view, contextMenu: null }
     )),
+    renderProfile: defaultProfile,
+    setRenderProfile: (renderProfile) => set({ renderProfile }),
+    highQualityPreview: false,
+    setHighQualityPreview: (enabled) => set({ highQualityPreview: enabled }),
     sceneLens: 1,
     setSceneLens: (lens) => set((st) => {
       const next = clamp(lens, LENS_RANGE.least, LENS_RANGE.most);

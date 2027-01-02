@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PetitMaker · 十二景盲评与实测 · R93</title>
+<style>
+:root{color-scheme:light;--ink:#143e37;--muted:#4d6963;--line:#d8dfd5;--accent:#ffd895}
+*{box-sizing:border-box}
+body{margin:auto;background:#f6f4ee;color:var(--ink);font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif}
+header{background:#103b35;color:#fff}
+.wrap{width:min(1560px,94%);margin:auto;padding:20px 0}
+header .wrap{display:flex;align-items:center;justify-content:space-between}
+header b{font-size:20px}header span{color:var(--accent);font-size:14px}
+button{color:inherit;background:#fff;border:1px solid var(--line);padding:8px 12px;cursor:pointer;font:inherit;border-radius:8px}
+button:hover{border-color:#36655c}button[aria-pressed=true]{color:white;background:#164d44}
+button:focus-visible,input:focus-visible{outline:3px solid #ca7219;outline-offset:2px}
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+nav button{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+nav small{font-variant-numeric:tabular-nums;font-size:13px}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,2.3vw,32px)}h2{font-size:20px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:18px 0 10px}
+#views,#modes{display:flex;gap:5px;flex-wrap:wrap}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:#102d27}
+figure{position:relative;margin:0;aspect-ratio:16/9;overflow:hidden}
+figure img{display:block;width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+figcaption{position:absolute;left:9px;top:9px;padding:3px 9px;background:#0a201aeb;color:#fff;border-radius:5px;font-size:13px}
+figcaption.next{right:9px;left:auto;color:var(--accent)}
+#stage.split{display:block;max-width:1050px;margin:auto}
+input{display:block;width:min(98%,1040px);accent-color:#156352;margin:12px auto}
+#divider{position:absolute;inset:0 auto 0 50%;width:2px;background:white;box-shadow:0 0 3px #000}
+.note{font-size:14px;color:var(--muted);margin-top:9px}
+[hidden]{display:none!important}
+section{padding:18px 0;border-bottom:1px solid var(--line)}
+#total{font-size:16px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;background:#fff;overflow:hidden;border-radius:8px}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:10px}
+th{background:#e2eae1}td:first-child{font-weight:600}
+#scores td:first-child{width:18%}#scores td:not(:first-child){width:41%}
+#scores strong{display:block;font-size:16px}
+#focus{margin:10px 0 2px}
+#bars{margin-top:14px;display:grid;gap:8px}
+.cost{display:grid;grid-template-columns:5em 1fr 7em;gap:12px;align-items:center;font-variant-numeric:tabular-nums}
+.track{background:#e2e6dc;border-radius:4px}
+.fill{height:14px;background:#267261;border-radius:4px}
+.cost:last-child .fill{background:#d28735}
+#raw{font-size:14px;margin-top:10px}
+details{margin-top:12px}summary{cursor:pointer}
+@media(max-width:900px){nav{grid-template-columns:repeat(3,1fr)}nav button{padding:6px}nav small{font-size:12px}}
+@media(max-width:560px){body{font-size:14px}header .wrap{padding:12px 0}header span{font-size:11px}nav{grid-template-columns:repeat(2,1fr)}#stage{grid-template-columns:1fr}td,th{padding:7px}figcaption{font-size:12px}button{padding:6px 8px}.cost{grid-template-columns:4.4em 1fr 6em}}
+</style>
+<header><div class="wrap"><b>PetitMaker</b><span>R93　/　十二景实测</span></div></header>
+<main class="wrap">
+<nav id="scene" aria-label="选择场景"></nav>
+<div class="bar"><h1 id="title"></h1><span id="total" aria-live="polite"></span></div>
+<div class="bar"><div id="views"></div><div id="modes"></div></div>
+<div id="stage"></div>
+<input id="slide" hidden type="range" min="0" max="100" value="50" aria-label="调整画面对比分界线">
+<p class="note" id="caption"></p>
+<section>
+<div class="bar"><h2>独立盲评</h2><span>满分 100 分</span></div>
+<p class="note">评审逐景查看两组随机排列的静帧和转镜。各项满分 10 分，不可见项按其余权重归一。补充的两个低机位不参与评分。</p>
+<p id="focus"></p>
+<table id="scores"><thead><tr><th>指标与权重</th><th>R92</th><th>R93</th></tr></thead><tbody></tbody></table>
+</section>
+<section><h2>完整档中景耗时</h2>
+<p class="note">单位为毫秒，越短越好。预热后每版采样八次，R92 和 R93 交替绘制。Classic 使用同一编辑器恢复原版后采样。</p>
+<div id="bars"></div><p id="delta"></p>
+<details><summary>逐次采样</summary><div id="raw"></div></details>
+<p class="note">四核配额，Chromium 使用 ANGLE Vulkan SwiftShader，1280 × 720，含同步读回等待。结果不能代表独立显卡帧率。</p></section>
+</main>
+<script>
+const {scenes,images}=/*DATA*/
+const $=s=>document.querySelector(s)
+const dims=['地形与草皮','植被与树木','水体与瀑布','建筑与物体','光照与阴影','色彩与材质','相机与空间','环境氛围','动态表现']
+const weights=[15,20,15,15,15,8,5,4,3]
+const names={medium:'中景',focus:'近景',side:'侧视',player:'玩家构图',detail92:'沿路低机位',oblique92:'林下斜视'}
+const labels=['玩家实机','Classic · R51','R92','R93']
+let current=0,view=0,mode=0
+const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node}
+function buttons(parent,options,index,select){
+ const holder=$(parent)
+ holder.replaceChildren()
+ options.forEach((label,i)=>{
+  const b=el('button',label)
+  b.setAttribute('aria-pressed',String(i===index))
+  if(parent==='#scene')b.append(el('small',scenes[i].score[1].toFixed(2)))
+  b.onclick=()=>{select(i);holder.children[i].focus({preventScroll:true})}
+  holder.append(b)
+ })
+}
+function show(){
+ const s=scenes[current],shot=s.views[view]
+ buttons('#views',s.views.map(v=>names[v.view]),view,i=>{view=i;show()})
+ buttons('#modes',['四图对照','R92 与 R93','原版与 R93'],mode,i=>{mode=i;show()})
+ const stage=$('#stage'),slider=$('#slide')
+ stage.replaceChildren()
+ stage.classList.toggle('split',!!mode)
+ slider.hidden=!mode
+ const draw=i=>{
+   const img=el('img');img.src=images[shot.images[i]];img.alt=s.name+' '+names[shot.view]+' '+labels[i];return img
+ }
+ if(!mode){
+   for(let i=0;i<4;i++){
+     const f=el('figure')
+     f.append(draw(i),el('figcaption',labels[i]));stage.append(f)
+   }
+ }else{
+   const f=el('figure'),left=mode===1?2:1
+   const a=draw(left),line=el('div'),right=el('figcaption','R93')
+   line.id='divider';right.className='next'
+   f.append(draw(3),a,line,el('figcaption',labels[left]),right)
+   stage.append(f)
+   slider.oninput=()=>{line.style.left=slider.value+'%';a.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)'}
+   slider.oninput()
+ }
+ const ref=({A:'P1',B:'P7',C:'P8',D:'P11'})[shot.ref]||shot.ref
+ $('#caption').textContent='玩家图 '+ref+' 来自另一份存档，仅供风格参考。后三版锁定存档、机位和时钟。网页使用压缩预览，像素核验用原始 PNG。'
+}
+const pct=x=>(x>0?'+':'')+x.toFixed(2)+'%'
+function change(i){
+ current=i;view=0
+ const scene=scenes[i],p=scene.pair
+ buttons('#scene',scenes.map(s=>s.key+' '+s.name),i,change)
+ $('#title').textContent=scene.key+'　'+scene.name
+ $('#total').textContent='R92　'+scene.score[0].toFixed(2)+'　→　R93　'+scene.score[1].toFixed(2)
+ show()
+ const table=$('#scores tbody')
+ table.replaceChildren()
+ dims.forEach((name,k)=>{
+   const tr=el('tr')
+   tr.append(el('td',name+' '+weights[k]+'%'))
+   for(const r of scene.review){
+     const td=el('td')
+     td.append(el('strong',r.scores[k]===null?'不可见':r.scores[k].toFixed(1)),document.createTextNode(r.observations[k]||''))
+     tr.append(td)
+   }
+   table.append(tr)
+ })
+ $('#focus').textContent='优先调整　'+scene.review[1].priorities[0]
+ const values=[p.classic,p.before,p.after]
+ $('#bars').replaceChildren()
+ values.forEach((v,j)=>{
+   const row=el('div'),track=el('div'),bar=el('div')
+   row.className='cost';track.className='track';bar.className='fill'
+   bar.style.width=v/Math.max(...values)*100+'%'
+   track.append(bar)
+   row.append(el('span',['Classic','R92','R93'][j]),track,el('span',v.toFixed(2)+' ms'))
+   $('#bars').append(row)
+ })
+ $('#delta').textContent='R93 相对 R92 耗时变化 '+pct(p.change)+'，8 对中有 '+p.wins+' 对更快。'+(scene.reverse?'反向复测 '+pct(scene.reverse.change)+'。':'')
+ $('#raw').replaceChildren(...scene.cost.map(({name,times})=>el('p',name+'　'+times.map(t=>t.toFixed(2)).join('　'))))
+}
+change(0)
+</script>
+</html>

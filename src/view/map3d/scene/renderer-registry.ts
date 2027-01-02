@@ -8,7 +8,9 @@
  * pose is reported while it waits, so a save made before the map's next scene stands still carries it.
  */
 import type { GridState } from '../../../core/model/types';
+import { singleSelection } from '../../../state/selection/selection';
 import { useEditorStore } from '../../../state/store';
+import type { PreviewCamera } from '../../../state/display/preview-camera';
 import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
 import type { ScreenBox } from '../../../tools/pointer/runtime';
 import type { MapRenderer3D } from './map-renderer';
@@ -62,4 +64,52 @@ export function set3DCamera(angle: CameraAngle): void {
   if (s) { s.applyCameraAngle(angle); return; }
   const state = useEditorStore.getState().gridState;
   if (state) parkCamera(state, 'view3d', angle);
+}
+
+export function subjectLens3D(framing: 'whole' | 'front' = 'whole'): PreviewCamera | null {
+  const selected = singleSelection(useEditorStore.getState().selection);
+  return liveMatchingScene()?.subjectLens(selected?.kind === 'object' ? selected.id : undefined, framing) ?? null;
+}
+
+export function visitingSubject3D(): boolean {
+  return liveMatchingScene()?.visitingSubject() ?? false;
+}
+
+export function startSubjectPhoto3D(): boolean {
+  return startWalk('subject');
+}
+
+export function startTrailPhoto3D(): boolean {
+  return startWalk('trail');
+}
+
+function startWalk(source: 'subject' | 'trail'): boolean {
+  const scene = liveMatchingScene(), state = useEditorStore.getState();
+  if (!scene || state.sceneView !== 'free') return false;
+  const enter = () => {
+    state.setSceneView('photo');
+    return useEditorStore.getState().sceneView === 'photo' && liveMatchingScene() === scene;
+  };
+  if (source === 'trail') return scene.enterTrailPhoto(enter);
+  const selected = singleSelection(state.selection);
+  return scene.enterSubjectPhoto(selected?.kind === 'object' ? selected.id : undefined, enter);
+}
+
+export function streetLens3D(): PreviewCamera | null {
+  return liveMatchingScene()?.streetLens() ?? null;
+}
+
+/** Only presets can pull back. Keep user-entered calibrations exact. */
+export function fitDetail3D(lens: PreviewCamera): PreviewCamera {
+  return liveMatchingScene()?.fitDetail(lens) ?? lens;
+}
+
+/** Only the live map's free orbit can accept a measured pose. */
+export function calibrate3D(lens: PreviewCamera | null): boolean {
+  return liveMatchingScene()?.calibrate(lens) ?? false;
+}
+
+/** Synchronous pair so pointer motion cannot advance between exposures. */
+export function compare3D(): string[] | null {
+  return liveMatchingScene()?.compareFrames() ?? null;
 }

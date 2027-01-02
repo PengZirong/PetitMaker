@@ -5,6 +5,10 @@
  * the controls settle), and disposes everything on teardown.
  */
 import { addProximityFade, createProximityFade } from '../draw/proximity-fade';
+import { VisibleModels } from '../layers/visible-models';
+import { ContactLayer } from '../lighting/contact';
+import { AssetLayer } from '../assets/layer';
+import { VegetationLayer, type VegetationOptions } from '../vegetation/layer';
 import { LiteFrameBudget } from './lite-frame-budget';
 import { viewportRect } from '../../../platform/device/viewport/viewport-space';
 import { IS_LITE } from '../../../platform/build/edition';
@@ -19,7 +23,7 @@ import { waterInLine } from '../geometry/terrain/chunk-dirty';
 import { dirtyChunksFor } from '../../shared/terrain/chunk-dirty';
 import { visibilityView } from '../geometry/terrain/visibility-view';
 import { pickSurface, surfaceHeightAt } from '../geometry/terrain/pick';
-import { isMotionReduced } from '../../../platform/channels/motion-state';
+import { onReducedMotionChange, isMotionReduced } from '../../../platform/channels/motion-state';
 import { OverlayLayer3D } from '../layers/overlay-layer';
 import type { AnnotationLayer3DOpts } from '../layers/annotation-layer';
 import type { AnnotationsState } from '../../../core/model/annotation/annotations';
@@ -33,10 +37,16 @@ import type { EventBus } from '../../../core/commands/event-bus';
 import type { EditorEvents } from '../../../state/editing/events';
 import { leaseModelCaches } from '../models/cache-lease';
 import { loadMapModels } from '../models/registry';
-import type { CameraAngle, SeenView } from '../../../state/display/view-camera';
+import type { PreviewCamera } from '../../../state/display/preview-camera';
+import type { CameraAngle, SeenView, WorldPoint } from '../../../state/display/view-camera';
 import { fenceJoins } from '../../../state/objects/fence-joins';
 import { islandBounds } from '../camera/controls';
 import { SceneCamera, maxHeight } from '../camera/scene-camera';
+import { photoLanding, type PhotoLanding } from '../camera/photo-landing';
+import { frontLens, subjectLens, subjectVisible } from '../camera/subject-lens';
+import { trailLanding } from '../camera/trail-landing';
+import { roadLookup } from '../../../state/objects/object-index';
+import { streetLens } from '../camera/street-lens';
 import { SceneViews } from '../camera/scene-views';
 import type { SceneView } from '../../../state/display/scene-view';
 import { SceneWalk } from './scene-walk';
@@ -54,7 +64,14 @@ import { StagedArrival, arrivalSteps, stagedWithoutTerrain } from '../../shared/
 import { RoadSurfaces3D } from '../layers/road-surfaces';
 import { TerrainLayer3D } from '../layers/terrain-layer';
 import { WaterfallArrows } from '../layers/waterfall-arrows';
-import { HORIZON, addLights, setupShadows, skyBackground } from './environment';
+import { previewMaterial } from '../draw/preview-material';
+import { defaultProfile, type RenderProfile } from '../../../state/display/render-profile';
+import { reefs } from '../atmosphere/reefs';
+import { aimSky, particles } from '../atmosphere/weather';
+import { sceneStyle } from '../draw/preview-material';
+import { closestOrbitDistance } from '../camera/camera-pose';
+import { hazeRange } from '../render-profiles/daylight';
+import { HORIZON, previewDaylight, addLights, setupShadows, skyBackground } from './environment';
 import { Presenter } from './presenter';
 import { DirtyFlags, FrameLoop, MOVE_WINDOW_FRAMES, listenAll } from '../../shared/viewport/frame-loop';
 import { ELEVATION_MAX, TERRAIN_GRID } from '../../../core/game/profile';
@@ -98,6 +115,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private terrain!: TerrainLayer3D;
   private roads!: RoadSurfaces3D;
   private instances: ObjectLayer3D;
+  private visibleModels = new VisibleModels();
   private motion: ObjectMotion;
   /** What the tool overlay shows of objects away from where the map holds them. */
   private readonly previews: ObjectPreviews;
@@ -145,6 +163,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
    *  world they read. */
   private sceneViews: SceneViews | null = null;
   private sceneLens = 1;
+  private requestedPhoto?: PhotoLanding;
   private viewsMoved = false;
   private readonly walk = new SceneWalk({
     state: () => this.meshState(), drawn: (id) => this.instances.drawn(id), boundingBox: (id) => this.instances.boundingBox(id),
@@ -165,8 +184,129 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private boxWatch: ResizeObserver | null = null;
   private disposed = false;
   onPerformanceLimit: (() => void) | null = null;
+  private contacts?: ContactLayer;
+  private assets?: AssetLayer;
+  private vegetation?: VegetationLayer;
+  private vegetationOptions: VegetationOptions = { trees: true, grass: true, wind: true };
+
+  setVegetation(options: VegetationOptions): void {
+    this.vegetationOptions = { ...options };
+    this.recastShadows();
+    this.requestRender();
+  }
+
+  private readonly streamTime = { value: 0 };
+  private daylightActive = false;
+  private profile = defaultProfile;
+  private offshore?: ReturnType<typeof reefs>;
+  private floating?: ReturnType<typeof particles>;
+  private clearSky?: () => void;
+
+  private applySky(): void {
+    this.clearSky?.();
+    const p = this.profile;
+    const restore = previewDaylight(this.scene, this.sun, p);
+    this.floating = p.particles && !this.lite ? particles(this.scene, this.streamTime, p, this.controls.target) : undefined;
+    if (p.sky && p.fog && !this.lite) {
+      const { width, height } = this.liveState.template;
+      this.offshore = reefs(width, height, p.environment);
+      this.scene.add(this.offshore.mesh);
+    }
+    this.daylightActive = true;
+    this.clearSky = () => {
+      this.daylightActive = false;
+      this.offshore?.dispose();
+      this.offshore = undefined;
+      this.floating?.dispose();
+      this.floating = undefined;
+      restore();
+    };
+  }
+
+  setProfile(p: RenderProfile): void {
+    const previous = this.profile;
+    this.profile = p;
+    this.terrain.setTerrainOptions(p);
+    this.terrain.setWaterOptions({ water: p.water, dynamic: p.waves, waterfall: p.falls, reflections: p.reflection });
+    this.vegetationOptions = { trees: p.trees, grass: p.grass, wind: p.wind };
+    sceneStyle(this.streamTime).value.set(Number(p.grade), Number(p.environment === 'snow'));
+    if (this.original.length) {
+      if (previous.environment !== p.environment || previous.particles !== p.particles ||
+        previous.fog !== p.fog || previous.sky !== p.sky || previous.ultra !== p.ultra) this.applySky();
+      this.presenter.setProfile(p);
+      if (previous.remodel !== p.remodel) this.roads.setPreview(true, p.remodel);
+      if (previous.trees !== p.trees || previous.remodel !== p.remodel || previous.bevel !== p.bevel) this.recastShadows();
+      this.requestRender();
+    }
+  }
+
+  compareFrames(): string[] {
+    const high = !!this.original.length;
+    try {
+      this.setHighQuality(false);
+      const classic = this.captureImage();
+      this.setHighQuality(true);
+      return [classic, this.captureImage()];
+    } finally {
+      this.setHighQuality(high);
+    }
+  }
+  private readonly original: (() => void)[] = [];
+  private waterTimer: number | undefined;
+  private stopMotionWatch: () => void = () => {};
+  private stopWater = (): void => {
+    if (this.waterTimer !== undefined) window.clearTimeout(this.waterTimer);
+    this.waterTimer = undefined;
+  };
+
+  /** One idle frame at a time. Pointer motion continues at the normal display cadence. */
+  private animateWater(): void {
+    this.stopWater();
+    if (!this.original.length || document.hidden || isMotionReduced()) return;
+    const hasParticles = this.profile.particles && !this.lite && this.controls.getDistance() < 58;
+    if (!this.terrain.waterAnimated && !this.vegetation?.animated && !this.assets?.animated && !hasParticles) return;
+    this.waterTimer = window.setTimeout(() => {
+      this.waterTimer = undefined;
+      this.frames.keepOpen(1);
+      this.scheduleFrame();
+    }, this.lite ? 66 : 32);
+  }
+
+  setHighQuality(enabled: boolean): void {
+    if (enabled === !!this.original.length) return;
+    this.stopWater();
+    if (enabled) {
+      if (!this.lite) this.contacts = new ContactLayer(this.scene);
+      this.assets = new AssetLayer(this.renderer, this.fade, () => {
+        this.recastShadows();
+        this.requestRender();
+      });
+      this.vegetation = new VegetationLayer(this.scene, this.fade, this.streamTime);
+      this.applySky();
+      this.original.push(() => { this.clearSky?.(); this.clearSky = undefined; },
+        previewMaterial(this.sharedMat, 'object', this.streamTime),
+        previewMaterial(this.modelMat, 'object', this.streamTime));
+      this.stopMotionWatch = onReducedMotionChange(this.requestRender);
+    } else {
+      this.contacts?.dispose();
+      this.contacts = undefined;
+      this.visibleModels.reset(this.instances.groups);
+      this.assets?.dispose();
+      this.assets = undefined;
+      this.vegetation?.dispose();
+      this.vegetation = undefined;
+      this.stopMotionWatch();
+      for (const restore of this.original.splice(0)) restore();
+    }
+    this.presenter.setProfile(enabled ? this.profile : undefined);
+    this.roads.setPreview(enabled, this.profile.remodel);
+    this.terrain.setPreview(enabled, this.streamTime);
+    this.recastShadows();
+    this.requestRender();
+  }
+
   private onVisibility = (): void => {
-    if (document.hidden) { this.frameBudget.reset(); cancelAnimationFrame(this.raf); this.raf = 0; }
+    if (document.hidden) { this.stopWater(); this.frameBudget.reset(); cancelAnimationFrame(this.raf); this.raf = 0; }
     else this.requestRender();
   };
   private contextLost = false;
@@ -184,12 +324,16 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private onContextLost = (e: Event): void => {
     e.preventDefault();
     this.contextLost = true;
+    this.stopWater();
     cancelAnimationFrame(this.raf);
     this.raf = 0;
   };
 
   /** The shadow map is frozen between frames; whatever moves a caster or a receiver recasts it. */
-  private recastShadows(): void { this.renderer.shadowMap.needsUpdate = true; }
+  private recastShadows(): void {
+    this.presenter.invalidateSun();
+    this.renderer.shadowMap.needsUpdate = true;
+  }
 
   private onContextRestored = (): void => {
     this.contextLost = false;
@@ -317,7 +461,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
           this.arrival.show(step.cause, (staged) => {
             this.walk.stale();
             const roads = this.instances.applyChange(step);
-            if (roads) this.objectDirty.mark('roads');
+            if (roads || this.roads.affectsLandings(step)) this.objectDirty.mark('roads');
             if (step.added?.length) this.objectDirty.mark('icons');
             if (staged && !isMotionReduced()) for (const added of step.added ?? []) this.motion.plops.set(added.id, performance.now());
             this.recastShadows();
@@ -344,14 +488,13 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.cam.beginIntro(!isMotionReduced() && !this.lite);
 
     // Shadows are baked once and frozen: geometry, sun and water stand still while the camera moves.
-    // autoUpdate goes off first, so the priming render below cannot be the bake.
     this.renderer.shadowMap.autoUpdate = false;
     this.presenter.primeLightState(this.scene, this.camera);
     this.recastShadows();
 
     // The host box changes without the window (the assistant's dock takes a strip of it); the window
     // listener stays for page-zoom steps, which redefine the css px the box is measured in.
-    if (IS_LITE) document.addEventListener('visibilitychange', this.onVisibility);
+    document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('resize', this.onResize);
     if (typeof ResizeObserver === 'function') {
       this.boxWatch = new ResizeObserver(this.onResize);
@@ -375,19 +518,64 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.frames.onNextPaint(cb);
   }
 
+  private present = (): void => this.presenter.present(this.scene, this.camera, this.sun);
+
   /** Draw one frame. Every producer of a visible frame (loop, capture, intro skip) goes through
    *  here so on-screen and captured frames share one pipeline. */
   private renderFrame(): void {
     if (this.contextLost) return;
+    this.arrows.group.visible = !this.original.length || this.profile.arrows;
     this.gridUniforms.uGridPixelRatio.value = this.presenter.gridPixelRatio();
     this.flushTerrainDirty();
     this.objectDirty.flush();
+    // A cut from the overview can leave the previous near plane beyond
+    // the entire grove. Fit the projection before any visibility or LOD
+    // decision so the first still and subsequent motion use the same lens.
+    this.cam.fitNear(this.ceiling());
+    this.floating?.update(this.instances.groups, this.profile.wind && this.profile.trees && !isMotionReduced());
+    // Select the active mesh before projecting variant-specific contacts.
+    const wind = this.profile.wind && !this.lite && !isMotionReduced();
+    this.assets?.setBreeze(this.streamTime.value, wind);
+    this.assets?.update(this.instances.groups, this.lite ? 100 : this.controls.getDistance(), this.camera.position, this.camera.fov, this.profile.remodel);
+    this.contacts?.setBreeze(this.streamTime.value, wind && this.profile.trees, wind);
+    this.contacts?.update(this.instances.groups, this.controls.target, this.profile.contact && this.controls.getDistance() < 52,
+      this.profile.environment === 'night');
+    if (this.contacts) {
+      this.roads.setPorch(this.profile.grade && this.profile.environment === 'day'
+        ? this.contacts.roadToPorch : undefined);
+    }
+    if (this.vegetation) {
+      const options = this.vegetationOptions;
+      const distance = this.controls.getDistance();
+      this.vegetation.update(this.meshState(), this.instances.groups, this.controls.target,
+        this.lite ? Math.max(35, distance) : distance * (this.profile.ultra ? .62 : 1), {
+          snow: this.profile.environment === 'snow',
+          daySun: this.profile.environment === 'day' ? this.sun : undefined,
+          trees: options.trees,
+          remodel: this.profile.remodel,
+          grass: options.grass && !this.hiddenLayers.size,
+          wind: options.wind && !this.lite && !isMotionReduced(),
+          camera: this.camera,
+        });
+    }
     this.notes.flush();
     this.overlayLayer?.flush();
-    this.cam.fitNear(this.ceiling());
     this.notes.fitLabels(this.camera, this.container.clientHeight);
     this.overlayLayer?.renderPasses(this.renderer, this.presenter.frameSize());
-    this.presenter.present(this.scene, this.camera);
+    if (this.daylightActive && this.scene.fog instanceof THREE.Fog) {
+      const fog = this.scene.fog;
+      const [start, end] = hazeRange(this.camera.position.distanceTo(this.controls.target), this.camera.getEffectiveFOV());
+      fog.near = start * this.profile.haze;
+      fog.far = end * this.profile.haze;
+    }
+    if (this.daylightActive && this.scene.background instanceof THREE.Texture &&
+        this.scene.background.name === 'preview-sky-strip') {
+      this.camera.updateMatrixWorld();
+      this.offshore?.update(this.camera, this.controls.getDistance());
+      aimSky(this.scene.background, this.camera, this.streamTime.value);
+    }
+    if (this.original.length) this.visibleModels.draw(this.instances.groups, this.camera, this.present);
+    else this.present();
     loupeFramePainted(this.loupeSource);
     this.frames.painted();
   }
@@ -437,9 +625,134 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.cam.adopt(other.cam);
   }
 
+  /** Frame a selected object or the visible mesh at screen centre. Read its actual geometry,
+   * not the placement footprint, which need not include the eaves or the crown. */
+  private subjectFrame(selected?: string) {
+    if (this.sceneViews?.owns()) return null;
+    const rect = viewportRect(this.renderer.domElement);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    if (selected === undefined) this.camera.updateMatrixWorld();
+    const id = selected ?? this.pickObjectAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    if (!id) return null;
+    const box = new THREE.Box3(), part = new THREE.Box3(), transform = new THREE.Matrix4();
+    for (const { group, slot } of this.instances.drawn(id)) {
+      // Hidden elevations keep a canonical transform, but the drawn matrix has zero scale.
+      group.mesh.getMatrixAt(slot, transform);
+      if (!transform.determinant()) continue;
+      transform.premultiply(group.mesh.matrixWorld);
+      if (!group.geo.boundingBox) group.geo.computeBoundingBox();
+      box.union(part.copy(group.geo.boundingBox!).applyMatrix4(transform));
+    }
+    if (box.isEmpty()) return null;
+    const { eye, target } = this.cam.pose();
+    const yaw = Math.atan2(eye.x - target.x, eye.z - target.z) * 180 / Math.PI;
+    const state = this.meshState(), ray = new THREE.Raycaster();
+    const height = (x: number, z: number) => surfaceHeightAt(state, x, z);
+    const clear = (eye: WorldPoint, aim: WorldPoint): boolean => {
+      if (this.walk.roofed(eye.x, eye.z, eye.y - .2)) return false;
+      ray.ray.origin.copy(eye);
+      return subjectVisible(box, aim, point => {
+        const dir = ray.ray.direction.subVectors(point, eye);
+        ray.far = dir.length();
+        dir.normalize();
+        const hit = this.instances.pick(ray);
+        if (hit && hit.id !== id) return 'blocked';
+        const end = hit?.dist ?? ray.far;
+        for (let d = 0; d < end; d += .2) {
+          if (eye.y + dir.y * d <= height(eye.x + dir.x * d, eye.z + dir.z * d)) return 'blocked';
+        }
+        return hit ? 'subject' : 'open';
+      });
+    };
+    return { box, yaw, height, clear };
+  }
+
+  subjectLens(selected?: string, framing: 'whole' | 'front' = 'whole'): PreviewCamera | null {
+    const frame = this.subjectFrame(selected);
+    if (!frame) return null;
+    const compose = framing === 'front' ? frontLens : subjectLens;
+    return compose(frame.box, this.camera.aspect, frame.yaw, frame.height, frame.clear);
+  }
+
+  subjectPhoto(selected?: string): PhotoLanding | null {
+    const frame = this.subjectFrame(selected);
+    if (!frame) return null;
+    const view = { aspect: this.camera.aspect, lens: this.sceneLens, azimuth: frame.yaw };
+    return photoLanding(frame.box, view, this.walk.world(), frame.clear);
+  }
+
+  /** The rail can remount when the editor hides its controls. */
+  visitingSubject(): boolean {
+    return !!(this.requestedPhoto || this.sceneViews?.guidedOrbit());
+  }
+
+  /** Use the centre ray, even if the orbit pivot is behind a hillside.
+   * A real deck visible above the water wins before the riverbed. */
+  trailPhoto(): PhotoLanding | null {
+    if (this.sceneViews?.owns()) return null;
+    const rect = viewportRect(this.renderer.domElement);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.camera.updateMatrixWorld();
+    const rc = screenRay(this.camera, rect.left + rect.width / 2, rect.top + rect.height / 2, rect);
+    const { origin, direction } = rc.ray;
+    const state = this.meshState();
+    const ground = pickSurface(state, origin, direction);
+    if (!ground) return null;
+    const world = this.walk.world(), mesh = this.instances.pick(rc);
+    let hit = ground.point;
+    if (mesh && mesh.dist <= Math.hypot(hit.x - origin.x, hit.y - origin.y, hit.z - origin.z) + .05) {
+      const point = rc.ray.at(mesh.dist, new THREE.Vector3());
+      if (world.floorAt(point.x, point.z)?.deck) hit = { x: point.x, y: point.y, z: point.z };
+    }
+    const offset = mapCenterOffset(state.template.width, state.template.height);
+    const roads = roadLookup(state);
+    const bearing = Math.atan2(-direction.x, -direction.z);
+    return trailLanding(hit, { bearing, lens: this.sceneLens, aspect: this.camera.aspect }, world,
+      (x, z) => !!roads(Math.floor(x + offset.x), Math.floor(z + offset.z)));
+  }
+
+  enterTrailPhoto(enter: () => boolean): boolean {
+    return this.enterPhoto(this.trailPhoto(), enter);
+  }
+
+  enterSubjectPhoto(selected: string | undefined, enter: () => boolean): boolean {
+    return this.enterPhoto(this.subjectPhoto(selected), enter);
+  }
+
+  /** Keep the request only during this synchronous store transaction. React
+   * can deliver setSceneView before or after the change handler returns. */
+  private enterPhoto(plan: PhotoLanding | null, enter: () => boolean): boolean {
+    if (!plan) return false;
+    this.requestedPhoto = plan;
+    try {
+      if (!enter()) return false;
+      this.setSceneView('photo');
+      return true;
+    } finally {
+      this.requestedPhoto = undefined;
+    }
+  }
+
+  /** A one-shot query against this map's current geometry. No per-frame camera work. */
+  streetLens(): PreviewCamera | null {
+    if (this.sceneViews?.owns()) return null;
+    const state = this.meshState();
+    return streetLens(this.cam.pose(), this.camera.aspect, (x, z) => surfaceHeightAt(state, x, z), this.walk.world());
+  }
+
+  /** Narrow viewports need more room to keep seven cells across the short side. */
+  fitDetail(lens: PreviewCamera): PreviewCamera {
+    const limit = closestOrbitDistance(lens.fov, this.camera.aspect);
+    return { ...lens, distance: Math.max(lens.distance, limit + .001) };
+  }
+
   /** Shows or hides this scene's canvas, for a paused scene kept under another drawn in its place. */
   setShown(on: boolean): void {
     this.renderer.domElement.style.display = on ? '' : 'none';
+  }
+
+  calibrate(lens: PreviewCamera | null): boolean {
+    return !this.sceneViews?.owns() && this.cam.calibrate(lens);
   }
 
   /** Pose the camera at a CameraAngle without capturing (`SceneCamera.applyCameraAngle`). */
@@ -450,7 +763,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Shows the map in `view`: the free view, or the photo, play or build view (`camera/scene-views.ts`). */
   setSceneView(view: SceneView): void {
     if (view !== 'free') this.sceneViews ??= this.buildSceneViews();
-    this.sceneViews?.setView(view);
+    this.sceneViews?.setView(view, this.requestedPhoto);
   }
 
   /** The walking views' lens, from half to double. */
@@ -502,6 +815,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   private loop = (now: number): void => {
     this.raf = 0;
     if (!this.running || this.contextLost) return;
+    if (this.original.length && !isMotionReduced()) this.streamTime.value = now * .001;
     if (!this.frames.advance(now)) return;
     if (this.sceneViews?.owns()) {
       // The scene views pose the camera themselves; the orbit controls rest until the free view is back.
@@ -531,12 +845,14 @@ export class MapRenderer3D implements ViewSettingsTarget {
       if (step === 'enter-lite') {
         this.lite = true;
         this.instances.requalify();
+        this.walk.stale();
         this.presenter.enterLite();
       }
       if (step) this.onResize();
     }
     this.previousFrameContinuous = this.frames.isOpen;
     if (this.frames.isOpen) this.scheduleFrame();
+    else this.animateWater();
   };
 
   private buildTerrain(state: GridState): void {
@@ -545,6 +861,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
       numbersShown: () => this.passive.numbers, gridUniforms: this.gridUniforms,
     });
     this.roads = new RoadSurfaces3D({
+      clock: this.streamTime,
       scene: this.scene, state: () => this.liveState, hiddenLayers: () => this.hiddenLayers,
       maxAnisotropy: () => this.renderer.capabilities.getMaxAnisotropy(),
       disposed: () => this.disposed, requestRender: this.requestRender,
@@ -650,6 +967,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Remesh every chunk an edit dirtied — called once per rendered frame, so a
    *  multi-command stroke coalesces. Refreshes the frozen shadow map once. */
   private flushTerrainDirty(): void {
+    this.terrain.prepareSteps(this.instances.parkSteps, this.instances.stepRevision);
     const remeshed = [...this.terrain.dirty];
     if (!this.terrain.flush()) return;
     this.arrows.flush(this.meshState(), this.hiddenLayers);
@@ -782,6 +1100,7 @@ export class MapRenderer3D implements ViewSettingsTarget {
   /** Halt the render loop while this view is hidden (the canvas stays alive with the scene's
    *  geometry, textures and programs); resume() restarts it. No-ops after destroy(). */
   pause(): void {
+    this.stopWater();
     this.arrival.land();
     this.frameBudget.reset();
     this.previousFrameContinuous = false;
@@ -859,7 +1178,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
   }
 
   destroy(): void {
-    if (IS_LITE) document.removeEventListener('visibilitychange', this.onVisibility);
+    this.stopWater();
+    this.stopMotionWatch();
+    for (const restore of this.original.splice(0)) restore();
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.disposed = true;
     this.running = false;
     this.arrival.drop();
@@ -878,7 +1200,10 @@ export class MapRenderer3D implements ViewSettingsTarget {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.unwatchContext();
     this.sceneViews?.dispose();
+    this.contacts?.dispose();
     this.cam.dispose();
+    this.assets?.dispose();
+    this.vegetation?.dispose();
     this.instances.dispose();
     this.legend.dispose();
     this.arrows.dispose();

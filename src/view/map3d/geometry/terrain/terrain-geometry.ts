@@ -10,6 +10,7 @@
 import { TerrainType, type GridState, type TerrainCell } from '../../../../core/model/types';
 import { getCell } from '../../../../core/model/grid-model';
 import { mapFrame } from '../../../../core/grid/map-chunks';
+import { bankField } from './bank-field';
 import { groundWaterSurfaces } from './ground-water';
 import { cellCornerWorld, zoneSurface } from '../coords';
 import type { MeshData, TerrainMeshes } from '../types';
@@ -18,20 +19,20 @@ import { bucketSpan } from '../../../../core/grid/buckets';
 import { PLACEMENT_GRID, TERRAIN_GRID } from '../../../../core/game/profile';
 import { sealAlpha } from './terrain-water-faces';
 import { emitMountain, neighborsOf, pushRevealBacking } from './terrain-mountain';
-import { emitWater } from './terrain-water';
+import { emitWater, type FallSheet } from './terrain-water';
 import { emitLand, emitSea } from './terrain-ground';
 
 /** Terrain meshes for one storage bucket (`BUCKET_SIZE` square). Cells read their neighbors
  *  through GridState (never sibling meshes), so a chunk meshes identically
  *  whether built alone or as part of the whole map — the editor rebuilds only
  *  dirty chunks after an edit. Out-of-map chunks are empty. */
-export function buildChunkTerrain(state: GridState, cx: number, cy: number): TerrainMeshes {
+export function buildChunkTerrain(state: GridState, cx: number, cy: number, rounded = false, shaded = rounded, onFall?: Region['onFall']): TerrainMeshes {
   const { width, height } = state.template;
   const { x0, y0, x1, y1 } = bucketSpan(cx, cy, width, height);
   if (cx < 0 || cy < 0 || x0 >= width || y0 >= height) {
     return { solid: emptyMesh(), ground: emptyMesh(), water: emptyMesh(), fall: emptyMesh(), under: emptyMesh() };
   }
-  return buildRegion(state, x0, y0, x1, y1);
+  return buildRegion(state, x0, y0, x1, y1, rounded, shaded, onFall);
 }
 
 /** What every emitter of one region writes into and reads beside the cell. */
@@ -41,6 +42,8 @@ export interface Region {
   riverbed: ReturnType<typeof groundWaterSurfaces>;
   /** Whether water gets the ground under it: off for a ghost, which draws over the ground standing there. */
   beds: boolean;
+  rounded?: boolean;
+  onFall?: (sheet: FallSheet) => void;
   solid: MeshData; ground: MeshData; water: MeshData; fall: MeshData; under: MeshData;
 }
 
@@ -68,8 +71,11 @@ function emitBlocks(r: Region, t: TerrainCell, at: CellAt): void {
   else if (t.type === TerrainType.Water) emitWater(r, t, at);
 }
 
-function buildRegion(state: GridState, rx0: number, ry0: number, rx1: number, ry1: number): TerrainMeshes {
+function buildRegion(state: GridState, rx0: number, ry0: number, rx1: number, ry1: number, rounded: boolean, shaded: boolean, onFall?: Region['onFall']): TerrainMeshes {
   const r = newRegion(state);
+  r.rounded = rounded;
+  r.onFall = onFall;
+  if (shaded) r.solid.uv = [];
   for (let y = ry0; y < ry1; y++) {
     for (let x = rx0; x < rx1; x++) {
       const cell = getCell(state.cells, x, y);
@@ -84,8 +90,13 @@ function buildRegion(state: GridState, rx0: number, ry0: number, rx1: number, ry
       if (t.type === TerrainType.None && !!t.corners && t.corners.some((c) => c !== 'square')) {
         pushRevealBacking(r, t, 0, neighborsOf(state, x, y), at);
       } else emitBlocks(r, t, at);
+      if (r.solid.uv) {
+        const count = r.solid.positions.length / 3;
+        for (let i = r.solid.uv.length / 2; i < count; i++) r.solid.uv.push(t.elevation, 0);
+      }
     }
   }
+  if (shaded) bankField(r);
   return { solid: r.solid, ground: r.ground, water: sealAlpha(r.water), fall: r.fall, under: r.under };
 }
 

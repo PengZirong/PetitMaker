@@ -3,8 +3,8 @@
  * shoreline skirt, a sea cell's surface over its floor, and the sea strips that complete the map
  * frame. No three.js.
  */
-import type { GridState } from '../../../../core/model/types';
-import { GRASS_ZONE, type CellZone } from '../../../../core/game/zones';
+import { TerrainType, type GridState } from '../../../../core/model/types';
+import { GRASS_ZONE, isSandZone, type CellZone } from '../../../../core/game/zones';
 import { rimGrassQuarters } from '../../../../core/model/planet/shore';
 import { getCell } from '../../../../core/model/grid-model';
 import { mapFrame } from '../../../../core/grid/map-chunks';
@@ -13,14 +13,16 @@ import { DEEP_WATER, zoneColor, waterColor } from '../../draw/palette';
 import type { TerrainMeshes } from '../types';
 import { emptyMesh, pushPolyTop, quad } from '../mesh-emit';
 import { PLACEMENT_GRID } from '../../../../core/game/profile';
+import { beachCrest, beachSlope } from './beach';
+import { shoreProfile } from './shore-profile';
 import type { CellAt, Region } from './terrain-geometry';
 
 const SLAB = GROUND_SLAB_Y; // land-slab top height (shared: object placement stands on it)
 const GROUND_BOTTOM = -0.4; // shoreline skirt depth — gives the coast underground body
-const SEA_FLOOR = -0.28;    // opaque deep-sea floor → the sea reads as having volume/thickness
+export const SEA_FLOOR = -0.28;    // opaque deep-sea floor → the sea reads as having volume/thickness
 
 /** Four sea strips complete the reference grid without adding cells to the saved map. */
-export function buildSeaFrame(state: GridState): Pick<TerrainMeshes, 'ground' | 'water'> {
+export function buildSeaFrame(state: GridState, matchGrid = false): Pick<TerrainMeshes, 'ground' | 'water'> {
   const { width, height } = state.template;
   const frame = mapFrame(state.template);
   const ground = emptyMesh(), water = emptyMesh();
@@ -32,7 +34,16 @@ export function buildSeaFrame(state: GridState): Pick<TerrainMeshes, 'ground' | 
   const strip = (x0: number, y0: number, x1: number, y1: number): void => {
     if (x1 <= x0 || y1 <= y0) return;
     const l = x0 + origin.x, r = x1 + origin.x, t = y0 + origin.z, b = y1 + origin.z;
-    quad(water, [[l, SEA_Y, t], [l, SEA_Y, b], [r, SEA_Y, b], [r, SEA_Y, t]], wc);
+    // In preview, avoid T-junctions where one long triangle abuts hundreds
+    // of separately rasterized sea cells. Only split parallel to the seam.
+    const horizontal = y1 === 0 || y0 === height;
+    const across = matchGrid && horizontal ? x1-x0 : 1;
+    const down = matchGrid && !horizontal ? y1-y0 : 1;
+    for (let row = 0; row < down; row++) for (let col = 0; col < across; col++) {
+      const a = l+col, c = across === 1 ? r : a+1;
+      const z = t+row, end = down === 1 ? b : z+1;
+      quad(water, [[a, SEA_Y, z], [a, SEA_Y, end], [c, SEA_Y, end], [c, SEA_Y, z]], wc);
+    }
     quad(ground, [[l, SEA_FLOOR, b], [l, SEA_FLOOR, t], [r, SEA_FLOOR, t], [r, SEA_FLOOR, b]], DEEP_WATER);
   };
   strip(left, top, right, 0);
@@ -46,6 +57,19 @@ export function buildSeaFrame(state: GridState): Pick<TerrainMeshes, 'ground' | 
 function voidAt(state: GridState, nx: number, ny: number): boolean {
   const c = getCell(state.cells, nx, ny);
   return !c || zoneSurface(c.zone) === 'sea';
+}
+
+/** A placement-grid slab spans one quarter of each of four offset columns.
+ *  Omit its buried top only when all four are intact, after the visibility
+ *  clamp. Always keep the skirt and any cuts, fillets and shore geometry. */
+function buriedSlab(state: GridState, x: number, y: number): boolean {
+  for (let row = y; row <= y + 1; row++) {
+    for (let col = x; col <= x + 1; col++) {
+      const t = getCell(state.cells, col, row)?.terrain;
+      if (t?.type !== TerrainType.Mountain || t.elevation < 1 || t.patchOnly || t.corners) return false;
+    }
+  }
+  return true;
 }
 
 /** The land slab of a cell, cut by the riverbed where ground water runs, with an underground skirt
@@ -65,7 +89,10 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
       quad(ground, [[qx0, SLAB, qz0], [qx0, SLAB, qz1], [qx1, SLAB, qz1], [qx1, SLAB, qz0]], grassQuarters & (1 << q) ? gc : zc);
     }
   } else if (!pieces) {
-    quad(ground, [[gx0, SLAB, gz0], [gx0, SLAB, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
+    const buried = r.solid.uv && zone === GRASS_ZONE && buriedSlab(state, x, y);
+    if (!buried && !(r.rounded && r.solid.uv && isSandZone(zone) && beachCrest(r,at))) {
+      quad(ground, [[gx0, SLAB, gz0], [gx0, SLAB, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
+    }
   } else for (const piece of pieces) {
     const wet = piece.y < SLAB;
     const floor = wet ? SEA_FLOOR : SLAB;
@@ -80,16 +107,17 @@ export function emitLand(r: Region, zone: CellZone, at: CellAt): void {
       const right = riverbed.submergedAt(mx + nx, mz + nz), left = riverbed.submergedAt(mx - nx, mz - nz);
       if (left === right) continue;
       const [p, q] = left ? [a, b] : [b, a];
-      quad(ground, [[p[0], floor, p[1]], [q[0], floor, q[1]], [q[0], SLAB, q[1]], [p[0], SLAB, p[1]]], zc);
+      shoreProfile(r, p, q, {bottom: floor, color: zc, sea: false});
     }
   }
   // Underground skirt where land meets the sea (or the map edge): a solid wall down to
   // GROUND_BOTTOM so the shoreline has body and the transition to void hides the edge at grazing
   // camera angles. Only the exposed (void-facing) sides.
-  if (voidAt(state, x - 1, y)) quad(ground, [[gx0, GROUND_BOTTOM, gz1], [gx0, GROUND_BOTTOM, gz0], [gx0, SLAB, gz0], [gx0, SLAB, gz1]], zc);
-  if (voidAt(state, x + 1, y)) quad(ground, [[gx1, GROUND_BOTTOM, gz0], [gx1, GROUND_BOTTOM, gz1], [gx1, SLAB, gz1], [gx1, SLAB, gz0]], zc);
-  if (voidAt(state, x, y - 1)) quad(ground, [[gx0, GROUND_BOTTOM, gz0], [gx1, GROUND_BOTTOM, gz0], [gx1, SLAB, gz0], [gx0, SLAB, gz0]], zc);
-  if (voidAt(state, x, y + 1)) quad(ground, [[gx1, GROUND_BOTTOM, gz1], [gx0, GROUND_BOTTOM, gz1], [gx0, SLAB, gz1], [gx1, SLAB, gz1]], zc);
+  const skirt = {bottom: GROUND_BOTTOM, color: zc, sea: true, cut: !!pieces};
+  if (voidAt(state, x - 1, y)) shoreProfile(r, [gx0, gz0], [gx0, gz1], skirt);
+  if (voidAt(state, x + 1, y)) shoreProfile(r, [gx1, gz1], [gx1, gz0], skirt);
+  if (voidAt(state, x, y - 1)) shoreProfile(r, [gx1, gz0], [gx0, gz0], skirt);
+  if (voidAt(state, x, y + 1)) shoreProfile(r, [gx0, gz1], [gx1, gz1], skirt);
 }
 
 /** Whether (nx, ny) lies outside the map frame. */
@@ -101,6 +129,7 @@ function outsideFrame(frame: Region['frame'], nx: number, ny: number): boolean {
  *  rather than a paper-thin sheet, and translucent walls floor to surface at the map frame. */
 export function emitSea(r: Region, at: CellAt): void {
   const { ground, water, frame } = r;
+  if (r.rounded && r.solid.uv) beachSlope(r, at);
   const { x, y, gx0, gz0 } = at;
   const gx1 = gx0 + 1, gz1 = gz0 + 1;
   const wc = waterColor();

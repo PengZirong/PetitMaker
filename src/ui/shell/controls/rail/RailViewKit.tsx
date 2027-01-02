@@ -1,6 +1,7 @@
 /** The rail's view kit: the 2D/3D switch, the hide toggle, fit, zoom, the turns and the 3D map's view button. */
 import { useEffect, useRef, type Ref } from 'react';
 import { group, RailButton } from './RailButton';
+import { PreviewControls } from './PreviewControls';
 import { mapEdgeAttr } from '../../../chrome/on-map/map-edge';
 import { motion } from 'framer-motion';
 import { helpTargetAttr } from '../../../session/standings/help-targets';
@@ -124,6 +125,7 @@ export function ViewKit({ boxRef, plan, right, hidden, onHide, pose }: {
         gridTemplateColumns: `repeat(${plan.kitFiles}, ${RAIL.button}px)`,
       }}
     >
+      {!hidden && !pictured && sceneStands && <PreviewControls free={sceneView === 'free'} />}
       {/* The drawing marks the 3D view by filling this plate yellow, so the toggle is one button in
           two states rather than a pair of switches. */}
       <RailButton

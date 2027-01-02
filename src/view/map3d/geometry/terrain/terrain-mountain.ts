@@ -15,6 +15,7 @@ import type { MeshData } from '../types';
 import { pushPolyTop, quad } from '../mesh-emit';
 import type { CellAt, Region } from './terrain-geometry';
 import { basinWall, bedUnder, bedY, clearSurface, middleOf, rimFace, stillSide } from './terrain-water-faces';
+import { CAP_RADIUS, poolTurn, POOL_TURN, markLanding, emitPoolBend, roundedCap, type PoolBend } from './rounded-cap';
 import { massTop, recessesBeside } from './ground-top';
 
 /** The top of the ground that hides a wall standing against the cell at (x, y) on its whole width: a
@@ -166,10 +167,13 @@ export const neighborsOf = (state: GridState, x: number, y: number) =>
 /** Strata walls on the side `edge` ((ax, az) to (bx, bz)) of a square column, from the
  *  neighbour's mountain top `nTop` to `top`: one band per layer, so the wedding-cake elevation
  *  reads on the wall. */
-export function emitStrata(solid: MeshData, nTop: number, top: number, edge: readonly [number, number, number, number]): void {
+export function emitStrata(solid: MeshData, nTop: number, top: number, edge: readonly [number, number, number, number],
+  shore?: { waterline: number | undefined }): void {
+  const roll = shore ? CAP_RADIUS : 0;
   const [ax, az, bx, bz] = edge;
   for (let e = nTop + 1; e <= top; e++) {
-    const yb = layerToY(e - 1), yt = layerToY(e);
+    const yb = layerToY(e - 1), yt = layerToY(e) - (e === top ? roll : 0);
+    if (roll && e === nTop + 1) markLanding(solid, layerToY(top), shore?.waterline ?? yb);
     quad(solid, [[ax, yb, az], [bx, yb, bz], [bx, yt, bz], [ax, yt, az]], terrainColor(e));
   }
 }
@@ -194,18 +198,80 @@ function emitJambs(r: Region, at: CellAt, side: readonly [number, number], edge:
 
 /** A square column of solid ground to `top`: its top and per-layer strata walls, exposed-face culled
  *  against the solid ground of each neighbour, and down to the floor of a waterfall's recess beside it. */
-function emitColumn(r: Region, at: CellAt, top: number): void {
+function emitColumn(r: Region, at: CellAt, top: number, patchOnly = false): void {
   const { state, solid } = r;
   const { x, y, x0, z0 } = at;
   const x1 = x0 + 1, z1 = z0 + 1, yTop = layerToY(top);
-  quad(solid, [[x0, yTop, z0], [x0, yTop, z1], [x1, yTop, z1], [x1, yTop, z0]], terrainColor(top));
   const sides: readonly (readonly [number, number, Pt, Pt])[] = [
     [-1, 0, [x0, z1], [x0, z0]], [1, 0, [x1, z0], [x1, z1]], [0, -1, [x0, z0], [x1, z0]], [0, 1, [x1, z1], [x0, z1]],
   ];
+  if (!r.rounded) quad(solid, [[x0, yTop, z0], [x0, yTop, z1], [x1, yTop, z1], [x1, yTop, z0]], terrainColor(top));
+  const exposed: boolean[] | null = r.rounded ? [] : null;
+  // A rounded vertical corner needs a continuous landing. Preserve the full upright wall
+  // next to cuts, uneven steps, water and waterfall jambs.
+  const landing = (dx: number, dy: number): number => {
+    const cell = getCell(state.cells, x + dx, y + dy);
+    if (!cell) return -1;
+    const t = cell.terrain;
+    if (!t) return 0;
+    if (t.type !== TerrainType.Mountain || t.patchOnly || t.corners?.some(c => c !== 'square')) return -1;
+    return t.elevation;
+  };
+  const convex = (dx: number, dy: number): number => {
+    const floor = landing(dx, 0);
+    return floor >= 0 && floor < top && landing(0, dy) === floor && landing(dx, dy) === floor ? floor : -1;
+  };
+  const round = r.rounded ? [convex(-1, -1), convex(-1, 1), convex(1, 1), convex(1, -1)] : [];
+  let bends: PoolBend[] | undefined;
+  let turns: boolean[] | undefined;
+  const wallEnd = ([px, pz]: Pt, [qx, qz]: Pt, dx: number, dy: number, bank: boolean): Pt => {
+    const i = px === x0 ? (pz === z0 ? 0 : 1) : (pz === z0 ? 3 : 2);
+    if (bank && solid.uv && !patchOnly) {
+      if (poolTurn(r,x,y,[px===x0 ? -1 : 1,pz===z0 ? -1 : 1],top)) {
+        (turns ??= [])[i] = true;
+        return [px + POOL_TURN*(qx-px), pz + POOL_TURN*(qz-pz)];
+      }
+      // Three uncut banks at the pool's own tier. The second bank
+      // checks the same four cells, including the dry diagonal.
+      const tx = qx - px, tz = qz - pz;
+      if (landing(-tx, -tz) === top && landing(dx-tx, dy-tz) === top) {
+        const bend = emitPoolBend(r, top, [px, pz], [dx, dy], [tx, tz]);
+        (bends ??= [])[i] = bend;
+        return [px + bend.shift[0], pz + bend.shift[1]];
+      }
+    }
+    const d = round[i]! >= 0 ? CAP_RADIUS : 0;
+    return [px + d * (qx - px), pz + d * (qz - pz)];
+  };
   for (const [dx, dy, p1, p2] of sides) {
-    emitStrata(solid, massTop(state, x + dx, y + dy), top, [p1[0], p1[1], p2[0], p2[1]]);
+    const neighbor = massTop(state, x + dx, y + dy);
+    exposed?.push(neighbor < top);
+    // A pool dug into the same tier leaves only a quarter cell of dry
+    // wall. Carry its actual surface in the landing slot. A partial cut
+    // may expose a different height on each half, so keep it unchanged.
+    const beside = r.rounded && neighbor === top - 1 ? getCell(state.cells, x + dx, y + dy)?.terrain : null;
+    const waterline = beside?.type === TerrainType.Water && beside.elevation === top &&
+      !beside.patchOnly && !beside.corners?.some(c => c !== 'square') ? waterSurfaceY(top) : undefined;
+    const a = r.rounded ? wallEnd(p1, p2, dx, dy, waterline !== undefined) : p1;
+    const b = r.rounded ? wallEnd(p2, p1, dx, dy, waterline !== undefined) : p2;
+    emitStrata(solid, neighbor, top, [a[0], a[1], b[0], b[1]], r.rounded ? { waterline } : undefined);
     emitJambs(r, at, [dx, dy], [p1, p2], top);
   }
+  if (!exposed) return;
+  if (!exposed.some(Boolean)) {
+    quad(solid, [[x0, yTop, z0], [x0, yTop, z1], [x1, yTop, z1], [x1, yTop, z0]], terrainColor(top));
+    return;
+  }
+  const seal = (dx: number, dy: number): boolean => {
+    const sideX = exposed[dx < 0 ? 0 : 1], sideY = exposed[dy < 0 ? 2 : 3];
+    if (sideX === sideY) return false;
+    const other = getCell(state.cells, x + (sideX ? 0 : dx), y + (sideY ? 0 : dy))?.terrain;
+    return other?.type !== TerrainType.Mountain || other.elevation !== top ||
+      !!other.corners?.some(c => c !== 'square') || massTop(state, x + dx, y + dy) >= top;
+  };
+  roundedCap(solid, [x0, yTop, z0], terrainColor(top), {
+    exposed, seal: [seal(-1, -1), seal(-1, 1), seal(1, 1), seal(1, -1)], round, bends, pool: turns && { r, tier: top, turns },
+  });
 }
 
 /** A mountain column. A Γ patch renders at its fillet tier (its structural top is its lower base). */
@@ -218,7 +284,7 @@ export function emitMountain(r: Region, t: TerrainCell, at: CellAt): void {
 
   if (!trimmed) {
     // Fast path (square cells, the majority).
-    emitColumn(r, at, top);
+    emitColumn(r, at, top, t.patchOnly);
     return;
   }
 

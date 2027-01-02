@@ -133,6 +133,10 @@ interface ObjectInstancesHost {
 
 export class ObjectLayer3D {
   readonly groups = new Map<string, InstanceGroup>();
+  /** Track only standing flights. Pending sidecars must not expose a depression. */
+  readonly parkSteps = new Map<string, PlacedObject>();
+  stepRevision = 0;
+
   private slots = new InstanceSlots();
   private instanced: THREE.InstancedMesh[] = [];
   private roadIds = new Set<string>();
@@ -172,10 +176,18 @@ export class ObjectLayer3D {
       }
       return isRoad;
     }
+    this.stand(obj);
+    return isRoad;
+  }
+
+  private stand(obj: PlacedObject): void {
+    if (obj.catalogId === 'ramp-park-steps') {
+      this.parkSteps.set(obj.id,obj);
+      this.stepRevision++;
+    }
     // A trimmed road has none: the road-trim pass meshes it.
     const state = this.host.state();
     for (const drawn of objectSlotInstances(state, obj)) this.place(drawn.slotId, objectElevation(state, obj), drawn);
-    return isRoad;
   }
 
   /** Starts fetching the models of objects a paused scene will instance when it resumes. */
@@ -202,8 +214,7 @@ export class ObjectLayer3D {
     for (const [id, obj] of this.waiting) {
       if (missingModels([obj.catalogId]).length > 0) continue;
       this.waiting.delete(id);
-      const state = this.host.state();
-      for (const drawn of objectSlotInstances(state, obj)) this.place(drawn.slotId, objectElevation(state, obj), drawn);
+      this.stand(obj);
       placed = true;
     }
     if (placed) this.host.modelsArrived();
@@ -212,6 +223,7 @@ export class ObjectLayer3D {
   /** Frees one object's instance slots, keeping each group dense (the group's last instance moves
    *  into the hole). Returns true for roads. */
   remove(id: string): boolean {
+    if (this.parkSteps.delete(id)) this.stepRevision++;
     const isRoad = this.roadIds.delete(id);
     this.waiting.delete(id);
     this.fences.delete(id);
@@ -298,6 +310,8 @@ export class ObjectLayer3D {
     for (const group of this.groups.values()) group.mesh.count = 0;
     this.slots = new InstanceSlots();
     this.roadIds.clear();
+    this.parkSteps.clear();
+    this.stepRevision++;
     this.elevations.clear();
     this.waiting.clear();
     this.fences.clear();

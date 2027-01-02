@@ -3,6 +3,10 @@
  * in-app multisampled target and a fullscreen copy pass presents the resolved frame. Light graphics
  * draw straight to the canvas.
  */
+import { Backdrop } from '../atmosphere/backdrop';
+import { SunTiles } from '../lighting/sun-tiles';
+import { Finish } from '../postprocessing/finish';
+import type { RenderProfile } from '../../../state/display/render-profile';
 import * as THREE from 'three';
 import { USES_LIGHT_PICTURE } from '../../../platform/build/edition';
 import { maxRenderScale } from '../../../platform/device/device-quality';
@@ -16,6 +20,16 @@ export class Presenter {
   // fullscreen copy pass presents the resolved frame (see the renderer options
   // comment for why the canvas must stay single-sample).
   private msaaTarget: THREE.WebGLRenderTarget | null = null;
+  private finish?: Finish;
+  private backdrop?: Backdrop;
+  private sunTiles?: SunTiles;
+  private preview = false;
+  invalidateSun(): void { this.sunTiles?.invalidate(); }
+  setProfile(profile?: RenderProfile): void {
+    this.preview = !!profile;
+    if (!profile) this.sunTiles?.rest();
+    this.finish?.configure(profile);
+  }
   private copyScene: THREE.Scene | null = null;
   private readonly copyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly disposables: { dispose(): void }[] = [];
@@ -68,14 +82,28 @@ export class Presenter {
   }
 
   /** Draws one frame: the scene into the MSAA target, then the resolved copy to the canvas. */
-  present(scene: THREE.Scene, camera: THREE.Camera): void {
-    if (this.msaaTarget && this.copyScene) {
+  present(scene: THREE.Scene, camera: THREE.Camera, sun: THREE.DirectionalLight): void {
+    if (this.msaaTarget && this.copyScene && this.backdrop) {
+      if (this.preview && this.sunTiles) {
+        const { map, mapSize } = sun.shadow;
+        this.sunTiles.prepare(sun.castShadow && map?.width === mapSize.x && map.height === mapSize.y ? map : null);
+      }
+      this.finish?.frame(camera, this.renderer.domElement);
       this.renderer.setRenderTarget(this.msaaTarget);
-      this.renderer.render(scene, camera);
+      this.backdrop.draw(this.renderer, scene, camera);
       this.frameCalls = this.renderer.info.render.calls;
       this.frameTriangles = this.renderer.info.render.triangles;
       this.renderer.setRenderTarget(null);
-      this.renderer.render(this.copyScene, this.copyCam);
+      // The private opaque plane covers the entire canvas, never samples
+      // destination colour or depth, and has no discard. Only skip the
+      // canvas clear, never the MSAA scene or a shadow or selection pass.
+      const clear = this.renderer.autoClear;
+      if (this.preview) this.renderer.autoClear = false;
+      try {
+        this.renderer.render(this.copyScene, this.copyCam);
+      } finally {
+        this.renderer.autoClear = clear;
+      }
     } else {
       this.renderer.render(scene, camera);
       this.frameCalls = this.renderer.info.render.calls;
@@ -83,23 +111,14 @@ export class Presenter {
     }
   }
 
-  /** Render the scene once with the shadow pass switched off, so three has set the light state up
-   *  before the shadow map is ever baked.
-   *
-   *  `WebGLRenderer.render` runs `shadowMap.render` before `setupLights`, and a render state's light
-   *  arrays start empty, so a scene's first render keys every depth program with zero lights, counts
-   *  no later frame repeats. The programs are byte-identical but cached under keys nothing asks for
-   *  again, so the next bake, the user's first edit on a frozen map, links the whole set a second
-   *  time (over a second of driver link on a software rasterizer).
-   *
-   *  Offscreen: it draws into the target the next frame overwrites and skips the copy pass. Only the
-   *  profile with shadows pays for it (lite has neither shadows nor the MSAA target). */
+  /** Three r169 bakes shadows before setting up lights on its first render. Seed the
+   *  scene's light counts so the first depth programs also match later shadow bakes.
+   *  compile() gathers lights from its target but only compiles materials from its
+   *  first argument. An empty object avoids a throwaway full-size MSAA frame as well
+   *  as compiling materials from hidden groups or uploading off-camera geometry. */
   primeLightState(scene: THREE.Scene, camera: THREE.Camera): void {
     if (!this.renderer.shadowMap.enabled || !this.msaaTarget) return;
-    this.renderer.shadowMap.needsUpdate = false;
-    this.renderer.setRenderTarget(this.msaaTarget);
-    this.renderer.render(scene, camera);
-    this.renderer.setRenderTarget(null);
+    this.renderer.compile(new THREE.Object3D(), camera, scene);
   }
 
   /** Follows the container's css size; the pixel ratio is re-read, since page zoom moves it. */
@@ -118,6 +137,7 @@ export class Presenter {
    *  screen they are hundreds of megabytes of graphics memory, held for a view nobody sees. The
    *  target itself stays, and the next frame drawn into it allocates them again. */
   rest(): void {
+    this.sunTiles?.rest();
     this.msaaTarget?.dispose();
     // A context that draws no further frame would hold the deletions, this one's and the caller's
     // before it, in its command queue until its next draw.
@@ -135,7 +155,9 @@ export class Presenter {
   /** Drops the shadow maps and the multisampled target for the lite profile. */
   enterLite(): void {
     this.renderer.shadowMap.enabled = false;
+    this.sunTiles?.rest();
     this.msaaTarget?.dispose();
+    this.finish = undefined;
     this.msaaTarget = null;
     this.copyScene = null;
   }
@@ -160,10 +182,18 @@ export class Presenter {
     const size = this.targetSize(w, h);
     this.msaaTarget = new THREE.WebGLRenderTarget(size.w, size.h, {
       samples: USES_LIGHT_PICTURE ? 2 : 4,
+      resolveDepthBuffer: false, // Finish enables this only for passes that read depth.
       type: half ? THREE.HalfFloatType : THREE.UnsignedByteType,
     });
     const quadGeo = new THREE.PlaneGeometry(2, 2);
     const copyMat = new THREE.MeshBasicMaterial({ map: this.msaaTarget.texture, depthTest: false, depthWrite: false, toneMapped: false });
+    if (half) {
+      this.sunTiles = new SunTiles(this.renderer, quadGeo, this.copyCam);
+      this.disposables.push(this.sunTiles);
+    }
+    this.backdrop = new Backdrop(quadGeo);
+    this.disposables.push(this.backdrop);
+    this.finish = new Finish(this.msaaTarget, copyMat);
     this.copyScene = new THREE.Scene();
     this.copyScene.add(new THREE.Mesh(quadGeo, copyMat));
     this.disposables.push(quadGeo, copyMat, this.msaaTarget);
