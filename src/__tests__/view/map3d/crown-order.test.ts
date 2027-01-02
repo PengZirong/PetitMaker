@@ -94,6 +94,13 @@ it('rechecks eligibility even when a stationary camera and unchanged slots could
     front.material[key] = prior;
     expect(draw(),key).toEqual(active);
   }
+  // Camera layers can change without touching camera matrices or slots.
+  front.mesh.layers.set(1);
+  expect(draw()).toEqual([-2,-2]);
+  camera.layers.enable(1);
+  expect(draw()).toEqual(active);
+  front.mesh.layers.set(0);
+  camera.layers.disable(1);
   front.mesh.visible = false;
   expect(draw()).toEqual([-2,-2]);
   front.mesh.visible = true;

@@ -189,7 +189,7 @@ class ModelBatch {
   crownCover(camera: THREE.PerspectiveCamera, clip: THREE.Matrix4): CrownCover | undefined {
     const { mesh, spheres } = this, { material } = mesh;
     if (!this.trees || !spheres || this.prefix < 8 || mesh.renderOrder !== -2 ||
-        Array.isArray(material) || !material.userData.solidCrown || !material.visible ||
+        !mesh.layers.test(camera.layers) || Array.isArray(material) || !material.userData.solidCrown || !material.visible ||
         !material.depthTest || !material.depthWrite || !material.colorWrite) return;
     if (this.cover?.material === material.id) return this.cover;
     const depths = new Float32Array(cols * rows).fill(Infinity);
