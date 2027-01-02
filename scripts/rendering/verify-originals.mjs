@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import {checkCrownStreams,crownProof95} from './verify-crown95.mjs'
+import {checkWakeStreams107} from './verify-wake-streams107.mjs'
 import {verifyGrove97} from './verify-grove97.mjs'
 import { join } from 'node:path'
 
@@ -129,7 +130,7 @@ export function verifyOriginals(root,n,bytes=readFileSync){
   for(const [i,r] of rounds.entries())if(pins[r])assert.equal(versions[i],pins[r])
   const checks=[],totals={views:0,classicMatches:0,sourceStages:0,groups:0,treeStreams:0,lightingBindings:0,roadBatches:0}
   const crown=rounds.includes(95)?crownProof95(bytes(join(root,'crown.json'))):null
-  const perScene={},grove={}
+  const perScene={},grove={},wakeStreams={}
   for(const key of scenes){
     const board=read('audit-board'+n+'/'+key)
     assert.equal(board.key,key)
@@ -138,6 +139,11 @@ export function verifyOriginals(root,n,bytes=readFileSync){
     const paving=read('audit'+(n-1)+'/'+key+'-medium-classic-roads')
     const [prior,current]=rounds.map((r,i)=>{
       const source=read('trials'+r+'/source/'+key+'-sources')
+      if(r>=107){
+        const verified=checkWakeStreams107(source)
+        if(wakeStreams[key])assert.deepEqual(verified,wakeStreams[key])
+        wakeStreams[key]=verified
+      }
       if(crown)checkCrownStreams(source,crown,r===95)
       if(hasGrove(r)){
         const checked=verifyGrove97(source,paving.transforms)
@@ -207,5 +213,5 @@ export function verifyOriginals(root,n,bytes=readFileSync){
   const baseline=digest(JSON.stringify(checks))
   assert.equal(baseline,'236bec24df681cf8520a136d857d218a813bc022879c0c40b84787f4dece8125',
     'R51 cameras and pixels or the approved R92 asset bindings changed')
-  return {original,versions,baseline,...totals,perScene,...(rounds.some(hasGrove)?{grove}:{})}
+  return {original,versions,baseline,...totals,perScene,...(n>=107?{wakeStreams}:{}),...(rounds.some(hasGrove)?{grove}:{})}
 }

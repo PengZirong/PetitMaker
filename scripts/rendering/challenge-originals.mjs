@@ -105,4 +105,20 @@ if(n>=97&&n<=latestReview){
     })
   }
 }
+if(n>=107&&n<=latestReview){
+  for(const [name,edit] of Object.entries({
+    bytes:g=>{g.attributes.aWake.sha256='0'.repeat(64)},
+    normalization:g=>{g.attributes.aWake.normalized=false},
+    missing:g=>{delete g.attributes.aWake},
+    original:g=>{g.attributes.aFlow.sha256='f'.repeat(64)},
+  })){
+    challenge('wake '+name,sources,record=>{
+      const hq=record.surfaces[2]
+      const mesh=Object.values(hq.geometries).find(g=>g.attributes.aWake)
+      edit(mesh)
+      const {attributes,groups,range}=mesh
+      mesh.sha256=createHash('sha256').update(JSON.stringify({attributes,groups,range})).digest('hex')
+    })
+  }
+}
 console.log(JSON.stringify({versions:original.versions,rejected}))

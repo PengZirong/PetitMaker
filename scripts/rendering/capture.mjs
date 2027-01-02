@@ -82,7 +82,10 @@ const sha=trailPass&&process.env.TRAIL_RENDERER_ROOT
  ?execFileSync('git',['rev-parse','HEAD'],{cwd:process.env.TRAIL_RENDERER_ROOT,encoding:'utf8'}).trim():scriptSha
 mkdirSync(out,{recursive:true})
 // A video pass can be restricted to one view in a longer stills run.
-const auditTiles=process.env.CHECK_SUN_TILES==='1'?(await import('./audit-sun-tiles.mjs')).default:null
+const auditColumns=process.env.CHECK_SUN_COLUMNS107==='1'
+if(auditColumns && process.env.CHECK_SUN_TILES==='1')throw Error('Select one solar cache layout per probe')
+const auditTiles=auditColumns?(await import('./audit-sun-columns107.mjs')).default
+ :process.env.CHECK_SUN_TILES==='1'?(await import('./audit-sun-tiles.mjs')).default:null
 if(auditTiles && process.env.CHECK_SOURCE!=='1')throw Error('Run shadow verification in the separate source pass')
 const inspectSource=process.env.CHECK_SOURCE==='1'?(await import('./audit-source-surfaces.mjs')).default:null
 if(inspectSource && (views!=='medium'||process.env.MODES!=='classic,hq'||process.env.INTERLEAVE||process.env.VIDEO_SECONDS))
@@ -587,6 +590,37 @@ for(const map of maps){
    writeFileSync(base+'-'+name+'.json',JSON.stringify(value,null,2))
    console.log(name,'passed')
  })
+ // Outside the steady-state paired benchmark. Trigger the editor's real
+ // shadow invalidation, then fence each frame including conversion and reuse.
+ if(process.env.RECAST_TEN==='1'){
+   if(mode!=='hq'||view!=='medium'||process.env.INTERLEAVE)throw Error('Run recast timing separately')
+   const result=await page.evaluate(()=>{
+     const s=liveScene(),r=s.renderer,g=r.getContext(),tiles=s.presenter.sunTiles
+     const active=()=>tiles.uniforms.uTilesReady.value
+     if(!tiles.map||!active()||s.streamTime.value!==2||s.lite||s.terrain.dirty.size)
+       throw Error('Recast probe needs a settled paused full-quality frame')
+     const pixel=new Uint8Array(4)
+     const sync=()=>g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,pixel)
+     sync()
+     s.recastShadows()
+     if(active()||!r.shadowMap.needsUpdate)throw Error('Cached shadow remained bound')
+     const samples=[]
+     for(let i=0;i<10;i++){
+       const t=performance.now()
+       s.renderFrame()
+       sync()
+       const ms=performance.now()-t
+       if(active()!==(i>0)||g.isContextLost()||g.getError()!==g.NO_ERROR||s.streamTime.value!==2)
+         throw Error('Unexpected buffer state '+i)
+       samples.push({ms,active:active(),calls:s.presenter.frameCalls,triangles:s.presenter.frameTriangles})
+     }
+     return {samples,size:[tiles.map.width,tiles.map.height],last:r.domElement.toDataURL()}
+   })
+   const {last,...timing}=result
+   if(last!==png)throw Error('Recast changed the final image')
+   writeFileSync(base+'-recast.json',JSON.stringify({sha,map,view,mode,...timing,identical:true},null,2))
+   console.log('RECAST',map,timing.samples.map(s=>s.ms.toFixed(1)).join(' '))
+ }
  if(process.env.INTERLEAVE==='1'){
    // Allow a controller to rotate warmed, independently served versions.
    // The handoff and all IPC occur outside the measured interval.
@@ -689,11 +723,13 @@ for(const map of maps){
      const released=await page.evaluate(auditTiles,{phase:'restored'})
      writeFileSync(out+'/'+map+'-tiles.json',JSON.stringify({sha,map,tiles,released}))
      console.log('SUN_TILES',map,tiles.errors,released.errors)
+     if(auditColumns && (tiles.errors.length || released.errors.length))process.exitCode=1
    }
    const before=readFileSync(out+'/'+map+'-medium-classic.png')
    const identical=before.equals(Buffer.from(archive.split(',')[1],'base64'))
    writeFileSync(out+'/'+map+'-sources.json',JSON.stringify({sha,map,view,surfaces,identical}))
    console.log('SOURCES',map,identical,surfaces.map(s=>[s.phase,s.errors.length,s.review.length]))
+   if(auditColumns && (!identical || surfaces.some(s=>s.errors.length)))process.exitCode=1
  }
  if(trailPass){
    const {capturePhoto}=await import('./audit-photo.mjs')

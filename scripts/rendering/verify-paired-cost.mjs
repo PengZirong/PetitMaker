@@ -52,7 +52,7 @@ export function checkPairs(root, n, selection, {count, reverse=false, trial, con
     assert.deepEqual(launch,reverse?[...runs].reverse():runs)
     assert.equal(series.length,2)
     assert.equal(intervals.length,2)
-    const first=reverse?read(join(directory,key)):null
+    const first=reverse?read(join(trial?folder:'',directory,key)):null
     if(first)assert.deepEqual(first.sha,sha)
     const start=first?1-runs.indexOf(first.order[0]):index%2
     assert.deepEqual(order,Array.from({length:count},(_,j)=>[(j+start)%2,1-(j+start)%2].map(k=>runs[k])).flat())
