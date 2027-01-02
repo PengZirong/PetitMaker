@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## R107 池畔和栈桥的四帧水面
+
+[瀑布落点](../../artifacts/PetitMaker-R107-wake.png)保留两版从 2 秒至 2.75 秒的原尺寸裁片。[庭院和果园](../../artifacts/PetitMaker-R107-lens.html)提供三处步行构图的滑动对照。 [逐景对照与复算](review-107.md)
+
 ## R106 树冠侧光与铺装对照
 
 [树冠局部](../../artifacts/PetitMaker-R106-canopy.png)展示异图实机与三版原尺寸裁片。[试拍图](../../artifacts/PetitMaker-R106-trials.png)单列两个未采用的方案。[滑动对照](../../artifacts/PetitMaker-R106-lens.html)保留庭院对照区与两处果园视角。 [逐景对照与复算](review-106.md)
