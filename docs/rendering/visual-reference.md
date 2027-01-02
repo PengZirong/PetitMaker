@@ -1,5 +1,9 @@
 # 星布谷地公开画面与测量
 
+## R110 受光原图对照
+
+[两项独立试验](../../artifacts/PetitMaker-R110-sun.png)与合并后的编辑器拍摄均采用原机位。[庭院和果园](../../artifacts/PetitMaker-R110-lens.html)提供三个附加机位。 [逐景对照与复算](review-110.md)
+
 ## R109 原尺寸树冠对照
 
 [五组裁片](../../artifacts/PetitMaker-R109-leaves.png)对比 R108、两个单独的调光试验和 R109。每格取自完整档 1280 × 720 编辑器原图。[庭院和果园](../../artifacts/PetitMaker-R109-lens.html)提供三个附加机位。 [逐景对照与复算](review-109.md)
