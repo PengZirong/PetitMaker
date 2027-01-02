@@ -245,77 +245,6 @@ it('splits sky-facing caps at the same openings as the skirts without reversing 
   }
 });
 
-// Scalar equivalent of the shader's paired side lobes and height culling.
-function nearestFan(p: THREE.Vector3, ginkgo: boolean) {
-  const x = p.x, z = p.z/.95, y = p.y;
-  const r2 = x*x+z*z;
-  if (ginkgo) {
-    return Math.min(r2/.83**2+((y-1.10)/.255)**2,
-      r2/.70**2+((y-1.44)/.255)**2, r2/.465**2+((y-1.76)/.255)**2);
-  }
-  const pair = (a: number,b: number,h: number) =>
-    (r2+a*a+b*b-2*Math.abs(x*a+z*b))/.465**2+((y-h)/.355)**2;
-  let q = 1.32;
-  if (y < 1.75) q = Math.min(pair(.144,.3945/.95,1.27),pair(.3945,-.144/.95,1.34));
-  if (y > 1.15) {
-    q = Math.min(q, ((x+.04)**2+z*z)/.445**2+((y-1.81)/.38)**2,
-      ((x-.07)**2+(z+.15/.95)**2)/.515**2+((y-1.55)/.34)**2);
-  }
-  return q;
-}
-
-it.each(['full','lite'] as const)('isolates the %s shell contact to authored fans and their domes', async quality => {
-  const trees = modeledIds().filter(id => id.startsWith('tree-'));
-  await loadModels(trees);
-  const targets = new Set([...ids,'tree-peach']);
-  const swatch = new THREE.Color();
-  for (const id of trees) {
-    const spec = getSpec(id)!;
-    const g = catalogTree(modelGeometry(id,quality)!,id);
-    const pos = g.getAttribute('position'), flex = g.getAttribute('aFlex');
-    const paint = g.getAttribute('aLeafPaint'), light = g.getAttribute('aTreeLight'), color = g.getAttribute('color');
-    const fans = new Set(spec.parts.filter(p => p.shape === 'petal').map(p => new THREE.Color(p.color).getHex()));
-    const shells = spec.parts.filter(p => p.shape === 'sphere' && fans.has(new THREE.Color(p.color).getHex()));
-    const ginkgo = id === 'tree-ginkgo';
-    if (targets.has(id)) {
-      expect(shells.every(p => !p.rotX && !p.rotY && !p.rotZ && !p.fullOnly),id).toBe(true);
-      expect(spec.fitToFootprint,id).toBeFalsy();
-      expect(shells.length,id).toBe(ginkgo ? 3 : 6);
-      expect(g.boundingBox!.min.y,id).toBeCloseTo(0,6);
-      expect(spec.heightScale,id).not.toBe('vertical');
-      expect(Math.max(...shells.map(p => p.pos[1]+p.size[1])),id).toBeCloseTo(ginkgo ? 2.015 : 2.19,6);
-    }
-    let error = 0, wrong = 0, inside = 0, outside = 0, surface = 0;
-    const point = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      const family = paint.getY(i);
-      const pink = paint.getX(i) > 1.16 && light.getY(i) > .5 && color.getX(i) < .86;
-      const fruit = family < -1.5 && color.getY(i) < color.getX(i);
-      const enabled = !light.getZ(i) && paint.getZ(i) > 0 && !fruit && (family < -.5 || pink);
-      const rgb = swatch.setRGB(color.getX(i),color.getY(i),color.getZ(i)).getHex();
-      if (enabled !== (targets.has(id) && fans.has(rgb))) wrong++;
-      if (!enabled) continue;
-      const scale = (family === -1 ? 2.015 : 2.19)*Math.sqrt(flex.getX(i)/.092)/Math.max(.01,pos.getY(i));
-      point.fromBufferAttribute(pos,i).multiplyScalar(scale);
-      // Independent evaluation from the model centres, in authored units.
-      let shell2 = Infinity;
-      for (const {pos:[x,y,z],size:[w,h,d]} of shells) {
-        shell2 = Math.min(shell2,4*(((point.x-x)/w)**2+((point.y-y-h/2)/h)**2+((point.z-z)/d)**2));
-      }
-      const reduced = nearestFan(point,family === -1);
-      // The distance above 1.32 is immaterial to either light ramp.
-      error = Math.max(error,Math.abs(Math.min(1.32,reduced)-Math.min(1.32,shell2)));
-      if (shell2 < .74) inside++;
-      if (shell2 > 1.32) outside++;
-      if (Math.abs(shell2-1) < .00001) surface++;
-    }
-    expect(error,id).toBeLessThan(1e-6);
-    expect(wrong,id).toBe(0);
-    if (targets.has(id)) expect(Math.min(inside,outside,surface),id).toBeGreaterThan(0);
-    g.dispose();
-  }
-});
-
 it('keeps relief local to the dry-day catalogue pass and the original three texture taps', async () => {
   await loadModels(ids);
   const stock = new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,side:THREE.DoubleSide});
@@ -337,35 +266,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v53-/);
-    expect(v).toContain('vec2 xz = p.xz / vec2(1.,.95);');
-    expect(v).toContain('const vec3 radius = vec3(.83,.70,.465);');
-    expect(v).toContain('vec3 dy = (p.y-vec3(1.10,1.44,1.76))/.255;');
-    expect(v).toContain('if (p.y < 1.75)');
-    expect(v).toContain('vec2(.144,.3945/.95)');
-    expect(v).toContain('vec2(.3945,-.144/.95)');
-    expect(v).toContain('2.*abs(vec2(dot(xz,a),dot(xz,b)))');
-    expect(v).toContain('vec2 dy = (p.y-vec2(1.27,1.34))/.355;');
-    expect(v).toContain('if (p.y > 1.15)');
-    expect(v).toContain('vec2 a = xz-vec2(-.04,0.);');
-    expect(v).toContain('vec2 b = xz-vec2(.07,-.15/.95);');
-    expect(v).toContain('const vec2 radius = vec2(.445,.515);');
-    expect(v).toContain('vec2 dy = (p.y-vec2(1.81,1.55))/vec2(.38,.34);');
-    const contact = v.indexOf('float shell2 = fanEnvelope2(localPoint,ginkgo);');
-    expect(contact).toBeGreaterThan(v.indexOf('if (uCrownSun.y > 0.)'));
-    expect(v.slice(v.indexOf('float stem = sqrt('),contact)).toContain('if (vTreeLight.z > .5)');
-    expect(v).toContain('bool flowerFan = aLeafPaint.x > 1.16 && vTreeLight.y > .5 && color.r < .86;');
-    expect(v).toContain('if (vLeafPaint.z > 0. && (aLeafPaint.y < -.5 || flowerFan))');
-    const single = v.lastIndexOf('#if NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0',contact);
-    expect(single).toBeGreaterThan(v.indexOf('if (uCrownSun.y > 0.)'));
-    expect(v.slice(single,contact)).toContain('if (uSnowDust == 0.)');
-    expect(v.slice(single,contact)).toContain('(ginkgo ? 2.015 : 2.19)*stem/max(.01,position.y)');
-    expect(v).toContain('float seat = 1.-smoothstep(.74,1.,shell2);');
-    expect(v).toContain('float lip = smoothstep(1.02,1.32,shell2);');
-    expect(v).toContain('vTreeLight.x += .42*lip*(1.-vTreeLight.x);');
-    expect(v).toContain('vTreeLight.x *= 1.-.45*seat;');
-    expect(v).toContain('vBranch.w *= 1.-.38*seat;');
-    expect(f).not.toContain('fanEnvelope2');
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v52-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));

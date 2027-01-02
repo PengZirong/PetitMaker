@@ -65,44 +65,6 @@ function broadleafOnly(geometry: THREE.BufferGeometry): boolean {
   return true;
 }
 
-// Squared distance in radii to the nearest authored crown, in model
-// coordinates. All nine ellipsoids share the same depth/width ratio.
-// Keep the cached tree streams identical across lighting conditions.
-const fanEnvelope = /* glsl */ `
-  float fanEnvelope2(vec3 p, bool ginkgo) {
-    vec2 xz = p.xz / vec2(1.,.95);
-    float r2 = dot(xz,xz);
-    if (ginkgo) {
-      const vec3 radius = vec3(.83,.70,.465);
-      vec3 dy = (p.y-vec3(1.10,1.44,1.76))/.255;
-      vec3 q = r2/(radius*radius) + dy*dy;
-      return min(q.x,min(q.y,q.z));
-    }
-    // At q >= 1.32 the exposed tip response has saturated. Cull the
-    // lower and upper groups by their vertical extent at that radius.
-    float nearest = 1.32;
-    if (p.y < 1.75) {
-      // The four side lobes come in opposite pairs. For centres +/-c
-      // the nearer horizontal distance is r² + |c|² - 2 |xz dot c|.
-      const vec2 a = vec2(.144,.3945/.95);
-      const vec2 b = vec2(.3945,-.144/.95);
-      vec2 d2 = r2 + vec2(dot(a,a),dot(b,b)) - 2.*abs(vec2(dot(xz,a),dot(xz,b)));
-      vec2 dy = (p.y-vec2(1.27,1.34))/.355;
-      vec2 q = d2/(.465*.465) + dy*dy;
-      nearest = min(q.x,q.y);
-    }
-    if (p.y > 1.15) {
-      vec2 a = xz-vec2(-.04,0.);
-      vec2 b = xz-vec2(.07,-.15/.95);
-      const vec2 radius = vec2(.445,.515);
-      vec2 dy = (p.y-vec2(1.81,1.55))/vec2(.38,.34);
-      vec2 q = vec2(dot(a,a),dot(b,b))/(radius*radius) + dy*dy;
-      nearest = min(nearest,min(q.x,q.y));
-    }
-    return nearest;
-  }
-`;
-
 const relief = (broadleaf: boolean) => /* glsl */ `
   ${broadleaf ? /* glsl */ `
   vec3 vPlanes = vRelief.xyz;
@@ -225,7 +187,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 53 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 52 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -260,7 +222,6 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
       uniform float uPlantTime;
       uniform float uWind;
       uniform vec3 uMeadowFocus;
-      ${catalog ? fanEnvelope : ''}
     `).replace('#include <beginnormal_vertex>', /* glsl */ `
       #include <beginnormal_vertex>
       ${broadleaf ? 'vec3 vTreeLight, vLeafPaint, vPlanes; float vFoliage;' : ''}
@@ -511,21 +472,6 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
             if (vTreeLight.z > .5) {
               vTreeLight.z = 1.+clamp(height,0.,1.);
             } else {
-              // Orchard fruit has already lost its leaf mask. The adult
-              // blossom frequency excludes saplings, and its pale buds
-              // have higher linear red than any of the folded petals.
-              bool flowerFan = aLeafPaint.x > 1.16 && vTreeLight.y > .5 && color.r < .86;
-              if (vLeafPaint.z > 0. && (aLeafPaint.y < -.5 || flowerFan)) {
-                bool ginkgo = aLeafPaint.y == -1.;
-                // Undo the uniform catalogue fit using rest height.
-                vec3 localPoint = position * ((ginkgo ? 2.015 : 2.19)*stem/max(.01,position.y));
-                float shell2 = fanEnvelope2(localPoint,ginkgo);
-                float seat = 1.-smoothstep(.74,1.,shell2);
-                float lip = smoothstep(1.02,1.32,shell2);
-                vTreeLight.x += .42*lip*(1.-vTreeLight.x);
-                vTreeLight.x *= 1.-.45*seat;
-                vBranch.w *= 1.-.38*seat;
-              }
               // Give gold leaves the warm under-canopy return. The
               // fruit exclusion and blossom mask precede this test.
               float gold = vLeafPaint.z*(1.-vTreeLight.y)*smoothstep(0.,.28*max(.001,color.r),color.r-color.g);
