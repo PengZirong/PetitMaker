@@ -192,7 +192,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;
-  const version = catalog ? 55 : kind === 'meadow' ? 26 : 25;
+  const version = catalog ? 56 : kind === 'meadow' ? 26 : 25;
   mat.customProgramCacheKey = () => 'vegetation-v' + version + '-' + Number(!!fade) + '-' + kind;
   mat.onBeforeCompile = (shader, renderer) => {
     bindSunTiles(shader, renderer);
@@ -500,11 +500,23 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
                 float lobes = (p.x*p.x-p.y*p.y)*opening.x + 2.*p.x*p.y*opening.y;
                 float shaft = smoothstep(-.40,.43,.70*lobes + .34*dot(p,vec2(.75,-.66)+opening)
                   + .52*(variant-.5) + .30*(height-.67));
+                // One overlapping spray shades a pocket across adjacent
+                // tiers. Its centre leans out with the height of this
+                // planting. Leave the crown tip clear and admit more
+                // skylight on the opposite shoulder. Keep fruit trees
+                // on the original irradiance curve.
+                if (aLeafPaint.y == -1. || petals) {
+                  vec2 pocket = p - 1.36*opening;
+                  float rise = stem-.63;
+                  float clear = smoothstep(.018,.37,dot(pocket,pocket)+2.4*rise*rise);
+                  float opposite = smoothstep(0.,.32,-dot(p,opening));
+                  shaft = mix(shaft,1.,.38*opposite)*(.05+.95*clear);
+                }
                 float sky = clamp(.50*height + .54*shaft - .12,0.,1.);
                 // Keep most of the existing local shading in orchards.
                 // All three targets are bounded, including the gain
                 // applied as 1 + x. Do not touch the pigment or mask.
-                float share = vLeafPaint.z * (aLeafPaint.y == -1. ? .68 : (petals ? .37 : .28));
+                float share = vLeafPaint.z * (aLeafPaint.y == -1. ? .76 : (petals ? .64 : .28));
                 vBranch.w = mix(vBranch.w,sky,share);
                 vTreeLight.x = mix(vTreeLight.x,.30+.65*sky,share);
                 vLeafPaint.x = mix(vLeafPaint.x,-.56+.80*shaft+.13*stem,share);

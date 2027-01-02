@@ -197,6 +197,30 @@ it('preserves the warm lower fans without opening shaded fruit, green leaves or 
   }
 });
 
+it('keeps the shade pocket continuous across tiers and moves it with the planting', () => {
+  const { smoothstep, lerp } = THREE.MathUtils;
+  // A diameter through the local opening. Hold the incoming beam fixed
+  // to isolate the variation from the original two-lobed gain.
+  const beam = (x: number, stem: number, opening: number, shaft = .5) => {
+    const p = x+(.60-stem)*opening;
+    const clear = smoothstep((p-1.36*opening)**2+2.4*(stem-.63)**2,.018,.37);
+    return lerp(shaft,1,.38*smoothstep(-p*opening,0,.32))*(.05+.95*clear);
+  };
+  for (const sign of [-1,1]) {
+    const x = .55*sign, opening = .4*sign;
+    expect(beam(x,.55,opening)).toBeLessThan(.05);
+    expect(beam(x,.72,opening)).toBeLessThan(.05);
+    expect(beam(x,1,opening)).toBeGreaterThan(.45);
+    expect(beam(-x,.63,opening)).toBeGreaterThan(.60);
+    expect(beam(x,.63,-opening)).toBeCloseTo(beam(-x,.63,opening));
+    for (const shaft of [0,.5,1]) for (let i=0;i<=100;i++) {
+      const value = beam(x,i/100,opening,shaft);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
 it('bounds the gain of an inward facing lip', () => {
   const gain = (sideLight: number, y: number, fold: number, gap: number) =>
     1-.57*(1-y*y)*(.56*fold+.44*(1-gap))*(.70-.60*sideLight);
@@ -266,7 +290,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v55-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v56-/);
     const petals = v.indexOf('bool petals = aLeafPaint.x > 1.16 && vTreeLight.y > .5 && color.r < .86;');
     const start = v.lastIndexOf('#if NUM_DIR_LIGHTS == 1',petals);
     expect(start).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
@@ -274,6 +298,14 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shared = v.slice(petals,v.indexOf('float gold =',petals));
     expect(shared).toContain('if (vLeafPaint.z > 0. && (aLeafPaint.y < -.5 || petals))');
     expect(shared).toContain('vec2 p = position.xz + (.60-stem)*opening;');
+    const pocket = shared.indexOf('if (aLeafPaint.y == -1. || petals)');
+    expect(pocket).toBeGreaterThan(shared.indexOf('float shaft ='));
+    const lighting = shared.slice(pocket,shared.indexOf('float sky =',pocket));
+    expect(lighting).toContain('vec2 pocket = p - 1.36*opening;');
+    expect(lighting).toContain('smoothstep(.018,.37,dot(pocket,pocket)+2.4*rise*rise)');
+    expect(lighting).toContain('shaft = mix(shaft,1.,.38*opposite)*(.05+.95*clear);');
+    expect(shared).toContain('aLeafPaint.y == -1. ? .76 : (petals ? .64 : .28)');
+    expect(f).not.toContain('vec2 pocket');
     expect(shared).toContain('vBranch.w = mix(vBranch.w,sky,share);');
     expect(shared).toContain('vTreeLight.x = mix(vTreeLight.x,.30+.65*sky,share);');
     expect(shared).toContain('vLeafPaint.x = mix(vLeafPaint.x,-.56+.80*shaft+.13*stem,share);');
