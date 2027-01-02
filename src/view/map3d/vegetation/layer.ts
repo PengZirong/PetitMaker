@@ -178,6 +178,7 @@ function foliageMaterial({ paint, time, wind, snow, crownSun, neighbours, meadow
   // A catalogue tree can surround a lens or a pick ray. PCF also
   // derives the caster side from this material, even with custom depth.
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: catalog });
+  if (catalog && !fade) mat.userData.solidCrown = true;
   if (fade) addProximityFade(mat, fade);
   else mat.onBeforeCompile = applyDepthRank;
   const base = mat.onBeforeCompile;

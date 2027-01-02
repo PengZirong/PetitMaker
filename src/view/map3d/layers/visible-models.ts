@@ -41,6 +41,62 @@ function inLens(boxes: readonly THREE.Box3[], transform: THREE.Matrix4, frustum:
   return true;
 }
 
+// Estimate overdraw between existing opaque batches.
+// These cells only vote on order. They never reject a sample or instance.
+const cols = 32, rows = 18;
+interface CrownCover {
+  mesh: THREE.InstancedMesh;
+  depths: Float32Array;
+  material: number;
+  z: number;
+}
+
+class CrownOrder {
+  private previous: CrownCover[] = [];
+  private order: THREE.InstancedMesh[] = [];
+
+  choose(covers: CrownCover[]): THREE.InstancedMesh[] {
+    if (covers.length === this.previous.length && covers.every((cover,i) => cover === this.previous[i])) return this.order;
+    this.previous = covers;
+    this.order.length = 0;
+    // Bound the search to 64 subsets. A moving lens invalidates all
+    // depths, but stationary frames reuse both the covers and result.
+    if (covers.length < 2 || covers.length > 6) return this.order;
+    const sorted = covers.slice().sort((a,b) => a.material - b.material || a.z - b.z || a.mesh.id - b.mesh.id);
+    const limit = 1 << sorted.length;
+    const work = new Uint16Array(limit).fill(65535);
+    const last = new Uint8Array(limit);
+    const near = new Float32Array(cols * rows);
+    work[0] = 0;
+    let baseline = 0;
+    // The nearest depth after a subset is independent of its order.
+    // Charge one layer for each tile that would pass the depth test.
+    for (let set = 0; set < limit-1; set++) {
+      near.fill(Infinity);
+      for (let j = 0; j < sorted.length; j++) if (set & (1 << j)) {
+        const d = sorted[j]!.depths;
+        for (let t = 0; t < near.length; t++) near[t] = Math.min(near[t]!,d[t]!);
+      }
+      for (let j = 0; j < sorted.length; j++) {
+        const bit = 1 << j;
+        if (set & bit) continue;
+        const d = sorted[j]!.depths;
+        let cost = 0;
+        for (let t = 0; t < near.length; t++) if (d[t]! < near[t]!) cost++;
+        if (set === bit-1) baseline += cost;
+        const next = set | bit;
+        if (work[set]! + cost < work[next]!) {
+          work[next] = work[set]! + cost;
+          last[next] = j;
+        }
+      }
+    }
+    if (baseline - work[limit-1]! < cols * rows * .02) return this.order;
+    for (let set = limit-1; set; set ^= 1 << last[set]!) this.order.unshift(sorted[last[set]!]!.mesh);
+    return this.order;
+  }
+}
+
 // The renderer uploads the matrices *before* both passes. Put all casters in
 // one upload, with dense opaque trees ordered near to far for depth rejection.
 // Keep ties and offscreen casters in slot order. Only the colour pass shortens
@@ -128,10 +184,47 @@ class ModelBatch {
     mesh.onBeforeRender = this.trim;
   }
 
+  private cover?: CrownCover;
+
+  crownCover(camera: THREE.PerspectiveCamera, clip: THREE.Matrix4): CrownCover | undefined {
+    const { mesh, spheres } = this, { material } = mesh;
+    if (!this.trees || !spheres || this.prefix < 8 || mesh.renderOrder !== -2 ||
+        Array.isArray(material) || !material.userData.solidCrown || !material.visible ||
+        !material.depthTest || !material.depthWrite || !material.colorWrite) return;
+    if (this.cover?.material === material.id) return this.cover;
+    const depths = new Float32Array(cols * rows).fill(Infinity);
+    const p = camera.projectionMatrix.elements;
+    const q = new THREE.Vector4();
+    for (let i = 0; i < this.prefix; i++) {
+      const k = this.previous[i]! * 4;
+      // The upper part of the swept sphere approximates the crown,
+      // leaving most of the open air around the trunk out of the vote.
+      const r = spheres[k+3]!;
+      q.set(spheres[k]!, spheres[k+1]! + .25*r, spheres[k+2]!, 1).applyMatrix4(clip);
+      if (q.w <= r) continue;
+      const x = (q.x/q.w + 1)*cols*.5 - .5, y = (q.y/q.w + 1)*rows*.5 - .5;
+      const rx = p[0]*cols*.32*r/q.w, ry = p[5]*rows*.32*r/q.w;
+      for (let v = Math.max(0, Math.ceil(y-ry)); v <= Math.min(rows-1, y+ry); v++) {
+        for (let u = Math.max(0, Math.ceil(x-rx)); u <= Math.min(cols-1, x+rx); u++) {
+          if (((u-x)/rx)**2 + ((v-y)/ry)**2 > 1) continue;
+          const tile = v*cols + u;
+          depths[tile] = Math.min(depths[tile]!, q.w);
+        }
+      }
+    }
+    // prepare() has already cached the canonical sphere before packing.
+    if (!mesh.boundingSphere) mesh.computeBoundingSphere();
+    const c = mesh.boundingSphere!.center;
+    const z = q.set(c.x,c.y,c.z,1).applyMatrix4(mesh.matrixWorld).applyMatrix4(clip).z;
+    this.cover = { mesh, material: material.id, z, depths };
+    return this.cover;
+  }
+
   private select(frustum: THREE.Frustum, matrix: THREE.Matrix4, sphere: THREE.Sphere,
     changed: boolean, moved: boolean): void {
     const { mesh } = this;
     const { instanceMatrix, count } = mesh;
+    this.cover = undefined;
     const order = this.order;
     if (this.trees) this.depth ??= new Float32Array(order.length);
     const depth = this.trees ? this.depth : undefined;
@@ -215,6 +308,7 @@ class ModelBatch {
 export class VisibleModels {
   private batches = new WeakMap<THREE.InstancedMesh, ModelBatch>();
   private active: ModelBatch[] = [];
+  private crowns = new CrownOrder();
   private clip = new THREE.Matrix4();
   private view = 0;
   private frustum = new THREE.Frustum();
@@ -228,6 +322,8 @@ export class VisibleModels {
       this.frustum.setFromProjectionMatrix(this.clip.copy(this.matrix));
       this.view++;
     }
+    const covers: CrownCover[] = [];
+    let order: THREE.InstancedMesh[] | undefined;
     try {
       for (const { isModel, mesh } of groups.values()) {
         let batch = this.batches.get(mesh);
@@ -246,9 +342,16 @@ export class VisibleModels {
         }
         batch.prepare(this.frustum, this.matrix, this.sphere, this.view);
         this.active.push(batch);
+        if (camera instanceof THREE.PerspectiveCamera) {
+          const cover = batch.crownCover(camera, this.clip);
+          if (cover) covers.push(cover);
+        }
       }
+      order = this.crowns.choose(covers);
+      for (let i = 0; i < order.length; i++) order[i]!.renderOrder = -2.125 + i/64;
       present();
     } finally {
+      if (order) for (const mesh of order) mesh.renderOrder = -2;
       for (const batch of this.active) batch.restore();
       this.active.length = 0;
     }
@@ -257,5 +360,6 @@ export class VisibleModels {
   reset(groups: ReadonlyMap<string, InstanceGroup>): void {
     for (const {mesh} of groups.values()) this.batches.get(mesh)?.invalidate();
     this.batches = new WeakMap();
+    this.crowns = new CrownOrder();
   }
 }
