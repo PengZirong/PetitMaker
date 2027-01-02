@@ -6,7 +6,7 @@ import {createRequire} from 'node:module'
 import {resolve} from 'node:path'
 
 const [file,n='103']=process.argv.slice(2)
-assert(file && ['102','103','104','105','106','107','108','109','110','111'].includes(n))
+assert(file && ['102','103','104','105','106','107','108','109','110','111','112'].includes(n))
 assert(statSync(file).size<=15*1024*1024)
 const {chromium}=createRequire(resolve('package.json'))('playwright')
 const html=readFileSync(file,'utf8')
@@ -70,7 +70,7 @@ try{
     assert.equal(await split(),42)
     assert.equal(await page.locator('#aLabel').innerText(),'R'+(n-1)+' 高清')
     assert.equal(await page.locator('#bLabel').innerText(),'R'+n+' 高清')
-    await pixels(1,n!=='102'&&n!=='106'&&n!=='107'&&n!=='108'&&n!=='109'&&n!=='110'&&n!=='111')
+    await pixels(1,n!=='102'&&n!=='106'&&n!=='107'&&n!=='108'&&n!=='109'&&n!=='110'&&n!=='111'&&n!=='112')
     const bottom=await page.locator('#cropB').boundingBox()
     assert(bottom.y+bottom.height<=height,'Both landing crops should be visible on entry')
     if(process.env.PAGE_PREVIEW)
@@ -118,15 +118,15 @@ try{
     await pixels(1)
     await choose('spots',0)
     await choose('zoom',2)
-    await pixels(2,n!=='102'&&n!=='106'&&n!=='107'&&n!=='108'&&n!=='109'&&n!=='110'&&n!=='111')
+    await pixels(2,n!=='102'&&n!=='106'&&n!=='107'&&n!=='108'&&n!=='109'&&n!=='110'&&n!=='111'&&n!=='112')
     await choose('spots',2)
     await choose('zoom',3)
-    await pixels(3,n!=='102'&&n!=='106'&&n!=='107'&&n!=='108'&&n!=='109'&&n!=='110'&&n!=='111'&&n!=='105')
+    await pixels(3,n!=='102'&&n!=='106'&&n!=='107'&&n!=='108'&&n!=='109'&&n!=='110'&&n!=='111'&&n!=='112'&&n!=='105')
     await choose('zoom',1)
     for(const [key,ref,sourceWidth,frameWidth] of [['B','P7',1032,1032],['G','P10',1920,1280],['G-wide','P10',1920,1280]]){
       await choose('scene',key)
       await fit()
-      await pixels(1,n==='110'||n==='111'?key!=='B':n==='107'||n==='108'||n==='109'?false:n==='106'?key!=='B':n==='103'||n==='105'?true:undefined)
+      await pixels(1,n==='110'||n==='111'||n==='112'?key!=='B':n==='107'||n==='108'||n==='109'?false:n==='106'?key!=='B':n==='103'||n==='105'?true:undefined)
       if(n==='103'&&key!=='B'){
         await choose('zoom',3)
         await pixels(3,true)

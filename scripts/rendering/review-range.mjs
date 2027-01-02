@@ -1,6 +1,6 @@
 // Keep the latest verified round shared by evidence producers and consumers.
 // Their lower bounds differ as newer checks were introduced over time.
-export const latestReview = 111
+export const latestReview = 112
 
 export function trailRoundOption(option) {
   const n = Number(option.slice('--round='.length))
