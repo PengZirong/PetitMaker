@@ -556,10 +556,16 @@ it('specialises only zero flower and needle masks in both solid and fading catal
       expect(shader.fragmentShader.includes('fadeDither')).toBe(atLens);
       expect(shader.fragmentShader.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
       for (const stage of [shader.vertexShader,shader.fragmentShader]) {
-        expect(stage.match(/centroid varying float vSolarHeight;/g)).toHaveLength(1);
+        expect(stage).not.toContain('vSolarHeight');
+        const channels = stage.match(/centroid varying (?:float|vec[234]) v(?:Branch|Planes|TreeLight|Relief|Crown|LeafPaint|Foliage);/g)!;
+        expect(channels.reduce((count,line) => count+Number(/vec([234])/.exec(line)?.[1] ?? 1),0)).toBe(compact ? 12 : 14);
       }
-      // The compact and full paths both carry rest height through the fade.
-      expect(shader.vertexShader).toContain('vSolarHeight = stem +');
+      // Each face lies wholly on one side of the wood threshold. Use
+      // the same packing through the fade and on the compact path.
+      expect(shader.vertexShader).toContain('vTreeLight.z = 1.+clamp(height,0.,1.);');
+      expect(shader.vertexShader).toContain('vTreeLight.z = -mix(smoothstep(.19,.92,height),1.,gold);');
+      expect(shader.fragmentShader).toContain('float wood = step(.5,vTreeLight.z);');
+      expect(shader.fragmentShader).toContain('float opening = abs(vTreeLight.z-wood);');
       expect(shader.fragmentShader).toContain('outgoingLight += returnWeight * diffuseColor.rgb');
       expect(shader.fragmentShader.includes('float spray')).toBe(!compact);
       expect(shader.fragmentShader.includes('float coolNeedles')).toBe(!compact);
@@ -710,8 +716,11 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(tier).toContain('clamp(vBranch.w + .29*shoulder,0.,1.)');
   expect(tier).toContain('vLeafPaint.x += (11.*aFlex-.54)*opening.y*vLeafPaint.z');
   expect(tier.indexOf('vLeafPaint.x +=')).toBeGreaterThan(tier.indexOf('if (aLeafPaint.y < -.5)'));
-  const height = lit.vertexShader.slice(lit.vertexShader.indexOf('vec2 radial ='),
-    lit.vertexShader.indexOf('vLeafPaint.y = max'));
+  const height = tier.slice(tier.indexOf('#if NUM_DIR_LIGHTS == 1'),tier.indexOf('#endif',tier.indexOf('#if NUM_DIR_LIGHTS == 1')));
+  expect(tier.indexOf('vec2 radial =')).toBeGreaterThan(tier.indexOf('if (uCrownSun.y > 0.)'));
+  expect(height).toContain('if (uSnowDust == 0.)');
+  expect(height).toContain('vLeafPaint.z*(1.-vTreeLight.y)*smoothstep(0.,.28*max(.001,color.r),color.r-color.g)');
+  expect(height).toContain('vTreeLight.z = -mix(smoothstep(.19,.92,height),1.,gold);');
   expect(height).toContain('instanceMatrix[0].xz*position.x + instanceMatrix[2].xz*position.z');
   expect(height).toContain('smoothstep(.0,.38,stem)*dot(radial,uCrownSun.xz)');
   expect(height).not.toMatch(/transformed|drift|uPlantTime|viewMatrix|aCrownAxis/);
@@ -737,20 +746,23 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(solar).toContain('float exposed = opening*beam;');
   expect(solar).toContain('float sheen = exposed*tissue*');
   expect(solar).toMatch(/}\s*#endif\s*outgoingLight \+= returnWeight/);
-  expect(solar).not.toMatch(/texture|discard|gl_FragDepth/);
+  expect(solar).toContain('float root = max(0.,wood-5.88*opening);');
+  expect(solar).not.toMatch(/texture|discard|gl_FragDepth|smoothstep\(|indirectDiffuse/);
   // A fully screened, vertical face still gets the maximum green bounce
   // from the Lambert chunk. It must stay below the sheen threshold.
-  const beam = /beam = smoothstep\(([.\d]+),([.\d]+),directLight.color.g\/directionalLights\[0\].color.g\)/.exec(solar)!;
-  expect(Number(beam[1])).toBeGreaterThan(1.084*(.058+.077));
-  expect(Number(beam[2])).toBeGreaterThan(Number(beam[1]));
-  expect(Number(beam[2])).toBeLessThanOrEqual(1.084);
+  const beam = /beam = clamp\(([.\d]+)\*\(directLight.color.g\/directionalLights\[0\].color.g-([.\d]+)\),0\.,1\.\)/.exec(solar)!;
+  const response = (g: number) => THREE.MathUtils.clamp(Number(beam[1])*(g-Number(beam[2])),0,1);
+  expect(response(1.084*(.058+.077))).toBe(0);
+  expect(response(1.084-.458)).toBeGreaterThan(0);
+  expect(response(1.084-.458)).toBeLessThan(1);
+  expect(response(1.084)).toBe(1);
   const tips = light.slice(light.indexOf('float coolNeedles'),light.indexOf('outgoingLight = max'));
   expect(tips).toContain('.40*smoothstep(.484,.57,shade.a)');
   expect(tips).toContain('skyReturn += spray*vLeafPaint.z*coolNeedles*tipLight');
   expect(tips).toContain('outgoingLight += reflectedLight.indirectDiffuse * skyReturn');
   expect(tips).not.toMatch(/texture|directLight\.|diffuseColor(?:\.\w+)?\s*[*+\-/]?=/);
   const scatter = light.slice(light.indexOf('float tissue'),light.indexOf('float grainLight'));
-  expect(scatter).toContain('vFoliage * (1.-vTreeLight.z)');
+  expect(scatter).toContain('vFoliage * (1.-wood)');
   expect(scatter).toContain('NUM_DIR_LIGHTS == 1 && NUM_POINT_LIGHTS == 0 && NUM_SPOT_LIGHTS == 0');
   expect(scatter).toContain('diffuseColor.rgb * directLight.color');
   expect(scatter).toContain('scattered - reflectedLight.directDiffuse');
@@ -779,7 +791,7 @@ it('casts stable crown gaps only in the shadow pass and restores existing depth 
   expect(shader.fragmentShader).toContain('if (vSunPatch.z > .75)');
   expect(shader.fragmentShader).not.toContain('uPlantTime');
   expect(shader.vertexShader).not.toContain('uCrownSun');
-  expect(shader.vertexShader + shader.fragmentShader).not.toMatch(/vSolarHeight|returnWeight/);
+  expect(shader.vertexShader + shader.fragmentShader).not.toMatch(/vSolarHeight|returnWeight|float gold/);
   const wood = mesh.geometry.getAttribute('aTreeLight'), paint = mesh.geometry.getAttribute('aLeafPaint');
   const pos = mesh.geometry.getAttribute('position'), bend = mesh.geometry.getAttribute('aFlex');
   let roots = 0, trunk = 0;

@@ -128,6 +128,7 @@ it.each(['full','lite'] as const)('isolates the %s bark triangles from all leaf 
     const pos = g.getAttribute('position'), flex = g.getAttribute('aFlex'), color = g.getAttribute('color');
     const stems = new Set(getSpec(id)!.parts.filter(p => p.shape === 'cylinder').map(p => new THREE.Color(p.color).getHex()));
     let mixed = 0, invalid = 0, count = 0, low = 0;
+    let packed = 0, opening = 0;
     for (let k = 0; k < (g.index?.count ?? pos.count); k++) {
       const i = g.index?.getX(k) ?? k;
       if (wood.getZ(i) > .5) {
@@ -142,8 +143,18 @@ it.each(['full','lite'] as const)('isolates the %s bark triangles from all leaf 
           if (!stems.has(rgb) || y < 0) invalid++;
         }
       }
+      // The channel stores negative opening on the crown and linear
+      // height above one on bark. Test interpolation across the full
+      // range, including the endpoints where the original mask lives.
+      const weight = [.27,.12,.61][k%3]!;
+      const exposure = [0,.46,1][k%3]!;
+      packed += weight*(wood.getZ(i) ? 1+exposure : -exposure);
+      opening += weight*exposure;
       if (k%3 === 2) {
         if (count !== 0 && count !== 3) mixed++;
+        const bark = Number(packed >= .5);
+        if (bark !== wood.getZ(i) || Math.abs(Math.abs(packed-bark)-opening) > 1e-6) invalid++;
+        packed = opening = 0;
         if (low > 0 && low < 3) crossings++;
         count = low = 0;
       }
@@ -152,6 +163,38 @@ it.each(['full','lite'] as const)('isolates the %s bark triangles from all leaf 
     g.dispose();
   }
   expect(crossings).toBeGreaterThan(0);
+});
+
+it('preserves the warm lower fans without opening shaded fruit, green leaves or pink blossoms', async () => {
+  const trees = [...ids,'tree-peach'];
+  await loadModels(trees);
+  const { smoothstep } = THREE.MathUtils;
+  for (const id of trees) {
+    const g = catalogTree(modelGeometry(id)!,id);
+    const paint = g.getAttribute('aLeafPaint'), light = g.getAttribute('aTreeLight');
+    const color = g.getAttribute('color');
+    let preserved = 0, changed = 0, ordinary = 0;
+    for (let i = 0; i < paint.count; i++) {
+      if (light.getZ(i)) continue;
+      const red = color.getX(i), green = color.getY(i);
+      const leaf = paint.getY(i) < -1.5 && red > green ? 0 : paint.getZ(i);
+      const gold = leaf*(1-light.getY(i))*smoothstep(red-green,0,.28*Math.max(.001,red));
+      // At the same low opening the warm mask should keep the original
+      // leaf pattern out of the cool shade response, even with no beam.
+      const low = smoothstep(.35,.19,.92);
+      const opening = low+(1-low)*gold;
+      if (id === 'tree-ginkgo' && leaf === 1) {
+        if (opening > .99) preserved++;
+        else changed++;
+      } else if (id !== 'tree-ginkgo') {
+        ordinary++;
+        if (opening !== low) changed++;
+      }
+    }
+    expect(changed,id).toBe(0);
+    expect(id === 'tree-ginkgo' ? preserved : ordinary,id).toBeGreaterThan(0);
+    g.dispose();
+  }
 });
 
 it('bounds the gain of an inward facing lip', () => {
@@ -223,7 +266,7 @@ it('keeps relief local to the dry-day catalogue pass and the original three text
     const shader = {...THREE.ShaderLib.lambert, uniforms:{}} as Parameters<THREE.Material['onBeforeCompile']>[0];
     mesh.material.onBeforeCompile(shader,{} as THREE.WebGLRenderer);
     const v = shader.vertexShader, f = shader.fragmentShader;
-    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v51-/);
+    expect(mesh.material.customProgramCacheKey()).toMatch(/^vegetation-v52-/);
     expect(f.match(/texture2D\(uLeafPaint,/g)).toHaveLength(3);
     const dry = v.indexOf('if (uCrownSun.y > 0. && uSnowDust == 0.');
     expect(dry).toBeGreaterThan(v.indexOf('vLeafPaint.z = 0.;'));
